@@ -314,6 +314,11 @@ actions the app makes no network calls.
   `media_info.spec` (header reads; ffprobe for WebM/MKV; None = unknown, never "Low-Res"), read off the window's
   thread and kept by `specs()` (`_Facts(kind="spec", lookup_off_thread=True)`, keyed path + modified time); the
   listing catches up on a timer (`Pane._specs_in`). Nothing is read until one of them is chosen.
+  **Age** is in the funnel too (§6be) — the iPhone's: opening it counts the ages under the folder, subfolders
+  included (`AgePass`, off the window's thread), and choosing one runs the scoped search `age:N` (`Query.ages`;
+  also typed: `age:20-25`, `age:>=30`). `age_of_file` = folder birthday → `taken_of` (the date inside, else the
+  file's; kept in facts "taken"); a file with no birthday above it is never read. Signals that carry a dict keyed
+  by numbers must be `Signal(object)`.
   The funnel opens with **Show: Favorites / Tagged / Not Tagged** (`PaneModel.labelled` — files and folders of the
   listing by the Favorite label or by carrying any tag; "… in Subfolders Too" runs the scoped search
   `Pane.search_here("is:favorite" / "is:tagged")` — §6bc), then **Folders: Show Favorites / Hide Favorites**

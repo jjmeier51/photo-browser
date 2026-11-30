@@ -2282,6 +2282,42 @@ Tested offscreen: D on a photo and a video; a ShortcutOverride for ⌘D sent to 
 tags once and is accepted; ⌘Z in Clean Up; keys the viewer doesn't own aren't claimed. **The menu bar's side of
 this is macOS's and couldn't be run here** — if ⌘D still duplicates on the Mac, D is unaffected by any of it.
 
+## 6be. Mac: filter by Age — `photo_browser.age_of_file`, `AgePass`, `age:` in search (Nov 30, 2026)
+
+**Asked for:** "In the Mac app, allow the user to filter by age, as well as video resolution and image
+resolution." The two resolution filters (and HDR Only) were already in the funnel since §6ay — **Video
+Resolution** and **Photo Resolution**, between Format and Age. Age is new.
+
+**The iPhone's** (`FolderView.ageFilter`, `Library.agedMedia`): on a folder with a birthday above, in or under
+it, an Age chip; opening it counts every photo's and video's age *under the folder, subfolders included*, lists
+"Age N", and choosing one shows those files. The age is whole years from the birthday to the capture date.
+
+**The Mac's** is the same, built on what was there:
+
+- `taken_of(path)` — when it was taken: the date inside (EXIF; the movie's own), else the file's modified date,
+  exactly as the viewer's Info ▸ Age reckons it. Read once and kept (`facts.sqlite`, kind "taken", by path +
+  modified time; 0 = "looked, says nothing itself"). `age_of_file(path)` — `birthdays.for_file` first, so **a
+  file with no birthday above it is never read**.
+- **Funnel ▸ Age** (`Pane._age_menu_opened`): opening it starts an `AgePass` — a walk of the folder's whole
+  subtree off the window's thread, dates read four at a time — and the menu fills in as it goes: "Calculating
+  ages… 1,240 looked at", then **Age 18 (42)**, **Age 19 (117)**… A folder with no birthday in reach says "No
+  birthday set here — right-click a folder ▸ Set Birthday…". Counts are kept for 20 s (a birthday may change).
+- **Choosing an age** runs the search `age:N` scoped to the folder (`set_age_filter` → `search_here`): every
+  photo and video under it taken at that age, as a results list — which is how the iPhone's works (recursive),
+  and why it isn't a listing filter like Type. The funnel then reads **Age: 19**; **All Ages** goes back to the
+  folder. Other filters (Type, resolution, Favorites…) apply to the results as usual.
+- **`age:` is a search qualifier** in its own right: `age:27`, `age:20-25`, `age:18,21`, `age:>=30`, `age:<10`,
+  `age:30+`, `-age:19` (`age_ranges`, `Query.ages` / `not_ages`, `_matches_age`). Files only; a file with no age
+  matches no `age:`.
+
+Signals carrying the counts are `Signal(object, int)`: a dict keyed by numbers comes through a `Signal(dict)`
+empty (Qt maps want string keys) — found by the test.
+
+Tested offscreen (`ui2/t_age.py`, 15 checks): ages by EXIF date and by file date, before the birthday, no
+birthday above; nothing read twice; the search forms; the menu's counts across subfolders; choosing ages from the
+folder and from a results page; All Ages; a folder with no birthday; a folder *above* the birthday one. Not run
+on a Mac.
+
 ## 6w-3. Make Book: pictures beside the text, placed and sized freely, on a live page — `mac/bookify.py`, `mac/book_pictures.py` (Nov 23, 2026)
 
 **Asked for:** "allowing the user to embed pictures next to text/paragraphs. Give the user full autonomy as to

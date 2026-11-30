@@ -2236,6 +2236,121 @@ def _read_spec(key) -> tuple[int, int, bool] | None:
     return media_info.spec(key[0], kind_of(key[0]))
 
 
+def taken_of(path: str, mtime: float | None = None) -> float | None:
+    """When the photo or video was taken (Unix time): the date inside it — EXIF, or the movie's own — else the
+    file's modified date, as the viewer's Info ▸ Age reckons it. Read once and kept between launches (facts
+    "taken", by path + modified time). Safe on worker threads — an Age is worked out for a whole folder at once."""
+    try:
+        if mtime is None:
+            mtime = os.stat(path).st_mtime
+    except OSError:
+        return None
+    key = (path, int(mtime))
+    try:
+        import facts_store
+        store = facts_store.default()
+        kept = store.get("taken", key)
+        if facts_store.FactsStore.known(kept) and isinstance(kept, (int, float)):
+            return float(kept) or float(mtime)
+    except Exception:  # noqa: BLE001 — no store: read the file
+        store = None
+    kind = kind_of(path)
+    try:
+        when = media_info.image_info(path).get("taken") if kind == "image" else \
+            media_info.video_info(path).get("created") if kind == "video" else None
+    except Exception:  # noqa: BLE001 — a file that can't be read has only its file date
+        when = None
+    if store is not None:
+        store.put("taken", key, float(when) if when else 0)        # (0: looked, and it says nothing itself)
+    return float(when) if when else float(mtime)
+
+
+def age_of_file(path: str, mtime: float | None = None) -> int | None:
+    """The Age of a photo or video — whole years from the birthday set on a folder above it to when it was taken;
+    None without a birthday there (the file isn't read then), or from before it."""
+    try:
+        import birthdays
+        found = birthdays.default().for_file(path)
+        if found is None:
+            return None
+        taken = taken_of(path, mtime)
+        return birthdays.years_between(found[0], taken) if taken else None
+    except Exception:  # noqa: BLE001 — an Age is a nicety
+        return None
+
+
+class AgePass(QObject):
+    """The ages of every photo and video under a folder that has a birthday above it (the iPhone's `agedMedia`),
+    counted on worker threads: `progress` ({age: how many}, files looked at) as it goes, `finished` at the end."""
+    progress = Signal(object, int)         # (object: a dict keyed by numbers doesn't survive as a Qt map)
+    finished = Signal(object, int)
+    CAP = 250_000
+
+    def __init__(self, folder: str) -> None:
+        super().__init__()
+        self.folder = folder
+        self.stop = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="ages", daemon=True).start()
+
+    def _run(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        counts: dict[int, int] = {}
+        looked = 0
+        said = time.monotonic()
+        try:
+            with ThreadPoolExecutor(max_workers=4, thread_name_prefix="age") as pool:
+                for directory, dirs, files in os.walk(self.folder):
+                    if self.stop.is_set() or looked >= self.CAP:
+                        break
+                    dirs[:] = [d for d in dirs if not d.startswith(".")]
+                    media = [os.path.join(directory, f) for f in files if not f.startswith(".")
+                             and kind_of(f) != "other"]
+                    if not media:
+                        continue
+                    for age in pool.map(age_of_file, media):
+                        looked += 1
+                        if age is not None:
+                            counts[age] = counts.get(age, 0) + 1
+                    if time.monotonic() - said > 0.4:
+                        said = time.monotonic()
+                        self._emit(self.progress, counts, looked)
+        except Exception:  # noqa: BLE001 — a folder that can't be walked just has no ages
+            pass
+        try:
+            import facts_store
+            facts_store.default().flush()
+        except Exception:  # noqa: BLE001
+            pass
+        self._emit(self.finished, counts, looked)
+
+    @staticmethod
+    def _emit(signal, counts: dict, looked: int) -> None:
+        try:
+            signal.emit(dict(counts), looked)
+        except RuntimeError:                         # the pane closed meanwhile
+            pass
+
+
+def age_ranges(text: str) -> list[tuple[int, int]] | None:
+    """`age:` in a search → inclusive (from, to) ranges: "27", "20-25", "18,21", ">=30", "<10". None when it
+    isn't one."""
+    out = []
+    for part in text.replace(" ", "").split(","):
+        m = re.fullmatch(r"(\d{1,3})(?:-|–|\.\.)(\d{1,3})", part)
+        if m:
+            lo, hi = int(m.group(1)), int(m.group(2))
+            out.append((min(lo, hi), max(lo, hi)))
+            continue
+        m = re.fullmatch(r"(>=|<=|>|<|=)?(\d{1,3})\+?", part)
+        if not m:
+            return None
+        op, n = m.group(1) or ("=" if not part.endswith("+") else ">="), int(m.group(2))
+        out.append({"=": (n, n), ">=": (n, 999), ">": (n + 1, 999), "<=": (0, n), "<": (0, n - 1)}[op])
+    return out or None
+
+
 DURATIONS: _Facts | None = None
 COVERS: _Facts | None = None
 SPECS: _Facts | None = None
@@ -3081,6 +3196,8 @@ class Query:
         self.near: list[tuple[float, float, float]] = []       # (lat, lng, km): taken within km of there
         self.not_near: list[tuple[float, float, float]] = []   # -near: … and not within km of there
         self.located: bool | None = None                       # is:located / -is:located
+        self.ages: list[tuple[int, int]] = []                  # age:27 / age:20-25 — by the folder's birthday
+        self.not_ages: list[tuple[int, int]] = []
         self.who: list[tuple[str, bool]] = []                  # (a person's name, folded; not)
         self._place_words: set[str] | None = None              # of `words`: those some place's name contains
         self._people_paths: dict[str, set[str]] | None = None  # word or name → the photos that person is in
@@ -3120,6 +3237,12 @@ class Query:
                 self.located = not neg
             elif key == "has" and low in ("location", "place", "gps"):
                 self.located = not neg
+            elif key in ("age", "aged"):
+                spans = age_ranges(low)
+                if spans is None:
+                    self.unclear.append(f"{key}:{value}")
+                else:
+                    (self.not_ages if neg else self.ages).extend(spans)
             elif key == "kind":
                 if low in KIND_EXT and neg:
                     self.not_exts |= set(KIND_EXT[low])
@@ -3179,7 +3302,16 @@ class Query:
     def empty(self) -> bool:
         return not (self.words or self.without or self.tags or self.without_tags or self.states or self.inside
                     or self.dates or self.exts or self.kind or self.size or self.where or self.near or self.not_near or self.who
-                    or self.not_exts or self.not_inside or self.located is not None)
+                    or self.not_exts or self.not_inside or self.located is not None or self.ages or self.not_ages)
+
+    def _matches_age(self, path: str) -> bool:
+        """The `age:` part, for a file: its Age by the birthday on a folder above it (its date read if it never
+        was). A file with no Age matches no `age:` — and every `-age:`."""
+        age = age_of_file(path) if kind_of(path) != "other" else None
+        if age is None:
+            return not self.ages
+        inside = lambda spans: any(lo <= age <= hi for lo, hi in spans)                 # noqa: E731
+        return (not self.ages or inside(self.ages)) and not inside(self.not_ages)
 
     def by_place(self) -> bool:
         """Whether where a photo was taken has to be known (its GPS read) to answer."""
@@ -3261,12 +3393,13 @@ class Query:
 
     def wants_folders(self) -> bool:
         """A search by name finds folders too; one by extension, kind, size or date is about files."""
-        return bool(self.words or self.tags or self.states) and not (self.exts or self.kind or self.size or self.dates)
+        return bool(self.words or self.tags or self.states) and not (self.exts or self.kind or self.size or self.dates
+                                                                     or self.ages)
 
     def needs_tags(self) -> bool:
         """Whether a file's tags or labels have to be looked at (they live in the drive's tag file, by path)."""
         return bool(self.tags or self.without_tags or self.states or self._words_in_tags()
-                    or self.by_place() or self.who or self._words_in_places()
+                    or self.by_place() or self.who or self._words_in_places() or self.ages or self.not_ages
                     or any(w in self._people() for w in self.words))      # (…or where it was taken, or who's in it)
 
     def _words_in_tags(self) -> set[str]:
@@ -3318,6 +3451,12 @@ class Query:
         missing = [w for w in self.words if not search_query.has(w, named)]
         if any(search_query.has(w, named) for w in self.without):
             return False
+        if self.ages or self.not_ages:                     # (an Age is a photo's or a video's: never a folder's)
+            if path is None or os.path.isdir(path):
+                if self.ages:
+                    return False
+            elif not self._matches_age(path):
+                return False
         if path is not None and (self.by_place() or self.who):
             if self.by_place() and not self._matches_place(path):
                 return False
@@ -4512,6 +4651,11 @@ class Pane(QWidget):
         self.model.name_sizes = self.model.show_sizes and settings.value(f"{role}/name_sizes", "false") == "true"
         self.size_filter_key = ""
         self.folder_fav_key = ""                    # "show" / "hide": favorite folders only, or none of them
+        self._age_run: AgePass | None = None        # the Age menu's count of a folder's ages, while it runs
+        self._age_counts: dict[int, int] = {}
+        self._age_looked = 0
+        self._ages_for = ""                         # the folder `_age_counts` is of
+        self._ages_at = 0.0
         self.label_filter_key = ""                  # "favorite" / "tagged" / "untagged": only those items
         # The iPhone's Type, Format and Location filters (`_filter_menu`). Type, Format and size stay as you move
         # from folder to folder; a Location is the listing's own, so it's cleared when you leave.
@@ -4594,8 +4738,8 @@ class Pane(QWidget):
         self.search.installEventFilter(self)
         h.addWidget(self.search)
         h.addSpacing(2)
-        self.filter_btn = self._tool("funnel", "Filter — favorites, tagged, type, format, resolution, HDR, location, "
-                                     "size", None, "Nav")
+        self.filter_btn = self._tool("funnel", "Filter — favorites, tagged, type, format, resolution, HDR, age, "
+                                     "location, size", None, "Nav")
         self.filter_btn.setMenu(self._filter_menu())
         self.filter_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         h.addWidget(self.filter_btn)
@@ -4903,6 +5047,10 @@ class Pane(QWidget):
         self.hdr_action.setCheckable(True)
         self.hdr_action.setToolTip("Only HDR photos and videos — within the resolutions chosen, when any are")
         self.hdr_action.triggered.connect(self.set_hdr_only)
+        self.age_menu = menu.addMenu("Age: All")
+        self.age_menu.setToolTipsVisible(True)
+        self.age_menu.aboutToShow.connect(self._age_menu_opened)
+        menu.aboutToShow.connect(lambda: self.age_menu.setTitle(f"Age: {self.age_shown() or 'All'}"))
         self.place_menu = menu.addMenu("Location")
         self.place_menu.setToolTipsVisible(True)
         self.place_menu.aboutToShow.connect(self._place_menu_opened)
@@ -4968,6 +5116,86 @@ class Pane(QWidget):
     def set_place_filter(self, label: str | None) -> None:
         self.place_filter = label
         self._filters_changed()
+
+    # -- the iPhone's Age filter: photos and videos by how old the folder's person was when they were taken
+    def _age_context(self) -> tuple[str, str]:
+        """(the folder ages are counted under, why there are none to offer — "" when there may be)."""
+        folder = self.folder if self.is_virtual else self.location
+        if not folder or not os.path.isdir(folder):
+            return "", "Open a folder to filter by age"
+        try:
+            import birthdays
+            store = birthdays.default(self.settings)
+            here = os.path.abspath(folder)
+            if store.for_file(os.path.join(here, "x")) is None and not any(
+                    f == here or f.startswith(here.rstrip(os.sep) + os.sep) for f, _d in store.every([here])):
+                return folder, "No birthday set here — right-click a folder ▸ Set Birthday…"
+        except Exception:  # noqa: BLE001
+            return folder, "Ages can't be worked out here"
+        return folder, ""
+
+    def age_shown(self) -> str:
+        """The `age:` this page is a search for ("27", "20–25"), or "" — it's how an Age filter shows."""
+        run = self.searches.get(self.location) if self.is_virtual else None
+        if run is None or not run.query.ages:
+            return ""
+        return ", ".join(str(lo) if lo == hi else f"{lo}+" if hi >= 999 else f"{lo}–{hi}" for lo, hi in run.query.ages)
+
+    def _age_menu_opened(self) -> None:
+        """Opening Age is what counts the ages (as on the iPhone): every photo and video under the folder that
+        has a birthday above it, in the background — the menu fills in as they come."""
+        folder, why = self._age_context()
+        stale = self._ages_for != folder or time.monotonic() - self._ages_at > 20    # (a birthday may have changed)
+        if folder and not why and self._age_run is None and stale:
+            run = AgePass(folder)
+            run.progress.connect(lambda counts, n, r=run: self._ages_in(r, counts, n, False))
+            run.finished.connect(lambda counts, n, r=run: self._ages_in(r, counts, n, True))
+            self._age_run, self._age_counts, self._age_looked = run, {}, 0
+            run.start()
+        self._fill_age_menu()
+
+    def _ages_in(self, run: "AgePass", counts: dict, looked: int, done: bool) -> None:
+        if self._age_run is not run:
+            return
+        self._age_counts, self._age_looked = counts, looked
+        if done:
+            self._age_run, self._ages_for, self._ages_at = None, run.folder, time.monotonic()
+        if self.age_menu.isVisible():
+            self._fill_age_menu()
+
+    def _fill_age_menu(self) -> None:
+        menu = self.age_menu
+        menu.clear()
+        folder, why = self._age_context()
+        shown = self.age_shown()
+        every = menu.addAction("All Ages", lambda: self.set_age_filter(None))
+        every.setCheckable(True)
+        every.setChecked(not shown)
+        menu.addSeparator()
+        counts = self._age_counts if self._ages_for == folder or self._age_run is not None else {}
+        note = why or (f"Calculating ages… {self._age_looked:,} looked at" if self._age_run is not None else
+                       "" if counts else "No photo or video here has an age")
+        if note:
+            menu.addAction(note).setEnabled(False)
+        for age in sorted(counts):
+            a = menu.addAction(f"Age {age}  ({counts[age]:,})", lambda n=age: self.set_age_filter(n))
+            a.setCheckable(True)
+            a.setChecked(shown == str(age))
+            a.setToolTip(f"Every photo and video in “{os.path.basename(folder) or folder}” and the folders inside "
+                         f"it taken at {age}")
+
+    def set_age_filter(self, age: int | None) -> None:
+        """Filter ▸ Age: every photo and video under this folder taken at that age — the folders inside it too,
+        as on the iPhone — as a list (the search `age:N`, here). All Ages goes back to the folder."""
+        folder = self.folder if self.is_virtual else self.location
+        if age is None:
+            if self.age_shown() and folder:
+                self.search.clear()
+                self.go(folder)
+            return
+        if self.is_virtual and folder and os.path.isdir(folder):
+            self.go(folder, record=False)
+        self.search_here(f"age:{int(age)}")
 
     def set_label_filter(self, key: str) -> None:
         """Filter ▸ Show: Favorites, Tagged or Not Tagged — only those items of the listing (or of a search's
@@ -5101,11 +5329,12 @@ class Pane(QWidget):
                                                     if k == self.format_filter_key))
         place = "All" if self.place_filter is None else (place_filter_name(self.place_filter) or "No Location")
         self.place_menu.setTitle(f"Location: {place}")
+        self.age_menu.setTitle(f"Age: {self.age_shown() or 'All'}")
         self.size_menu.setTitle(f"Size: {dict(SIZE_FILTERS)[self.size_filter_key]}")
         on = self.any_filter()
         self.clear_filters_act.setEnabled(on)
         self.filter_btn.setToolTip(f"Showing: {self.filter_summary()} — click to change" if on else
-                                   "Filter — favorites, tagged, type, format, resolution, HDR, location, size")
+                                   "Filter — favorites, tagged, type, format, resolution, HDR, age, location, size")
         self.filter_btn.setIcon(glyph("funnel", THEME.accent if on else THEME.secondary, 16))
         self._status_soon.start()
 

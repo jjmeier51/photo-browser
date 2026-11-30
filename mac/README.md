@@ -896,6 +896,10 @@ iPhone too, and one you set on the iPhone is shown that way here.
     folder the status line counts down what's left ("reading 1,204 more…") and matches appear as they're found.
     WebM and MKV videos need ffmpeg installed to be sized; a file whose size can't be read isn't shown by these
     filters.
+  - **Age**: on a folder with a birthday set (right-click a folder ▸ Set Birthday…) — on it, above it or inside
+    it. Opening it counts how old the person was in every photo and video under the folder, the folders inside
+    included, and lists **Age 18 (42)**, **Age 19 (117)**…; choose one to see just those, as a list (**All
+    Ages** goes back). In the search field the same is `age:19`, `age:20-25`, `age:>=30`.
   - **Location**: opening it reads where the folder's photos and videos were taken, in the background, and
     lists each place with how many are from it ("Hauppauge, NY (3)", "Paris, France (1)") — most first, **No
     Location** last; folders stay listed. It uses the iPhone app's own place names wherever it can: the
