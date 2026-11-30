@@ -5092,6 +5092,32 @@ files): Super Hi-Res asked for and unpacked into the right folder, the Full HD m
 the selected set opened. **What a signed-in page really does when its button is pressed has still not been
 seen** — if a set says the site didn't start a download, Save Page Report… on that set's page is what's needed.
 
+### 7.4j-3 WeAreHairy: "no size buttons were found" on a signed-in set (Nov 30, 2026)
+
+**Reported**, with a Save Page Report: "Download still isn't working. 'no size buttons were found on its
+page'". The report was of the *model's* page (the page in the browser when the button was pressed) — it read
+correctly (37 cards, signed in: "Favorites" in the menu) and held nothing about the set that failed. Two things
+followed from that.
+
+**The likely cause, fixed.** The button harvest skipped any element with `b.closest("[data-post-id]")`, meant
+to leave out the buttons inside other sets' tiles. `closest` includes the element itself — and the public page
+already shows the site putting the post's id *on* its own controls (the Favorites link is
+`<a … data-post-id="11976">`). A signed-in page's zip buttons need that id to ask for the zip, so they almost
+certainly carry it, and were skipped as tiles. Giving the pretend signed-in page that attribute reproduces the
+reported message exactly with the old code. Now a **tile** is what it is — an element with a post id holding a
+link to a set, a picture, and at most six links (`isTile` / `inTile`) — and only buttons *inside* one are left
+out; the cards harvest uses the same test, so a wrapper that carries the page's id isn't a card either.
+
+**More forgiving about what a size button is**: any `a`, `button`, `[role=button]`, `[onclick]`,
+`[data-format]` or `[data-size]` worded as a size ("Super Hi-Res", "… pixels", "1920I", "Full HD") counts, with
+or without a zip class or the word "download"; each button's `data-*` attributes go into the report. A page
+whose buttons aren't there yet is read again (three times, 1.5 s apart — `_reharvest`) before it's given up on.
+
+**The failing page reports itself** (`_keep_failed`): a set that gives nothing to press has what its page held
+written to `<logs>/wearehairy-failed-page.json` at once (the log says where) and included in Save Page Report…
+as `failed_set_page`, whatever page the browser is on — the report no longer depends on the person finding and
+opening the right page.
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It

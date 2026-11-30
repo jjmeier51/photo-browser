@@ -631,6 +631,10 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   re-read every 2.5 s, replaced never extended; a set's page lists that one set). **Downloads press the site's own
   largest button in the reader page** (`click_js` → `_click_fetch`; `best_button`, `video_rank`) — never build one
   of the site's addresses; buttons leading to `/join` = signed out. Signed-in pages have still not been seen.
+  **A post id on an element doesn't make it a tile** (§7.4j-3): the site puts `data-post-id` on a page's own
+  controls, so only buttons *inside* a tile (`isTile`: a set link, a picture, ≤6 links) are left out — never
+  `closest("[data-post-id]")`, which matches the button itself. A set that gives nothing to press writes its page
+  to `<logs>/wearehairy-failed-page.json` and into Save Page Report… (`_keep_failed`).
 - **Receive from the Mac (AirDrop / Share sheet)** — the app opens `.pbgallery` archives (its own
   type, made by `mac/airdrop_to_iphone.py`; also offered by the pornpics browser, the star
   downloader's `--airdrop`, and Photo Browser for Mac's context menu) and, as an Alternate handler, **any

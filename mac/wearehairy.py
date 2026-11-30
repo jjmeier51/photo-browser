@@ -156,8 +156,22 @@ HARVEST_JS = r"""
   out.text = txt(document.body).slice(0, 300);
   out.body = (document.body ? (document.body.innerText || "") : "").slice(0, 6000);
   // -- the site's own pieces
+  // A tile of another set: an element carrying a post id that holds a link to a set and little else. (A
+  // signed-in page's own buttons carry the page's post id too — on themselves — and a wrapper may carry it
+  // round the whole page: neither is a tile.)
+  function isTile(el) {
+    return !!el && el.hasAttribute && el.hasAttribute("data-post-id") && !!el.querySelector("a[href*='/models/']") &&
+           !!el.querySelector("img") && el.querySelectorAll("a").length <= 6;
+  }
+  function inTile(el) {
+    var c = el.parentElement ? el.parentElement.closest("[data-post-id]") : null;
+    while (c) { if (isTile(c)) return true; c = c.parentElement ? c.parentElement.closest("[data-post-id]") : null; }
+    return false;
+  }
+  var SIZE = /super\s*-?\s*hi|hi(gh)?\s*-?\s*res|standard\s*res|\d{3,4}\+?\s*pixels|\b\d{3,4}\s*[ip]\b|full\s*hd|\b4k\b/i;
   out.cards = [];
   document.querySelectorAll("[data-post-id]").forEach(function (card) {
+    if (!isTile(card)) return;
     var a = card.querySelector("a[href*='/models/']");
     if (!a) return;
     var icon = card.querySelector("i[class*='bi-']"), smalls = [];
@@ -169,15 +183,24 @@ HARVEST_JS = r"""
                     smalls: smalls, img: img ? best(img) : ""});
   });
   out.buttons = [];
-  document.querySelectorAll("a, button").forEach(function (b) {
+  document.querySelectorAll("a, button, [role=button], [onclick], [data-format], [data-size]").forEach(function (b) {
+    if (b.hasAttribute("data-pb-button")) b.removeAttribute("data-pb-button");
     var t = txt(b), cls = (b.className || "") + "", bits = [];
     b.querySelectorAll("span").forEach(function (s) { if (!s.querySelector("span") && txt(s)) bits.push(txt(s)); });
     if (bits.length > 1) t = bits.join(" ");                    // ("Super Hi-Res" + "3000+ pixels", each its own line)
     var zip = /zip/i.test(cls) || !!b.querySelector("[class*='zip']");
     var dl = /\bdownload\b/i.test(t) || b.hasAttribute("download");
-    if (!(zip || dl) || t.length > 90 || inChrome(b) || b.closest("[data-post-id]")) return;
+    var sized = SIZE.test(t) && t.length < 60;                   // worded as a size, whatever it's made of
+    if (!(zip || dl || sized) || !t || t.length > 90 || inChrome(b) || inTile(b)) return;
+    if (b.querySelector("[data-pb-button]")) return;             // (its wrapper: the inner one is the button)
+    var data = {};
+    for (var i = 0; i < b.attributes.length; i++) {
+      var at = b.attributes[i];
+      if (/^data-/.test(at.name) && at.name !== "data-pb-button" && at.value.length < 200) data[at.name] = at.value;
+    }
     b.setAttribute("data-pb-button", out.buttons.length);        // (so the one chosen can be pressed: CLICK)
-    out.buttons.push({n: out.buttons.length, text: t, zip: zip, cls: cls.slice(0, 120),
+    out.buttons.push({n: out.buttons.length, text: t, zip: zip, sized: sized, tag: b.tagName.toLowerCase(),
+                      cls: cls.slice(0, 120), data: data,
                       href: b.getAttribute("href") ? abs(b.getAttribute("href")) : ""});
   });
   out.grid = [];
@@ -674,8 +697,8 @@ def _read_set_site(page: dict, model: str = "") -> SetPage:
             if re.search(r"\bdownload\b", words, re.I) or video_rank(words) not in (1, 1000):
                 out.movie_buttons.append((words, n))
                 leads.append(href)
-        elif "_zip_generate" in (b.get("cls") or "") or (b.get("zip") and rank(words)):
-            out.zip_buttons.append((words, n))
+        elif "_zip_generate" in (b.get("cls") or "") or rank(words) or (b.get("zip") and not out.zip_buttons):
+            out.zip_buttons.append((words, n))               # a size by its class, by its words, or the one zip
             leads.append(href)
     out.locked = bool(leads) and all(urlsplit(h).path.rstrip("/").lower().endswith(("/join", "/login", "/signup"))
                                      for h in leads)

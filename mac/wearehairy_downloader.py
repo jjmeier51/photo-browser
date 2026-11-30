@@ -437,7 +437,9 @@ class WeAreHairyWindow(QMainWindow):
             return
         doc = {"app": app_identity.APP_NAME, "page": self.last_page,
                "read_as": {"model": self.model, "sets": [vars(r) for r in self.refs],
-                           "this": vars(self.here) if self.here is not None else None}}
+                           "this": vars(self.here) if self.here is not None else None},
+               # the last set whose page gave nothing to download — whatever page the browser is on now
+               "failed_set_page": getattr(self, "last_failed", None)}
         try:
             Path(path).write_text(json.dumps(doc, indent=1, default=str), encoding="utf-8")
             self._say(f"Saved {os.path.basename(path)} — it holds this page's links and pictures' addresses "
@@ -474,6 +476,32 @@ class WeAreHairyWindow(QMainWindow):
         except ValueError:
             ask.data = None
         ask.done.set()
+
+    def _reharvest(self) -> dict | None:
+        """The page the reader is on, read again without loading it again (a worker thread)."""
+        ask = _Ask("")
+        self.bridge.call.emit(lambda a: self.reader.runJavaScript(
+            W.HARVEST_JS, 0, lambda raw: self._reader_got(a, raw)), ask)
+        end = time.monotonic() + 15
+        while not ask.done.wait(0.25):
+            if self.closed or self.stopping or time.monotonic() > end:
+                return None
+        return ask.data
+
+    def _keep_failed(self, page: dict) -> None:
+        """A set's page that gave nothing to press: kept — for Save Page Report…, and written beside the app's
+        logs straight away, so the report of the page that failed doesn't depend on finding that page again."""
+        self.last_failed = page
+        try:
+            where = Path(app_identity.logs())
+            where.mkdir(parents=True, exist_ok=True)
+            path = where / "wearehairy-failed-page.json"
+            path.write_text(json.dumps({"app": app_identity.APP_NAME, "failed_set_page": page}, indent=1,
+                                       default=str), encoding="utf-8")
+            self.failed_report = str(path)
+            self._log(f"  (what that page held was saved: {path})")
+        except OSError:
+            self.failed_report = ""
 
     def _give_up_read(self, ask: _Ask) -> None:
         if self._asking is ask:
@@ -665,7 +693,17 @@ class WeAreHairyWindow(QMainWindow):
                 emit(self._log, f"✗ {ref.title}: its page couldn't be read")
             return
         sp = W.read_set(page, model)
+        tries = 0
+        while sp.site and not (sp.zip_buttons or sp.movie_buttons or sp.photos or sp.videos) and tries < 3 \
+                and not (self.stopping or self.closed):
+            tries += 1                                     # a page that draws its buttons after it has loaded:
+            time.sleep(1.5)                                # looked at again, a few times, before giving up on it
+            again_page = self._reharvest()
+            if again_page:
+                page, sp = again_page, W.read_set(again_page, model)
         if sp.site:
+            if not (sp.zip_buttons or sp.movie_buttons or sp.photos or sp.videos):
+                emit(self._keep_failed, page)              # what that page held, kept for a report
             self._take_site(ref, model, rec, tool, totals, again, sp)
             return
         title = sp.title or ref.title or "Untitled"
@@ -983,7 +1021,8 @@ class WeAreHairyWindow(QMainWindow):
                         else:
                             why = w
                 else:
-                    why = "no size buttons were found on its page (Save Page Report… shows what it held)"
+                    why = ("no size buttons were found on its page — press Save Page Report… now (from any page) "
+                           "and send that file: it includes this set's page")
                 for f in files:
                     name = os.path.basename(f)
                     if name in before or (folder / name).exists():

@@ -1532,8 +1532,9 @@ through **your own membership**: the window is the site in a browser, with a lis
   **Download** link — and files what comes down.
 
 It reads the site by the layout of its public pages. What a *signed-in* page does when its download button is
-pressed could only be inferred, so if a set says "the site didn't start a download", open that set in the
-window, press **Save Page Report…** and send that file — it holds the page's links and button names (nothing of
+pressed could only be inferred, so if a set fails — "no size buttons were found" or "the site didn't start a
+download" — press **Save Page Report…** straight away (from whatever page you're on: the report includes the
+set that just failed) and send that file — it holds the page's links and button names (nothing of
 your account), which is what's needed to fix it.
 
 ### Download photos from a Depop shop (`depop_downloader.py`, `depop.py`)
