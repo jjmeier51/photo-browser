@@ -299,6 +299,10 @@ def install(win, sf) -> None:
                "and shown the same way on the iPhone")
     vtop.setCheckable(True)
     v.aboutToShow.connect(lambda: vtop.setChecked(bool(pane().model.videos_first)))
+    gifs = act(v, "Animate GIF Covers", lambda: sf.cover_movies().set_on(not sf.cover_movies().on), None, None,
+               "Folder covers that are GIFs play on their tiles — off: they show their first frame")
+    gifs.setCheckable(True)
+    v.aboutToShow.connect(lambda: gifs.setChecked(sf.cover_movies().on))
     nsize = act(v, "Show Size", lambda: pane().set_name_sizes(not pane().model.name_sizes), None, None,
                 "Each folder's size right after its name — Ireland (2.1 GB)")
     nsize.setCheckable(True)
@@ -508,6 +512,8 @@ def install(win, sf) -> None:
         "and every clip's tags")
     act(video, "Export All Frames…", lambda: pane().export_frames(videos()), None, lambda: bool(videos()),
         "Every frame of the selected videos as pictures, in a folder beside them")
+    act(video, "Create GIF Cover…", lambda: pane().gif_cover(videos()[0]), None, lambda: len(videos()) == 1,
+        "A few seconds of the selected video as the moving cover of the folder it's in — here and on the iPhone")
     act(video, "Upscale Video…", lambda: pane().upscale_videos(videos()), None, lambda: bool(videos()),
         "The selected videos upscaled to 1080p or 4K — replaced, or saved as new videos beside them")
 

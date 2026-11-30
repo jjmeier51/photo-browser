@@ -67,7 +67,7 @@ try:
                                 QRectF, QRunnable, QSettings, QSize, QSortFilterProxyModel, QStringListModel, Qt,
                                 QThreadPool, QTimer, QUrl, Signal)
     from PySide6.QtGui import (QAction, QActionGroup, QColor, QCursor, QDesktopServices, QFont, QFontMetrics, QIcon,
-                               QImage, QImageReader, QKeySequence, QLinearGradient, QMouseEvent, QPainter,
+                               QImage, QImageReader, QKeySequence, QLinearGradient, QMouseEvent, QMovie, QPainter,
                                QPainterPath, QPalette,
                                QPen, QPixmap, QShortcut, QStandardItem, QStandardItemModel)
     from PySide6.QtWidgets import (QFileDialog, QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
@@ -1943,7 +1943,7 @@ class GridDelegate(QStyledItemDelegate):
         thumb = cover = None
         if is_dir:
             if self.pane.folder_covers:
-                cover = folder_picture(path, model.lastModified(index).toSecsSinceEpoch())
+                cover = folder_picture(path, model.lastModified(index).toSecsSinceEpoch(), _tile_of(option))
         elif kind_of(path) != "other" and THUMBS is not None:
             thumb = THUMBS.get(path, model.lastModified(index).toSecsSinceEpoch(), s)
         if cover is not None:
@@ -2212,21 +2212,138 @@ def _read_cover(key) -> tuple[str, float] | None:
         return None
 
 
-def folder_picture(path: str, mtime: int) -> QPixmap | None:
+class CoverMovies(QObject):
+    """Folder covers that are animated GIFs (gif_cover.py), playing on the tiles that are on screen.
+
+    A tile asks for `frame(file, viewport, rect)` each time it's painted and gets the frame the GIF is on; when
+    the GIF moves to its next frame, just the rectangles that showed it are painted again. A GIF nobody has asked
+    for in a couple of seconds is stopped and let go, and at most `MOST` play at once (the rest show their still
+    thumbnail) — a folder of a hundred GIF covers mustn't cost a hundred decoders."""
+    MOST = 14
+    SIDE = 420                               # frames are decoded no larger than this a side
+    IDLE = 2.5
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.movies: dict[str, QMovie] = {}
+        self.seen: dict[str, float] = {}
+        self.where: dict[str, dict[int, tuple]] = {}       # file → {id(viewport): (viewport, rect, when)}
+        self.on = str(app_identity.settings().value("covers/animate", "true")) != "false"
+        self._sweep = QTimer(self)
+        self._sweep.setInterval(1500)
+        self._sweep.timeout.connect(self.sweep)
+
+    def set_on(self, on: bool) -> None:
+        self.on = bool(on)
+        app_identity.settings().setValue("covers/animate", "true" if on else "false")
+        if not on:
+            for file in list(self.movies):
+                self._drop(file)
+        covers_changed()
+
+    def frame(self, file: str, viewport, rect: QRect) -> QPixmap | None:
+        """The frame `file` is on, for the tile at `rect` of `viewport` — None when it isn't playing (too many
+        are, animation is off, or it isn't a GIF Qt can play): the tile then shows the still."""
+        if not self.on or viewport is None:
+            return None
+        now = time.monotonic()
+        movie = self.movies.get(file)
+        if movie is None:
+            if len(self.movies) >= self.MOST:
+                return None
+            movie = QMovie(file)
+            if not movie.isValid() or movie.frameCount() == 1:
+                movie.deleteLater()
+                return None
+            size = QImageReader(file).size()
+            if size.isValid() and max(size.width(), size.height()) > self.SIDE:
+                movie.setScaledSize(size.scaled(self.SIDE, self.SIDE, Qt.AspectRatioMode.KeepAspectRatio))
+            movie.frameChanged.connect(lambda _n, f=file: self._moved(f))
+            self.movies[file] = movie
+            movie.start()
+            if not self._sweep.isActive():
+                self._sweep.start()
+        self.seen[file] = now
+        self.where.setdefault(file, {})[id(viewport)] = (viewport, QRect(rect), now)
+        pm = movie.currentPixmap()
+        return pm if not pm.isNull() else None
+
+    def _moved(self, file: str) -> None:
+        now = time.monotonic()
+        for key, (viewport, rect, when) in list(self.where.get(file, {}).items()):
+            if now - when > self.IDLE:
+                self.where[file].pop(key, None)            # that tile has scrolled away (or its view has gone)
+                continue
+            try:
+                viewport.update(rect)
+            except RuntimeError:
+                self.where[file].pop(key, None)
+
+    def sweep(self) -> None:
+        now = time.monotonic()
+        for file in [f for f, at in self.seen.items() if now - at > self.IDLE]:
+            self._drop(file)
+        if not self.movies:
+            self._sweep.stop()
+
+    def _drop(self, file: str) -> None:
+        movie = self.movies.pop(file, None)
+        self.seen.pop(file, None)
+        self.where.pop(file, None)
+        if movie is not None:
+            movie.stop()
+            movie.deleteLater()
+
+    def forget(self) -> None:
+        """Covers changed: whatever is playing is started afresh the next time it's painted."""
+        for file in list(self.movies):
+            self._drop(file)
+
+
+COVER_MOVIES: CoverMovies | None = None
+
+
+def _tile_of(option) -> tuple | None:
+    """(the viewport a delegate is painting on, the tile's rectangle) — where an animated cover plays."""
+    view = getattr(option, "widget", None)
+    try:
+        return (view.viewport(), option.rect) if view is not None else None
+    except (AttributeError, RuntimeError):
+        return None
+
+
+def cover_movies() -> CoverMovies:
+    global COVER_MOVIES
+    if COVER_MOVIES is None:
+        COVER_MOVIES = CoverMovies()
+    return COVER_MOVIES
+
+
+def folder_picture(path: str, mtime: int, tile: tuple | None = None) -> QPixmap | None:
     """What a folder shows instead of a plain folder icon: the cover chosen for it — here or in the iPhone app
     (folder_covers.py) — else the first photo or video in it. None while it's being made, or when the folder
-    holds no pictures. `mtime`: the folder's own, so a folder that gains a first photo gets its picture."""
+    holds no pictures. `mtime`: the folder's own, so a folder that gains a first photo gets its picture.
+    `tile` — (the view's viewport, the tile's rectangle): a cover that's an animated GIF plays there
+    (`CoverMovies`); without it, or when it can't play, its first frame is the picture."""
     if THUMBS is None:
         return None
     import folder_covers
     cover = folder_covers.default().cover(path)
     if cover is None:
         cover = facts()[1].get((path, mtime))
-    return THUMBS.get(cover[0], cover[1]) if cover else None
+    if not cover:
+        return None
+    if tile is not None and cover[0].lower().endswith(".gif"):
+        moving = cover_movies().frame(cover[0], tile[0], tile[1])
+        if moving is not None:
+            return moving
+    return THUMBS.get(cover[0], cover[1])
 
 
 def covers_changed() -> None:
     """A folder's cover was set or removed: every pane shows it."""
+    if COVER_MOVIES is not None:
+        COVER_MOVIES.forget()
     for w in QApplication.topLevelWidgets():
         for pane in w.findChildren(Pane):
             pane.grid.viewport().update()
@@ -2413,7 +2530,7 @@ class PhotoDelegate(QStyledItemDelegate):
         if THUMBS is not None:
             if is_dir:
                 if self.pane.folder_covers:
-                    pic = folder_picture(path, model.lastModified(index).toSecsSinceEpoch())
+                    pic = folder_picture(path, model.lastModified(index).toSecsSinceEpoch(), _tile_of(option))
             elif kind != "other":
                 pic = THUMBS.get(path, model.lastModified(index).toSecsSinceEpoch())
         if pic is not None:
@@ -5753,6 +5870,17 @@ class Pane(QWidget):
     def set_cover(self, folder: str, picture_path: str) -> None:
         import folder_covers
         try:
+            import gif_cover
+            if gif_cover.is_animated(picture_path):        # a GIF chosen as the cover stays one: it moves
+                with open(picture_path, "rb") as f:
+                    data = gif_cover.shrink(f.read())
+                folder_covers.default(self.settings).set_gif(folder, data)
+                covers_changed()
+                self.note(f"That GIF is the moving cover of “{os.path.basename(folder) or folder}” now.")
+                return
+        except Exception:  # noqa: BLE001 — not a GIF that can be kept: its first frame, as any picture
+            pass
+        try:
             picture = self.cover_picture(picture_path) if PIL_OK else None
             if picture is None:
                 QMessageBox.information(self, "Folder Cover", "That one's thumbnail isn't ready yet — try again in a "
@@ -5785,6 +5913,50 @@ class Pane(QWidget):
             return f"The cover couldn't be set: {e}"
         covers_changed()
         return f"That's the cover of “{name}” now."
+
+    def gif_cover(self, video: str, at: float = 0.0) -> None:
+        """Create GIF Cover… (gif_window.py): a few seconds of the video, chosen in a looping preview, as the
+        moving cover of the folder it's in — here and on the iPhone. `at`: where to open (the viewer's moment)."""
+        import folder_covers
+        import gif_window
+        folder = os.path.dirname(video)
+        name = os.path.basename(folder) or folder
+        duration = media_info.video_duration(video) or 0.0
+        if not duration:
+            try:
+                import video_tools
+                duration = float(video_tools.probe(video).get("duration") or 0)
+            except Exception:  # noqa: BLE001
+                duration = 0.0
+
+        def set_cover(data: bytes) -> str:
+            folder_covers.default(self.settings).set_gif(folder, data)
+            covers_changed()
+            return f"That clip is the moving cover of “{name}” now."
+
+        def save_gif(data: bytes) -> str:
+            import simpcity
+            stem = os.path.splitext(os.path.basename(video))[0]
+            dest, n = Path(folder) / f"{stem}.gif", 2
+            while os.path.lexists(dest):
+                dest, n = Path(folder) / f"{stem} {n}.gif", n + 1
+            simpcity.write_file(dest, data)
+            try:
+                tag_store().carry([(video, str(dest))])       # the clip's tags go with it
+                tags_changed()
+            except OSError:
+                pass
+            self.refresh_results()
+            return f"Saved “{dest.name}” beside the video."
+
+        win = gif_window.GifWindow(video, duration, gif_window.GifHooks(set_cover, save_gif, name), at, self.window())
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        win.finished.connect(lambda said: said and self.note(said))
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+        win.raise_()
+        win.activateWindow()
 
     def choose_cover(self, folder: str) -> None:
         exts = " ".join(f"*{e}" for e in sorted((IMAGE_EXT - RAW_EXT) | VIDEO_EXT))
@@ -6543,7 +6715,7 @@ class Pane(QWidget):
             set_label=lambda p, label, on: self.set_label([p], label, on), remove_objects=self.remove_objects,
             set_to_delete=lambda p, on: self.set_to_delete([p], on, quiet=True),
             age_of=self._age_of,
-            set_cover=self.cover_from_viewer, edit_photo=self.edit_photo,
+            set_cover=self.cover_from_viewer, gif_cover=self.gif_cover, edit_photo=self.edit_photo,
             edit_with_ai=self.ai_edit, shown=self._follow_viewer, live_motion=live_motion_of,
             review=review, triage=triage, extra={"frame_note": frame_export.engine_note})
         # Opens over Photo Browser for Mac's window, as tall as its display, and takes each item's shape within that.
@@ -8126,6 +8298,8 @@ class Pane(QWidget):
                 if len(videos) >= 2:
                     edit.addAction(f"Stitch {len(videos)} Videos…", lambda: self.stitch_videos(videos))
                 edit.addAction("Export All Frames…", lambda: self.export_frames(videos))
+                if len(videos) == 1:
+                    edit.addAction("Create GIF Cover…", lambda: self.gif_cover(videos[0]))
                 edit.addAction("Upscale Video…" if len(videos) == 1 else f"Upscale {len(videos)} Videos…",
                                lambda: self.upscale_videos(videos))
         if 2 <= len(photos) <= 9:

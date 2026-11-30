@@ -25,6 +25,11 @@ Until the iPhone app has written that file, its covers are still found: every ba
 A folder with no cover of either kind shows the first photo or video in it (`first_media`), looking into its
 subfolders when it holds only folders — as the iPhone's does.
 
+**A cover may be an animated GIF** (`set_gif`; made from a few seconds of a video by gif_cover.py / the Create
+GIF window, or a .gif chosen as the cover): its file in `covers/` simply ends in `.gif`. Both apps animate such a
+cover on the folder's tile, and anything that only wants a picture gets its first frame — so an older version of
+either app still shows a cover, just a still one.
+
 Renames: `renamed(pairs)` moves a folder's entry, and those of the folders inside it (`rename_tools.apply`).
 """
 from __future__ import annotations
@@ -261,9 +266,20 @@ class FolderCovers:
     # -- changing
     def set(self, folder: str, picture) -> str:
         """Makes `picture` (a Pillow image) the folder's cover. Returns the cover file's path."""
+        return self._set_bytes(folder, _jpeg(picture), ".jpg")
+
+    def set_gif(self, folder: str, data: bytes) -> str:
+        """Makes an animated GIF the folder's cover — a moving thumbnail, in both apps (the iPhone app animates a
+        cover whose file is a .gif; anything that shows a cover still shows its first frame). `data` is the GIF
+        as it is to be kept (gif_cover.make_cover / shrink). Returns the cover file's path."""
+        if data[:6] not in (b"GIF87a", b"GIF89a"):
+            raise ValueError("not a GIF")
+        return self._set_bytes(folder, data, ".gif")
+
+    def _set_bytes(self, folder: str, data: bytes, ext: str) -> str:
         import spare_folders
         folder = os.path.abspath(folder)
-        name = uuid.uuid4().hex.upper() + ".jpg"
+        name = uuid.uuid4().hex.upper() + ext
         with self._lock:
             base = self._base(folder)
             where = local_dir() if base is None else self.covers_dir(base)
@@ -273,7 +289,7 @@ class FolderCovers:
                 else:
                     spare_folders.make_dir(str(where))     # on the drive: from a spare where the drive needs that
             dest = where / name
-            _put(dest, _jpeg(picture), base is not None and spare_folders.on_exfat(str(where)))
+            _put(dest, data, base is not None and spare_folders.on_exfat(str(where)))
             now = time.time()
             if base is None:
                 entries = dict(self._local())

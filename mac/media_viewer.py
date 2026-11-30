@@ -120,6 +120,7 @@ class Hooks:
     set_to_delete: Callable[[str, bool], None] | None = None   # (path, on): the "to-delete" tag (TO_DELETE_TAG)
     age_of: Callable[[str, float | None], str] | None = None   # (path, when taken) → "27 · born …" (folder birthdays)
     set_cover: Callable[[str, float | None], str] | None = None   # (path, a video's seconds) → what to say
+    gif_cover: Callable[[str, float], None] | None = None     # (video, the moment it's at) → the Create GIF window
     edit_photo: Callable[[str], None] | None = None           # the photo → the photo editor
     edit_with_ai: Callable[[str], None] | None = None         # the photo → Edit with AI (ai_window.py)
     shown: Callable[[str], None] | None = None                # the viewer moved to this file (the pane's highlight follows)
@@ -1727,6 +1728,9 @@ class MediaViewer(QWidget):
         self.cover_act.setToolTip("This photo — or the frame the video is on — as the cover of the folder it's in "
                                   "(on the iPhone too)")
         self.cover_act.setVisible(self.hooks.set_cover is not None)
+        self.gif_act = menu.addAction("Create GIF Cover…", self.create_gif_cover)
+        self.gif_act.setToolTip("A few seconds from here as the moving cover of the folder the video is in")
+        self.gif_act.setVisible(False)
         self.edit_act = menu.addAction("Edit Photo…", lambda: self.hooks.edit_photo(self.current))
         self.edit_act.setVisible(self.hooks.edit_photo is not None)
         self.ai_act = menu.addAction("Edit with AI…", self.edit_with_ai)
@@ -1928,6 +1932,7 @@ class MediaViewer(QWidget):
         self.frames_act.setVisible(video and self.hooks.export_frames is not None)
         self.frame_btn.setEnabled(video)
         self.loop_act.setVisible(video)
+        self.gif_act.setVisible(video and self.hooks.gif_cover is not None)
         self.edit_act.setVisible(not video and self.hooks.edit_photo is not None)
         self.ai_act.setVisible(not video and self.hooks.edit_with_ai is not None)
         if self.hooks.shown is not None:                    # the pane's highlight follows the file on show
@@ -2712,6 +2717,14 @@ class MediaViewer(QWidget):
                  ("Added to To AI." if on else "Removed from To AI."))
 
     # ------------------------------------------------------------------ chrome, info, slideshow
+    def create_gif_cover(self) -> None:
+        """⋯ ▸ Create GIF Cover…: the window opens on the moment the video is at (and the video rests)."""
+        if self.hooks.gif_cover is None or not self.paths or not is_video(self.current):
+            return
+        at = self.video.position_s()
+        self.video.pause()
+        self.hooks.gif_cover(self.current, at)
+
     def use_as_cover(self) -> None:
         if self.hooks.set_cover is None or not self.paths:
             return
