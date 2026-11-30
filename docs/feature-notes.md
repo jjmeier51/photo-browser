@@ -2375,6 +2375,43 @@ than 3 s gives all of itself).
 animation in a scrolling grid and memory with many GIF covers all want a look on the iPhone. The Mac side ran
 offscreen (GIF made by ffmpeg and by the frame fallback, set as a cover, played on a tile, turned off).
 
+## 6bg. Mac: filter chips, Back/Forward history menus, Recent Folders (Nov 30, 2026)
+
+**Asked for:** "Do research on what can be improved with the UI/UX, look & feel, and usability of the Mac app,
+and implement those improvements." (Also asked again: resolution filters — they've been in the funnel since
+§6ay; the chips below are what makes them, and every other filter, visible.)
+
+**What the research said.** Filtering guidance is consistent (Baymard's applied-filters studies, Visa's and
+Alberta's design systems): the filters in force should be *seen without opening the filter control*, each one
+removable where it's shown, with one Clear All — people scrolling a filtered list forget it's filtered and
+read missing items as lost. The Mac app said what was filtered only in the funnel's tooltip, its menu titles
+and a clause in the status line. Finder's own conventions supplied the other two: Back/Forward that open
+their history when held, and Go ▸ Recent Folders.
+
+**Filter chips** (`Pane.chipbar`, `active_filters`, `_update_chips`): a strip under the header, there only
+while something is filtered — "Showing only: [Photos ✕] [4K videos ✕] [HDR ✕] [Age 19 ✕] … Clear All". One
+chip per filter in the funnel's order (Show, Folders, Type, Format, Video Resolution, Photo Resolution, HDR,
+Age, Location, Size); clicking a chip takes just that filter off; **Clear All** (two or more, or an Age page)
+is `clear_all_filters` — the listing filters, and an Age search back to its folder. `active_filters()` is
+the one list of (name, how to remove): **a new filter gets a line there** and it has a chip. The bar is
+rebuilt only when the set of chips changes (`_chips_shown`), from `_filters_changed` and `update_status` (an
+Age page is a place, not a filter state, so navigation has to refresh it too). A chip's removal runs on the
+next turn of the loop — it deletes the chip that was clicked.
+
+**Back / Forward history** (`Pane._history_menu`, `go_steps`, `place_name`): press and hold either button
+(`DelayedPopup`), or right-click it, for the places it would go through, nearest first, up to fifteen — a
+folder's name, "#tag", "Favorites", a search's words. Choosing one goes there in one step and keeps the ones
+passed over (they move to the other stack, as repeated Back would have). Plain clicks and ⌘[ / ⌘] are
+unchanged. The menu arrow Qt would draw on those two buttons is styled away (`[history="true"]`).
+
+**Go ▸ Recent Folders** (`recent_folders`, `note_recent_folder`, `clear_recent_folders`): the last fifteen
+real folders opened (not Back/Forward steps — `go(record=True)` only), latest first, the current one left
+out, folders that are gone left out, two with the same name told apart by their parent ("x — Trip"); Clear
+Menu. Kept in the app's settings (`recent/folders`).
+
+**Not done from the research:** counts beside each filter option (Type and Format would need the listing
+classified up front; Age already has them), and filters remembered per folder.
+
 ## 6w-3. Make Book: pictures beside the text, placed and sized freely, on a live page — `mac/bookify.py`, `mac/book_pictures.py` (Nov 23, 2026)
 
 **Asked for:** "allowing the user to embed pictures next to text/paragraphs. Give the user full autonomy as to

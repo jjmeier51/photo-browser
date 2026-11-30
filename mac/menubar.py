@@ -377,6 +377,21 @@ def install(win, sf) -> None:
     act(g, "Empty Folders", lambda: win._navigate(sf.EMPTY))
     act(g, "Favorites", lambda: win._navigate(sf.LABEL + "favorite"))
     act(g, "To AI", lambda: win._navigate(sf.LABEL + "ai"))
+    recent = g.addMenu("Recent Folders")
+    recent.setToolTipsVisible(True)
+
+    def fill_recent() -> None:
+        recent.clear()
+        paths = [p for p in sf.recent_folders() if p != pane().location]
+        for name, path in zip(sf.recent_folder_names(paths), paths):
+            a = recent.addAction(name, lambda path=path: pane().go(path))
+            a.setToolTip(path)
+        if not paths:
+            recent.addAction("No recent folders").setEnabled(False)
+        else:
+            recent.addSeparator()
+            recent.addAction("Clear Menu", sf.clear_recent_folders)
+    recent.aboutToShow.connect(fill_recent)
     drives = g.addMenu("Drives")
 
     def fill_drives() -> None:

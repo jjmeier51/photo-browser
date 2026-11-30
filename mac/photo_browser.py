@@ -221,6 +221,12 @@ class Theme:
         QToolButton#Scope:hover {{ background: {t.hover}; }}
         QToolButton#Scope:checked {{ background: {t.accent_pill}; color: {t.on_accent}; }}
         #ScopeBar QComboBox {{ font-size: 11px; padding: 1px 6px; min-height: 18px; }}
+        #ChipBar {{ background: {t.header}; border-bottom: 1px solid {t.border}; }}
+        #ChipBar QLabel {{ color: {t.secondary}; font-size: 11px; }}
+        QToolButton#Chip {{ border: none; border-radius: 10px; padding: 2px 10px; font-size: 11px;
+                            background: {t.accent_pill}; color: {t.on_accent}; }}
+        QToolButton#Chip:hover {{ background: {t.accent}; }}
+        QToolButton#Nav[history="true"]::menu-indicator {{ image: none; }}
         QListView, QTreeView {{ background: {t.content_css or t.content}; border: none; outline: 0; }}
         QAbstractItemView[dropActive="true"] {{ border: 2px solid {t.accent}; border-radius: 4px; }}
         QTreeView::item {{ height: 24px; border: none; }}
@@ -583,6 +589,37 @@ def boot_volume_name() -> str:
     except OSError:
         pass
     return "Macintosh HD" if IS_MAC else "Computer"
+
+
+RECENT_FOLDERS = 15
+
+
+def recent_folders() -> list[str]:
+    """The folders opened lately, latest first (Go ▸ Recent Folders) — the ones that are still there."""
+    kept = app_identity.settings().value("recent/folders") or []
+    if isinstance(kept, str):
+        kept = [kept]
+    return [p for p in kept if isinstance(p, str) and os.path.isdir(p)]
+
+
+def note_recent_folder(path: str) -> None:
+    s = app_identity.settings()
+    kept = s.value("recent/folders") or []
+    if isinstance(kept, str):
+        kept = [kept]
+    kept = [path] + [p for p in kept if isinstance(p, str) and p != path]
+    s.setValue("recent/folders", kept[:RECENT_FOLDERS])
+
+
+def clear_recent_folders() -> None:
+    app_identity.settings().setValue("recent/folders", [])
+
+
+def recent_folder_names(paths: list[str]) -> list[str]:
+    """What to call each in a menu: its name — with the folder it's in when two share a name."""
+    names = [os.path.basename(p.rstrip(os.sep)) or p for p in paths]
+    return [n if names.count(n) == 1 else f"{n} — {os.path.basename(os.path.dirname(p.rstrip(os.sep))) or os.sep}"
+            for n, p in zip(names, paths)]
 
 
 def external_volumes() -> list[Path]:
@@ -4818,6 +4855,14 @@ class Pane(QWidget):
         h.setSpacing(4)
         self.back_btn = self._tool("back", "Back (⌘[)", self.go_back, "Nav")
         self.fwd_btn = self._tool("forward", "Forward (⌘])", self.go_forward, "Nav")
+        for b, back in ((self.back_btn, True), (self.fwd_btn, False)):      # press and hold (or right-click):
+            b.setProperty("history", True)                                   # (no menu arrow on these two)
+            b.setMenu(self._history_menu(back))                              # where Back / Forward would go, to
+            b.setPopupMode(QToolButton.ToolButtonPopupMode.DelayedPopup)     # jump several steps at once
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(lambda pos, b=b: b.menu().popup(b.mapToGlobal(pos)))
+        self.back_btn.setToolTip("Back (⌘[) — press and hold for where you've been")
+        self.fwd_btn.setToolTip("Forward (⌘]) — press and hold for the list")
         h.addWidget(self.back_btn)
         h.addWidget(self.fwd_btn)
         h.addSpacing(6)
@@ -4932,6 +4977,16 @@ class Pane(QWidget):
         sb.addWidget(self.kind_box)
         self.scopebar.hide()
         root.addWidget(self.scopebar)
+
+        # the filters in force, each one a chip that takes itself off (the funnel's menu says the same, but only
+        # when it's opened — a listing that's missing things should say why where it can be seen)
+        self.chipbar = QWidget(objectName="ChipBar")
+        self.chip_row = QHBoxLayout(self.chipbar)
+        self.chip_row.setContentsMargins(10, 4, 10, 4)
+        self.chip_row.setSpacing(6)
+        self._chips_shown: tuple = ()
+        self.chipbar.hide()
+        root.addWidget(self.chipbar)
 
         # views
         self.photos = False                            # the Photos view (the iPhone's grid) in the grid's place
@@ -5394,6 +5449,128 @@ class Pane(QWidget):
         return bool(self.type_filter_key or self.format_filter_key or self.place_filter is not None
                     or self.size_filter_key or self.res_filtering() or self.folder_fav_key or self.label_filter_key)
 
+    def active_filters(self) -> list[tuple[str, Callable[[], None]]]:
+        """Every filter in force as (what it's called on its chip, how to take it off), in the funnel's order."""
+        out: list[tuple[str, Callable[[], None]]] = []
+        if self.label_filter_key:
+            out.append((dict(LABEL_FILTERS)[self.label_filter_key], lambda: self.set_label_filter("")))
+        if self.folder_fav_key:
+            out.append(("Favorite folders only" if self.folder_fav_key == "show" else "Favorite folders hidden",
+                        lambda: self.set_folder_favs("")))
+        if self.type_filter_key:
+            out.append((dict(TYPE_FILTERS)[self.type_filter_key], lambda: self.set_type_filter("")))
+        if self.format_filter_key:
+            out.append((next(label for k, label, _e in FORMAT_FILTERS if k == self.format_filter_key),
+                        lambda: self.set_format_filter("")))
+        if self.video_res_key:
+            out.append((dict(VIDEO_RES_FILTERS)[self.video_res_key] + " videos", lambda: self.set_video_res("")))
+        if self.image_res_key:
+            out.append((dict(IMAGE_RES_FILTERS)[self.image_res_key] + " photos", lambda: self.set_image_res("")))
+        if self.hdr_only:
+            out.append(("HDR", lambda: self.set_hdr_only(False)))
+        age = self.age_shown()
+        if age:
+            out.append((f"Age {age}", lambda: self.set_age_filter(None)))
+        if self.place_filter is not None:
+            out.append((place_filter_name(self.place_filter) if self.place_filter else "No Location",
+                        lambda: self.set_place_filter(None)))
+        if self.size_filter_key:
+            out.append((dict(SIZE_FILTERS)[self.size_filter_key], lambda: self.set_size_filter("")))
+        return out
+
+    def _update_chips(self) -> None:
+        """The chip bar brought in line with the filters (rebuilt only when they've changed)."""
+        if not hasattr(self, "chipbar"):
+            return
+        filters = self.active_filters()
+        shown = tuple(text for text, _off in filters)
+        if shown == self._chips_shown:
+            return
+        self._chips_shown = shown
+        while self.chip_row.count():
+            item = self.chip_row.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        if not filters:
+            self.chipbar.hide()
+            return
+        self.chip_row.addWidget(QLabel("Showing only:"))
+        for text, off in filters:
+            chip = QToolButton(objectName="Chip")
+            chip.setText(f"{text}  ✕")
+            chip.setToolTip(f"Stop filtering by “{text}”")
+            chip.setAccessibleName(f"Remove filter: {text}")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            chip.clicked.connect(lambda _=False, off=off: QTimer.singleShot(0, off))   # (the chip is deleted by it)
+            self.chip_row.addWidget(chip)
+        self.chip_row.addStretch(1)
+        if len(filters) > 1 or self.age_shown():
+            every = QToolButton(objectName="Scope")
+            every.setText("Clear All")
+            every.setToolTip("Show everything again")
+            every.setAutoRaise(True)
+            every.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            every.clicked.connect(lambda: QTimer.singleShot(0, self.clear_all_filters))
+            self.chip_row.addWidget(every)
+        self.chipbar.show()
+
+    def clear_all_filters(self) -> None:
+        """Every chip off: the listing filters, and an Age search back to its folder."""
+        aged = bool(self.age_shown())
+        self.clear_filters()
+        if aged:
+            self.set_age_filter(None)
+
+    # -- where Back and Forward lead, and where you've been lately
+    def place_name(self, key: str) -> str:
+        """What a place in the history is called in a menu: a folder's name, "#tag", a search's words."""
+        if key in (VIDEOS, EMPTY):
+            return "All Videos" if key == VIDEOS else "Empty Folders"
+        if key.startswith(LABEL):
+            label = key[len(LABEL):]
+            return shared_tags.LABEL_NAMES.get(label, label)
+        if key.startswith(TAG):
+            return f"#{key[len(TAG):]}"
+        if key.startswith(SEARCH):
+            run = self.searches.get(key)
+            return f"“{run.query.label()}” — {run.where}" if run is not None else "Search"
+        found = collection_of(key)
+        if found:
+            c, arg = found
+            return c.title(arg)
+        if os.path.ismount(key):
+            return volume_name(Path(key)) or key
+        return os.path.basename(key.rstrip(os.sep)) or key
+
+    def _history_menu(self, back: bool) -> QMenu:
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+
+        def fill() -> None:
+            menu.clear()
+            stack = self.history if back else self.future
+            for n, key in enumerate(reversed(stack[-15:]), start=1):       # the nearest step first
+                a = menu.addAction(self.place_name(key))
+                if os.path.isabs(key):
+                    a.setToolTip(key)
+                a.triggered.connect(lambda _=False, n=n: self.go_steps(-n if back else n))
+            if not stack:
+                menu.addAction("Nowhere to go back to" if back else "Nowhere to go forward to").setEnabled(False)
+        menu.aboutToShow.connect(fill)
+        return menu
+
+    def go_steps(self, n: int) -> None:
+        """Back (`n` < 0) or forward that many places at once — the ones passed over stay in the history."""
+        here, there = (self.future, self.history) if n < 0 else (self.history, self.future)
+        steps = min(abs(n), len(there))
+        if not steps:
+            return
+        here.append(self.location)
+        for _ in range(steps - 1):
+            here.append(there.pop())
+        self.go(there.pop(), record=False)
+
     def filter_summary(self) -> str:
         """What the filters let through, for the status line ("photos · HEIF · Hauppauge, NY")."""
         parts = []
@@ -5453,6 +5630,7 @@ class Pane(QWidget):
         self.filter_btn.setToolTip(f"Showing: {self.filter_summary()} — click to change" if on else
                                    "Filter — favorites, tagged, type, format, resolution, HDR, age, location, size")
         self.filter_btn.setIcon(glyph("funnel", THEME.accent if on else THEME.secondary, 16))
+        self._update_chips()
         self._status_soon.start()
 
     def _listing_media(self) -> list[tuple[str, int, int]]:
@@ -6149,6 +6327,8 @@ class Pane(QWidget):
         self.title.setToolTip(path)
         self.back_btn.setEnabled(bool(self.history))
         self.fwd_btn.setEnabled(bool(self.future))
+        if record:
+            note_recent_folder(path)                       # Go ▸ Recent Folders
         self.update_pathbar()
         self.update_status()
         self._update_scopes()
@@ -6548,6 +6728,7 @@ class Pane(QWidget):
 
     def update_status(self) -> None:
         self._update_empty()
+        self._update_chips()                              # (an Age page come to, or left)
         if not self.location or time.monotonic() - self._note_at < 1.5:
             return
         picked = self.selection()

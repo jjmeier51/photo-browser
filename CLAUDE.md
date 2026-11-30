@@ -238,6 +238,10 @@ actions the app makes no network calls.
   **Downloads go through `mac/net_fetch.py`** (`simpcity.fetch` wraps it): length-checked, resumable, retried
   with backoff, no cookies across hosts; records keep a `.bak`; a finished file reaches the drive via
   `net_fetch.put`. Don't add a bare `urlopen(...).read()` loop for a file. §6al.
+  **Filters in force are chips** (§6bg): `Pane.active_filters()` is the one list of (name, how to take it off) the
+  chip bar under the header is drawn from — a new filter gets a line there (and in `filter_summary` / `any_filter`
+  / `clear_filters`). Back / Forward open their history when held (`_history_menu`, `go_steps`, `place_name`);
+  Go ▸ Recent Folders (`recent_folders`, noted by `go(record=True)`).
   **How the Mac window talks to the person** (`mac/ui_extras.py`, §6ak): results go through `Pane.note(text,
   "Undo", fn)` (a toast; `_airdrop_noted` for steps still under way, ending in "…") — not a `QMessageBox` unless
   it's an error; anything reversible pushes onto `MainWindow.undo` (`Pane._undoable` / `_renamed`); an empty view

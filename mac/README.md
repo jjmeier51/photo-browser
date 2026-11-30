@@ -290,7 +290,7 @@ Everything Photo Browser for Mac does is in its menus, acting on the pane you're
 - **View** — as Icons / List / Photo Grid ⌘1–3, Tight Icons, Theme ▸, Folder Covers, Split View ⌘\\, Videos at
   the Top, Sort By ▸ (with Ascending / Descending and Calculate Folder Sizes — the same choices as the header's
   Sort button), **Show Hidden Files ⇧⌘.**, **Refresh ⌘R**, bigger / smaller thumbnails ⌘= / ⌘−.
-- **Go** — Back ⌘[, Forward ⌘] (a mouse's side buttons too), Enclosing Folder ⌘↑, **Go to Folder… ⇧⌘G**, Home,
+- **Go** — Back ⌘[, Forward ⌘] (a mouse's side buttons too; **press and hold the ‹ › buttons** — or right-click them — for the list of where you've been, to jump several steps at once), **Recent Folders ▸** (the last fifteen folders opened), Enclosing Folder ⌘↑, **Go to Folder… ⇧⌘G**, Home,
   Desktop, Downloads, Pictures, All Videos, Empty Folders, Favorites, To AI, Drives ▸.
 - **Photos** — Edit Metadata ⌘I, Favorite ⇧⌘F, To AI ⇧⌘A (they read Unfavorite / Remove To AI when the selection
   already is), Use as Album Cover, Choose / Remove Folder Cover, Remove All Tags…, Find People…, Find
@@ -886,7 +886,7 @@ iPhone too, and one you set on the iPhone is shown that way here.
 - **Filters — the iPhone app's Type, Format, Resolution, HDR and Location, and Size.** The funnel button next
   to Sort opens a submenu for each, titled with what it's set to; they combine, apply to the listing or to search
   results and collections, and the status line says how many are shown and by what ("12 items (4 shown —
-  photos · HEIF · Hauppauge, NY)"). **Show Everything** clears them. Type, Format and Size stay as you go
+  photos · HEIF · Hauppauge, NY)"). **Show Everything** clears them. While anything is filtered, a strip under the header shows each filter as a chip — **Photos ✕**, **4K videos ✕**, **Age 19 ✕** — click one to take just that filter off, or **Clear All**. Type, Format and Size stay as you go
   from folder to folder; a Location is the folder's own and is cleared when you leave it.
   - **Show**: **Favorites** — only what you've favorited in this folder, files and folders; **Tagged** — only
     what carries a tag; **Not Tagged** — the rest. Under those, **Favorites in Subfolders Too** and **Tagged
