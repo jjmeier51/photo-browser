@@ -243,18 +243,130 @@ def click_js(n: int) -> str:
             " b.click(); return 'clicked'; })()" % int(n))
 
 
-# After a button is pressed: where the page is now, and any link to a finished file it has put up (a site that
-# builds a zip and then shows "your download is ready" rather than starting it).
+# Put into the page just before a button is pressed: it keeps a short note of what the page then asks its own
+# site for and what it's answered (the address, the status, the start of the answer), of any window it tries to
+# open, and whether the press was a real one. Nothing is changed or sent anywhere — the notes stay in the page,
+# for READY_JS. This is how a zip the site has built but not started downloading is found, and how a press that
+# leads nowhere can be explained.
+WATCH_JS = r"""
+(function () {
+  if (window.__pb) return "watching";
+  var pb = window.__pb = {net: [], opened: [], clicked: 0, trusted: 0};
+  function note(kind, url, status, body) {
+    if (pb.net.length < 60) pb.net.push({kind: kind, url: String(url || "").slice(0, 600), status: status || 0,
+                                         body: String(body == null ? "" : body).slice(0, 1500), at: Date.now()});
+  }
+  try {
+    var open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (m, u) { this.__pb_url = u; return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function () {
+      var x = this;
+      x.addEventListener("loadend", function () {
+        var body = "";
+        try { body = (x.responseType === "" || x.responseType === "text") ? x.responseText : "(" + x.responseType + ")"; } catch (e) {}
+        note("xhr", x.responseURL || x.__pb_url, x.status, body);
+      });
+      return send.apply(this, arguments);
+    };
+  } catch (e) {}
+  try {
+    var f = window.fetch;
+    if (f) window.fetch = function (input) {
+      var url = (input && input.url) || input;
+      return f.apply(this, arguments).then(function (r) {
+        try { r.clone().text().then(function (t) { note("fetch", r.url || url, r.status, t); }, function () { note("fetch", url, r.status, ""); }); } catch (e) {}
+        return r;
+      });
+    };
+  } catch (e) {}
+  try {
+    var wopen = window.open;
+    window.open = function (u) { pb.opened.push(String(u || "")); return wopen.apply(this, arguments); };
+  } catch (e) {}
+  return "watching";
+})()
+"""
+
+
+def spot_js(n: int) -> str:
+    """Bring the page's button `n` into view and say where it is (for a real click there) — and note when it
+    is pressed, and whether by a real click."""
+    return r"""
+(function () {
+  var b = document.querySelector('[data-pb-button="%d"]');
+  if (!b) return "";
+  if (!b.__pb_heard) {
+    b.__pb_heard = true;
+    b.addEventListener("click", function (e) { if (window.__pb) { window.__pb.clicked += 1; if (e.isTrusted) window.__pb.trusted += 1; } }, true);
+  }
+  try { b.scrollIntoView({block: "center", inline: "center"}); } catch (e) { b.scrollIntoView(); }
+  var r = b.getBoundingClientRect();
+  return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height,
+                         vw: window.innerWidth, vh: window.innerHeight});
+})()
+""" % int(n)
+
+
+# After a button is pressed: where the page is now, what it has asked for and been answered (WATCH_JS), any
+# link to a finished file it has put up, and what it is saying (a dialog, a notice) — for the wait, and for the
+# report when nothing comes.
 READY_JS = r"""
 (function () {
+  function tileAbove(a) {
+    var c = a.parentElement ? a.parentElement.closest("[data-post-id]") : null;
+    return !!c && c.querySelectorAll("a").length <= 6 && !!c.querySelector("img");
+  }
   var found = "";
   document.querySelectorAll("a[href]").forEach(function (a) {
     var h = a.href || "";
-    if (!found && /\.(zip|mp4|m4v|mov|wmv)(\?|#|$)/i.test(h) && !a.closest("[data-post-id]") && !/trailer/i.test(h)) found = h;
+    if (!found && /\.(zip|mp4|m4v|mov|wmv)(\?|#|$)/i.test(h) && !tileAbove(a) && !/trailer/i.test(h)) found = h;
   });
-  return JSON.stringify({at: location.href, file: found});
+  var saying = [];
+  document.querySelectorAll(".modal.show, .modal.in, [role=dialog], [role=alert], .alert, .toast.show, .swal2-popup, .noty_body")
+    .forEach(function (m) { var t = (m.innerText || "").replace(/\s+/g, " ").trim(); if (t && saying.length < 4) saying.push(t.slice(0, 300)); });
+  var pb = window.__pb || {net: [], opened: [], clicked: 0, trusted: 0};
+  return JSON.stringify({at: location.href, file: found, net: pb.net, opened: pb.opened, clicked: pb.clicked,
+                         trusted: pb.trusted, saying: saying, hidden: document.hidden});
 })()
 """
+
+
+def file_named(seen: dict) -> str:
+    """The address of a finished file in what the page was answered after its button was pressed — a zip the
+    site built and named in its answer (a window it tried to open counts too). "" when there's none."""
+    here = seen.get("at") or ""
+    texts = list(seen.get("opened") or [])
+    for hit in seen.get("net") or []:
+        if 200 <= int(hit.get("status") or 0) < 400:
+            texts.append(hit.get("body") or "")
+    for text in reversed(texts):
+        text = text.replace("\\/", "/").replace("\\u0026", "&").replace("&amp;", "&")
+        m = re.search(r"""(https?://[^\s"'<>\\]+?\.zip(?:\?[^\s"'<>\\]*)?)""", text, re.I) or \
+            re.search(r"""["'=\s](/[^\s"'<>\\]+?\.zip(?:\?[^\s"'<>\\]*)?)""", " " + text, re.I)
+        if m:
+            from urllib.parse import urljoin
+            return urljoin(here, m[1])
+    return ""
+
+
+def what_happened(seen: dict) -> str:
+    """One line, for the person, of what the page did after its button was pressed and no download came."""
+    if not seen:
+        return ""
+    bits = []
+    if not seen.get("clicked"):
+        bits.append("the press didn't reach the button")
+    net = seen.get("net") or []
+    if net:
+        last = net[-1]
+        path = urlsplit(last.get("url") or "").path or "?"
+        body = " ".join((last.get("body") or "").split())[:120]
+        bits.append(f"the site answered {last.get('status')} at {path}" + (f": {body}" if body else ""))
+    elif seen.get("clicked"):
+        bits.append("the page asked the site for nothing after the press")
+    for said in (seen.get("saying") or [])[:1]:
+        bits.append(f"the page says “{said[:140]}”")
+    return "; ".join(bits)
 
 # The listing's own "next page" control, pressed (for a pager that isn't made of links).
 NEXT_JS = r"""

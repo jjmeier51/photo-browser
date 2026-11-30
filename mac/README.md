@@ -1528,8 +1528,10 @@ through **your own membership**: the window is the site in a browser, with a lis
   photos or how long, and the date); a set's own page lists just that set; it empties when you leave a page and
   is read again every few seconds. The **Photo sets** / **Movies** boxes narrow it.
 - **How it downloads**: it presses the site's own buttons for you — a photo set's **Super Hi-Res** button (the
-  site builds that zip when asked, so the download can take a few minutes to begin) and a movie's largest
-  **Download** link — and files what comes down.
+  site builds that zip when asked, so the download can take a few minutes to begin; the status line counts the
+  wait) and a movie's largest **Download** link — and files what comes down. While a run is on, a small live
+  view of the page being worked on shows above the log, so you can see the set it's on and its button being
+  pressed.
 
 It reads the site by the layout of its public pages. What a *signed-in* page does when its download button is
 pressed could only be inferred, so if a set fails — "no size buttons were found" or "the site didn't start a

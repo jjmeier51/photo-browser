@@ -52,7 +52,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
                                QListWidget, QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton,
                                QSplitter, QVBoxLayout, QWidget)
@@ -70,7 +71,8 @@ PAGE_GAP = 1.5                # seconds between pages read, from each read's sta
 SETTLE_MS = 900               # after a page says it's loaded, before it's read (lazy pictures, late scripts)
 READ_S = 45                   # a page that hasn't loaded and been read in this long is given up
 WATCH_MS = 2500               # how often the page in the browser is read again (it may change without loading)
-ZIP_START_S = 300             # the site builds a set's zip when asked: how long its download may take to start
+ZIP_START_S = 600             # the site builds a set's zip when asked: how long its download may take to start
+READER_ZOOM = 0.3             # the working page, shown small: a 1,300-point-wide page in a 390-point strip
 MOVIE_START_S = 90
 KEY = Qt.ItemDataRole.UserRole
 
@@ -112,13 +114,16 @@ class _Reader(QWebEnginePage):
     opens it here instead (there is no other window to open), and a page's alert or "are you sure?" is passed
     over rather than put up as a box nobody can see."""
 
+    said = Signal(str)                                    # what a page's alert or question said
+
     def createWindow(self, _kind):  # noqa: N802
         return self
 
-    def javaScriptAlert(self, _origin, _message) -> None:  # noqa: N802
-        return
+    def javaScriptAlert(self, _origin, message) -> None:  # noqa: N802
+        self.said.emit(str(message)[:300])
 
-    def javaScriptConfirm(self, _origin, _message) -> bool:  # noqa: N802
+    def javaScriptConfirm(self, _origin, message) -> bool:  # noqa: N802
+        self.said.emit(str(message)[:300])
         return True
 
 
@@ -187,7 +192,18 @@ class WeAreHairyWindow(QMainWindow):
         split = QSplitter(Qt.Orientation.Horizontal)
         self.view = QWebEngineView()
         self.view.setPage(QWebEnginePage(profile(), self.view))
-        self.reader = _Reader(profile(), self)             # sets' pages are read here, out of sight
+        self.reader = _Reader(profile(), self)             # sets' pages are read here, and their buttons pressed
+        # …in a view of its own, shown small while a run is on. A page nobody can see is treated by the browser
+        # as a background tab — its timers slowed, its animation frames never run — and a press made by script
+        # isn't a person's press; a site's own "build my zip" button may depend on both. Shown, and pressed
+        # with a real click, the working page behaves exactly as the one on the left would.
+        self.reader_view = QWebEngineView()
+        self.reader_view.setPage(self.reader)
+        self.reader_view.setZoomFactor(READER_ZOOM)
+        self.reader_view.setFixedHeight(190)
+        self.reader_view.setToolTip("The page being worked on — the set whose download button is being pressed")
+        self.reader_view.hide()
+        self.reader.said.connect(lambda text: self._log(f"  The site said: “{text}”"))
         self.reader.loadFinished.connect(self._reader_loaded)
         split.addWidget(self.view)
         side = QWidget()
@@ -250,6 +266,7 @@ class WeAreHairyWindow(QMainWindow):
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(800)
         self.log.setFixedHeight(150)
+        sv.addWidget(self.reader_view)
         sv.addWidget(self.log)
         lrow = QHBoxLayout()
         self.report_btn = QPushButton("Save Page Report…")
@@ -425,6 +442,7 @@ class WeAreHairyWindow(QMainWindow):
                               else "Download This Photo Set")
         self.stop_btn.setVisible(self.running)
         self.bar.setVisible(self.running)
+        self.reader_view.setVisible(self.running)
 
     def save_report(self) -> None:
         if not self.last_page:
@@ -883,12 +901,53 @@ class WeAreHairyWindow(QMainWindow):
             job.done.set()
             return
         _WAITING.append(job)
+        job.seen = {}
 
-        def pressed(said) -> None:
-            if said != "clicked" and not job.started:
-                job.why = "its button wasn't on the page any more"
-                self._cancel_download(job)
-        self.reader.runJavaScript(W.click_js(n), 0, pressed)
+        def scripted(_=None) -> None:                       # the fallback: the button's own click(), by script
+            def pressed(said) -> None:
+                if said != "clicked" and not job.started:
+                    job.why = "its button wasn't on the page any more"
+                    self._cancel_download(job)
+            self.reader.runJavaScript(W.click_js(n), 0, pressed)
+
+        def check(_=None) -> None:
+            if job.started or job.done.is_set() or self.closed:
+                return
+
+            def heard(raw) -> None:
+                try:
+                    got = json.loads(raw) if raw else {}
+                except ValueError:
+                    got = {}
+                if not got.get("clicked") and not job.started and not job.done.is_set():
+                    scripted()                               # (the real click didn't land on it)
+            self.reader.runJavaScript(W.READY_JS, 0, heard)
+
+        def spotted(raw) -> None:
+            if job.started or job.done.is_set() or self.closed:
+                return
+            try:
+                spot = json.loads(raw) if raw else None
+            except ValueError:
+                spot = None
+            target = self.reader_view.focusProxy() or self.reader_view
+            if not spot or not self.reader_view.isVisible() or not (0 <= spot["x"] <= spot["vw"] and 0 <= spot["y"] <= spot["vh"]):
+                scripted()
+                return
+            zoom = self.reader_view.zoomFactor() or 1.0
+            at = QPointF(spot["x"] * zoom, spot["y"] * zoom)
+            where = QPointF(target.mapToGlobal(at.toPoint()))
+            for kind, held in ((QEvent.Type.MouseMove, Qt.MouseButton.NoButton),
+                               (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
+                               (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton)):
+                button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
+                QApplication.sendEvent(target, QMouseEvent(kind, at, where, button, held,
+                                                           Qt.KeyboardModifier.NoModifier))
+            QTimer.singleShot(900, check)
+
+        def watching(_=None) -> None:
+            QTimer.singleShot(350, lambda: self.reader.runJavaScript(W.spot_js(n), 0, spotted))
+        self.reader.runJavaScript(W.WATCH_JS, 0, watching)
 
     def _look_for_file(self, job) -> None:
         """A button was pressed and no download has begun: has the page put up a link to the finished file — or
@@ -903,34 +962,49 @@ class WeAreHairyWindow(QMainWindow):
                 got = json.loads(raw) if raw else {}
             except ValueError:
                 got = {}
+            job.seen = got
             at = QUrl(got.get("at") or "").path().rstrip("/").lower()
+            file = got.get("file") or W.file_named(got)    # a link the page put up, or a file its answer named
             if at.endswith(("/join", "/login", "/signup")):
                 job.why = "the site sent the download to its Join page — sign in in the browser first"
                 self._cancel_download(job)
-            elif got.get("file") and got["file"] not in getattr(job, "tried", ()):
-                job.tried = (*getattr(job, "tried", ()), got["file"])
-                self.reader.download(QUrl(got["file"]), job.name)
+            elif file and file not in getattr(job, "tried", ()):
+                job.tried = (*getattr(job, "tried", ()), file)
+                self.reader.download(QUrl(file), job.name)
         self.reader.runJavaScript(W.READY_JS, 0, seen)
 
-    def _click_fetch(self, n: int, folder: str, name: str, start_s: float) -> tuple[str | None, str, str]:
+    def _click_fetch(self, n: int, folder: str, name: str, start_s: float,
+                     waiting: str = "") -> tuple[str | None, str, str]:
         """The reader page's button `n` pressed, and the download the site then starts taken into `folder` →
-        (path, "", the name the site gave it) or (None, why, "")."""
+        (path, "", the name the site gave it) or (None, why, ""). `waiting`: what to say while it's awaited."""
         if self.closed or self.stopping:
             return None, "stopped", ""
         job = fx._Job(f"button:{n}", folder, name, owner=self)
         with self._start_gate:
             self.bridge.call.emit(self._begin_click, (job, n))
-            asked = looked = time.monotonic()
+            asked = looked = told = time.monotonic()
             while not job.started and not job.done.is_set():
                 now = time.monotonic()
                 if self.closed or self.stopping or now - asked > start_s:
                     self.bridge.call.emit(self._cancel_download, job)
                     job.done.wait(10)
-                    return None, ("stopped" if (self.closed or self.stopping) else
-                                  "the site didn't start a download after its button was pressed"), ""
+                    if self.closed or self.stopping:
+                        return None, "stopped", ""
+                    seen = getattr(job, "seen", {}) or {}
+                    page = self._reharvest() or {}          # the page as it stands, with what happened on it
+                    page["after_press"] = {**seen, "net": [
+                        {**hit, "url": (hit.get("url") or "").split("?", 1)[0]} for hit in seen.get("net") or []]}
+                    self.bridge.call.emit(self._keep_failed, page)
+                    said = W.what_happened(seen)
+                    return None, "the site didn't start a download after its button was pressed" + \
+                        (f" ({said})" if said else ""), ""
                 if now - looked > 4:
                     looked = now
                     self.bridge.call.emit(self._look_for_file, job)
+                if waiting and now - told > 5:
+                    told = now
+                    self.bridge.call.emit(self._say, f"{waiting} — {int(now - asked)} s (the site builds it when "
+                                                     "asked; this can take a few minutes)")
                 time.sleep(0.1)
         while not job.done.wait(0.5):
             if self.closed or self.stopping or time.monotonic() - job.moved > fx.STALL_S:
@@ -999,7 +1073,8 @@ class WeAreHairyWindow(QMainWindow):
                 if n is not None:
                     size_words = words
                     emit(self._say, f"{title} — asking the site for its {words.strip()[:40]} zip…")
-                    got, why, _said = self._click_fetch(n, tmp, "set.zip", ZIP_START_S)
+                    got, why, _said = self._click_fetch(n, tmp, "set.zip", ZIP_START_S,
+                                                        waiting=f"{title} — waiting for its {' '.join(words.split())[:30]} zip")
                     if got:
                         inner = os.path.join(tmp, "unpacked")
                         os.makedirs(inner, exist_ok=True)

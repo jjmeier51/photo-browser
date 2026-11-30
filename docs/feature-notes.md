@@ -5118,6 +5118,38 @@ written to `<logs>/wearehairy-failed-page.json` at once (the log says where) and
 as `failed_set_page`, whatever page the browser is on — the report no longer depends on the person finding and
 opening the right page.
 
+### 7.4j-4 WeAreHairy: the Super Hi-Res zip that never starts (Nov 30, 2026)
+
+**Reported:** "Movie downloads work. The photo sets do not work. It just says asking for the Super Hi Res zip
+and then stalls." So the button is found and pressed (§7.4j-3 held), a movie's link — a plain address — comes
+down, and the zip, which the site *builds when asked*, doesn't. What a signed-in page does between the press and
+the download has never been seen here, so this is three changes that each remove a way it could fail, plus the
+means to see which it was if it still does.
+
+- **The working page is shown, and the press is a real click.** The reader was a page with no view: to the
+  browser that's a background tab (timers slowed — to one a minute once it's been hidden five minutes, which a
+  long run always has — and animation frames never run), and `element.click()` is not a person's press (no user
+  activation; `isTrusted` false). A "build my zip, then send me to it" button can depend on either. The reader
+  now has a `QWebEngineView` of its own, shown small in the side panel while a run is on (`READER_ZOOM`), and
+  `_begin_click` brings the button into view (`spot_js`), sends it a real mouse press and release where it is,
+  and checks the page heard it (`__pb.clicked`); only if it didn't is the scripted `click()` used.
+- **What the site answers is watched** (`WATCH_JS`, put into the page just before the press): each request the
+  page then makes of its own site and the start of each answer, any window it tries to open, what it's saying
+  (a dialog, a notice — `READY_JS`), and its alerts (`_Reader.said` → the log). Nothing is altered or sent
+  anywhere; the notes stay in the page.
+- **A zip the site has built and named but not started is taken** (`file_named`): when the answer to the
+  page's own request carries the address of a `.zip` (or the page opens a window on one) and no download has
+  begun, that address — the site's own answer to the person's own press — is downloaded by the reader. The
+  wait is ten minutes (`ZIP_START_S`) and counts aloud ("waiting for its Super Hi-Res zip — 45 s"), so a slow
+  build doesn't read as a stall.
+- **If nothing comes, the reason is said and kept**: the failure line carries `what_happened` ("the site
+  answered 500 at /…", "the page asked the site for nothing after the press", "the page says “…”"), and the
+  page plus `after_press` (addresses cut at their `?`, so no signed link is written out) goes to
+  `<logs>/wearehairy-failed-page.json` and into Save Page Report….
+
+Tested on the pretend signed-in page: the press arrives as a trusted click; and with the pretend site made to
+build the zip, name it in its answer and never navigate — the stall — the set still comes down.
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It

@@ -635,6 +635,11 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   controls, so only buttons *inside* a tile (`isTile`: a set link, a picture, ≤6 links) are left out — never
   `closest("[data-post-id]")`, which matches the button itself. A set that gives nothing to press writes its page
   to `<logs>/wearehairy-failed-page.json` and into Save Page Report… (`_keep_failed`).
+  **The working page is shown and pressed for real** (§7.4j-4): the reader has its own small view during a run
+  (an unseen page is a background tab — slowed timers — and a scripted `click()` isn't a person's press); the press
+  is a real mouse click at the button (`spot_js`), scripted only if that didn't land. `WATCH_JS` notes what the page
+  is answered after the press; a zip the site names but doesn't start is taken from that answer (`file_named`);
+  a press that leads nowhere is explained (`what_happened`) and kept (`after_press`).
 - **Receive from the Mac (AirDrop / Share sheet)** — the app opens `.pbgallery` archives (its own
   type, made by `mac/airdrop_to_iphone.py`; also offered by the pornpics browser, the star
   downloader's `--airdrop`, and Photo Browser for Mac's context menu) and, as an Alternate handler, **any
