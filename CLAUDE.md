@@ -190,6 +190,11 @@ actions the app makes no network calls.
   the iPhone's backup, `folder-options.json` → `highlight` / `reviews`), `mac/highlight_strip.py` draws them above the
   file view (`Pane._load_bubbles`, read off the window's thread); the iPhone shares album highlights and Reviews
   folders through `FolderOptions.swift` (`albumHighlightStamps`, `reviewsStamps` — stamp them in any new setter).
+  **A folder that's a bubble isn't also listed below** (§6bh, the iPhone's rule): `PaneModel.bubbled` ←
+  `_show_bubbles` (not in a Reviews folder; View ▸ Highlight Folders in the List Too puts them back), so a bubble's
+  right-click menu is the folder's whole menu (`_bubble_menu` → `_item_menu`, with `Pane._acting_on` standing in
+  for the selection). Bubbles are a size up at the drive's top (`Listing.top`, `highlight_strip.HOME`) and play
+  GIF covers (the delegate passes its tile to `folder_picture`).
   **Export All Frames warms the cache as it goes** (`export_all(on_frames=)` → `Thumbnails.warm`, own 2-thread pool,
   disk only; the window says "Thumbnails ready.") — §6aq-2.
   Photo Browser for Mac's **true grid**: the Photo Grid (⌘3) and icon view at minimum spacing (`Pane.tight()`, View ▸ Tight

@@ -56,6 +56,7 @@ class Bubble:
 class Listing:
     bubbles: list[Bubble]
     reviews: bool = False            # the folder is a Reviews folder: its bubbles are large and are all it shows
+    top: bool = False                # the folder is the drive's top (the iPhone's Home): its bubbles are a size up
 
 
 def _nfc(s: str) -> str:
@@ -221,7 +222,7 @@ class Highlights:
             from_phone = order.get(self._rel(base, b.path), 1 << 30)
             return (RANK.get(b.kind, 4), from_phone, _natural(os.path.basename(b.path)))
         out.sort(key=(lambda b: _natural(os.path.basename(b.path))) if (top or reviews) else key)
-        return Listing(out, reviews)
+        return Listing(out, reviews, top)
 
 
 def _natural(name: str):

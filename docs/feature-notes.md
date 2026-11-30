@@ -2412,6 +2412,44 @@ Menu. Kept in the app's settings (`recent/folders`).
 **Not done from the research:** counts beside each filter option (Type and Format would need the listing
 classified up front; Age already has them), and filters remembered per folder.
 
+## 6bh. Mac highlights: larger at the drive's top, GIF covers play in them, and a highlight isn't listed twice (Nov 30, 2026)
+
+**Asked for:** "make the highlight folders on the main page/root slightly larger, and also allow highlight
+folders to be able to play the GIF covers as well. Also, similar to the iOS app, when an album is added as a
+highlight album, remove it from the bottom album section - it should only be available in the highlights
+section."
+
+**Larger at the top** (`highlight_strip.HOME` = 84 px, between `SMALL` 64 and a Reviews folder's `LARGE` 108):
+`highlights.Listing.top` says the folder is the drive's top — the folder that holds `.Photo Browser Metadata`,
+the iPhone's Home — and `HighlightStrip.set_listing(top=…)` takes the size from it. Folders below keep 64.
+
+**GIF covers play in bubbles**: the strip's delegate now asks for its picture the way a tile does —
+`picture(path, mtime, (the list's viewport, the bubble's rectangle))` — so `folder_picture` hands it the frame
+the GIF is on and `CoverMovies` repaints that rectangle when the frame changes (§6bf; the same fourteen-at-once
+ceiling and View ▸ Animate GIF Covers). `covers_changed()` refreshes the strips as well as the grids — a cover
+set on a highlight used to wait for the next repaint.
+
+**A highlight is its bubble only** (`PaneModel.bubbled`, `set_bubbled`): the iPhone's grid leaves out every
+folder that's a bubble (`FolderView.filtered`: `!($0.isFolder && isBubbleFolder($0.url))`), and the Mac listed
+them in both places. Now `_show_bubbles` gives the model the strip's folders (NFC — Qt's names are, the disk's
+may not be) and `filterAcceptsRow` drops those rows. Every kind of bubble, as on the iPhone: album highlights,
+profile folders, an Instagram profile's highlights.
+
+- **Not in a Reviews folder** (Show Files there means all of it), not when View ▸ Show Highlights is off (then
+  nothing is a bubble and everything is listed), and not when **View ▸ Highlight Folders in the List Too** is on
+  — the way back for anyone who wants to drop files onto a highlight folder in the same pane: the strip isn't
+  a drop target.
+- **The bubble's right-click menu is the folder's whole menu** (`_bubble_menu` → `_item_menu`): Rename, Tags,
+  Favorite, Download ▸, Remove from Highlights, Move to Trash… It was four items, which was fine while the
+  folder was also in the list. The commands that go by "what's selected" (Open, Quick Look, Move to Trash,
+  Move/Copy) are pointed at the folder while the menu is up — `Pane._acting_on`, read first by `selection()`.
+- **No flash**: the folders that were bubbles in a folder last time are left out from the moment it's opened
+  (`_bubbled_before`), not once the strip's reading thread answers; that answer then corrects it.
+- The status line counts what's listed; a folder holding only highlights shows no "empty" note; the strip is
+  read again when a folder is made, renamed or trashed in the listing (`rowsInserted` / `rowsRemoved`).
+
+Tested offscreen (`t_hl.py`). Not run on a Mac.
+
 ## 6w-3. Make Book: pictures beside the text, placed and sized freely, on a live page — `mac/bookify.py`, `mac/book_pictures.py` (Nov 23, 2026)
 
 **Asked for:** "allowing the user to embed pictures next to text/paragraphs. Give the user full autonomy as to

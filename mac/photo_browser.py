@@ -2384,6 +2384,7 @@ def covers_changed() -> None:
     for w in QApplication.topLevelWidgets():
         for pane in w.findChildren(Pane):
             pane.grid.viewport().update()
+            pane.bubbles.refresh()
 
 
 def _read_spec(key) -> tuple[int, int, bool] | None:
@@ -4392,6 +4393,7 @@ class PaneModel(QSortFilterProxyModel):
         self.root_path = ""                          # the folder listed — only its own rows are filtered
         self.videos_first = False                    # this folder's "Videos at the Top" (folder_options.py)
         self.hide_motion = True                      # a Live Photo's movie isn't listed beside its photo
+        self.bubbled: frozenset[str] = frozenset()   # folders shown as highlight bubbles above: not listed too (NFC)
         self.setDynamicSortFilter(True)
         # Sizes come in one folder at a time: the order (by size) and the size filter catch up a few
         # times a second, not once per folder — a full re-sort per folder was quadratic in a big listing.
@@ -4411,6 +4413,14 @@ class PaneModel(QSortFilterProxyModel):
     def set_folder_favs(self, mode: str) -> None:
         if mode != self.folder_favs:
             self.folder_favs = mode
+            self.invalidateFilter()
+
+    def set_bubbled(self, paths) -> None:
+        """The folders the highlight strip is showing — left out of the listing, as on the iPhone (a highlight
+        album is in the highlights, not also among the albums below)."""
+        paths = frozenset(paths)
+        if paths != self.bubbled:
+            self.bubbled = paths
             self.invalidateFilter()
 
     def set_labelled(self, which: str) -> None:
@@ -4457,6 +4467,11 @@ class PaneModel(QSortFilterProxyModel):
             model = self.sourceModel()
             if LIVE.is_motion(model.filePath(model.index(row, 0, parent))):
                 return False                         # the Live Photo is its photo's tile (View ▸ Show Live Photo Videos)
+        if self.bubbled and self._is_fs:
+            model = self.sourceModel()
+            path = model.filePath(model.index(row, 0, parent))
+            if (path if path.isascii() else unicodedata.normalize("NFC", path)) in self.bubbled:
+                return False                         # it's a bubble above the files
         if not self.filtering():
             return True
         src = self.sourceModel()
@@ -4763,6 +4778,8 @@ class Pane(QWidget):
         self.folder = ""                 # the last real folder: where a search starts, and returns to
         self.history: list[str] = []
         self.future: list[str] = []
+        self._acting_on: list[str] = []                    # a bubble's menu is up: "the selection" is its folder
+        self._bubbled_before: dict[str, frozenset] = {}    # folder → the folders that were its bubbles last time
         self.drop_target: str | None = None
         self.icon_px = int(settings.value(f"{role}/icon", 84))
         self.gap = int(settings.value(f"{role}/gap", 34))      # room around each tile; 2 packs them edge to edge
@@ -5026,6 +5043,12 @@ class Pane(QWidget):
         self._bubbles_soon.setInterval(600)
         self._bubbles_soon.timeout.connect(self._load_bubbles)
         self.fs.directoryLoaded.connect(lambda p: self._bubbles_soon.start() if p == self.location else None)
+
+        def listing_changed(parent, *_rest) -> None:       # a folder made, renamed or trashed here: it may be
+            if self.fs.filePath(parent) == self.location:   # (or have been) a bubble — which isn't listed, so the
+                self._bubbles_soon.start()                  # strip is the only place the change can show
+        self.fs.rowsInserted.connect(listing_changed)
+        self.fs.rowsRemoved.connect(listing_changed)
         self._live_found.connect(self._live_looked, Qt.ConnectionType.QueuedConnection)
         self._live_done.connect(self._live_finished, Qt.ConnectionType.QueuedConnection)
         self._live_soon = QTimer(self)                     # the folder's Live Photos, read once it has listed
@@ -6310,6 +6333,10 @@ class Pane(QWidget):
         self._apply_videos_first()
         self.review_files = False
         self._hide_bubbles()                               # (the new folder's are read off this thread)
+        if self.bubbles_on() and not self.bubbles_in_list():
+            # …but the folders that were bubbles here last time are left out of the listing from the start, so
+            # the grid doesn't lay itself out with them and then again without.
+            self.model.set_bubbled(self._bubbled_before.get(path, frozenset()))
         self._load_bubbles()
         if THUMBS is not None:
             THUMBS.new_listing()
@@ -6762,7 +6789,7 @@ class Pane(QWidget):
             self.fs_chip.setVisible(False)
             return
         root = self.fs.index(self.location)
-        n = self.fs.rowCount(root)
+        n = max(0, self.fs.rowCount(root) - len(self.model.bubbled))     # (highlights are counted by their bubbles)
         shown = self.model.rowCount(self.model.mapFromSource(root))
         free = self._free_space()
         text = f"{sel} of {n} selected{size_note}" if sel else f"{n} item{'s' if n != 1 else ''}"
@@ -6804,6 +6831,8 @@ class Pane(QWidget):
     def selection(self) -> Selection:
         """The selected items in one pass over the selection's row ranges, kinds and sizes from the
         listing itself — a selection of thousands is read in milliseconds, without touching the disk."""
+        if self._acting_on:                                # a highlight bubble's menu: its folder, which isn't listed
+            return Selection(list(self._acting_on), 0, 0, [p for p in self._acting_on if os.path.isdir(p)])
         src = self.model.sourceModel()
         seen: set[str] = set()
         paths: list[str] = []
@@ -7699,8 +7728,17 @@ class Pane(QWidget):
     def bubbles_on(self) -> bool:
         return str(self.settings.value("highlights/show", "true")) != "false"
 
+    def bubbles_in_list(self) -> bool:
+        """View ▸ Highlight Folders in the List Too (off: a highlight is its bubble only, as on the iPhone)."""
+        return str(self.settings.value("highlights/in_list", "false")) == "true"
+
+    def set_bubbles_in_list(self, on: bool) -> None:
+        self.settings.setValue("highlights/in_list", "true" if on else "false")
+        self._highlights_changed()
+
     def _hide_bubbles(self) -> None:
         self.bubbles.hide()
+        self.model.set_bubbled(())
         self.stack.show()
 
     # -- Live Photos (live_photo.py): a photo and its movie are one item
@@ -7909,10 +7947,20 @@ class Pane(QWidget):
             self._hide_bubbles()
             return
         same = (self.bubbles.isVisible() and self.bubbles.reviews == listing.reviews
+                and self.bubbles.top == listing.top
                 and self.bubbles.paths() == [b.path for b in listing.bubbles])
         if not same:
-            self.bubbles.set_listing(listing.bubbles, listing.reviews, mtimes, self.review_files)
+            self.bubbles.set_listing(listing.bubbles, listing.reviews, mtimes, self.review_files, listing.top)
         self.bubbles.show()
+        # A folder that's a bubble up there isn't also listed below (the iPhone's grid leaves them out the same
+        # way). Not in a Reviews folder — Show Files there means all of it — and not when the list is asked for.
+        hidden = frozenset() if (listing.reviews or self.bubbles_in_list()) else \
+            frozenset(unicodedata.normalize("NFC", b.path) for b in listing.bubbles)
+        if len(self._bubbled_before) > 300:
+            self._bubbled_before.clear()
+        self._bubbled_before[path] = hidden
+        self.model.set_bubbled(hidden)
+        self._status_soon.start()
         # A Reviews folder shows only its highlight folders, as on the iPhone — unless Show Files is on.
         self.stack.setVisible(not listing.reviews or self.review_files)
 
@@ -8004,13 +8052,18 @@ class Pane(QWidget):
         QTimer.singleShot(0, lambda: self.go(str(target)))
 
     def _bubble_menu(self, folder: str, where) -> None:
+        """A bubble's right-click menu is its folder's whole menu — Rename, Tags, Favorite, Download ▸, the
+        Trash… — because the bubble is the only place the folder is shown. The commands that go by "what's
+        selected" are pointed at the folder while the menu is up (`_acting_on`)."""
         menu = QMenu(self)
-        menu.addAction("Open", lambda: self.go(folder))
-        menu.addAction("Show in the List", lambda: self.reveal(folder))
-        menu.addSeparator()
-        self._highlight_menu(menu, folder)
-        menu.addAction("Choose Cover…", lambda: self.choose_cover(folder))
-        menu.exec(where)
+        menu.setToolTipsVisible(True)
+        self._acting_on = [folder]
+        try:
+            self._item_menu(menu, [folder])
+            menu.exec(where)
+        finally:
+            self._acting_on = []
+        menu.deleteLater()
 
     def _highlight_menu(self, menu: QMenu, folder: str) -> None:
         state = self.highlight_state(folder)
@@ -8068,6 +8121,8 @@ class Pane(QWidget):
             shown = self.model.rowCount(self.model.mapFromSource(root))
             if n == 0:
                 title, detail = "This Folder Is Empty", "Drop files here, or press ⇧⌘N for a new folder."
+            elif shown == 0 and n <= len(self.model.bubbled):
+                pass                                       # all of it is highlights, and they're above
             elif shown == 0 and self.specs_left():
                 title, detail = self._reading_sizes()
             elif shown == 0 and self.any_filter():

@@ -412,6 +412,12 @@ Highlight** (or Remove from Highlights) to make your own; it shows on the iPhone
 (File ▸ New Reviews Folder…, or right-click ▸ Reviews Folder) shows only its folders, as large bubbles — press Show
 Files to see the ordinary listing. View ▸ Show Highlights turns the row off.
 
+At the top of the drive the bubbles are a size larger. A highlight whose cover is a GIF (Create GIF Cover…)
+plays in its bubble. And **a highlight folder is shown as its bubble only** — it isn't also among the folders
+below, as on the iPhone: right-click the bubble for everything you'd do with the folder (Rename, Tags, Favorite,
+Download ▸, Remove from Highlights, Move to Trash). **View ▸ Highlight Folders in the List Too** lists them
+below as well — handy for dragging files onto one, since a bubble can't be dropped on.
+
 ### Thumbnails and folder covers are kept between launches
 
 Thumbnails are kept in `~/Library/Application Support/Photo Browser for Mac/Thumbnails` (moved there from Caches,

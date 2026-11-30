@@ -4,12 +4,15 @@
 `HighlightStrip` is a row of circles — each a folder's cover inside a ring in its kind's colours (Instagram's warm
 gradient for album highlights and Instagram's own, blue for Facebook, cyan→red for TikTok, as on the iPhone), its
 name underneath. A click opens the folder; a right-click asks the pane for its menu. The row wraps: one line when
-they fit, two at most (it scrolls for more) so the files stay on screen. In a **Reviews folder** the bubbles are
-large and take the whole pane — that's all such a folder shows on the iPhone — with "Show Files" to see the
-ordinary listing instead.
+they fit, two at most (it scrolls for more) so the files stay on screen. **At the drive's top** (the iPhone's
+Home) they're a size up — that's the page of people and albums, where the bubbles are most of what's looked at.
+In a **Reviews folder** the bubbles are large and take the whole pane — that's all such a folder shows on the
+iPhone — with "Show Files" to see the ordinary listing instead.
 
 Painted, not built of widgets: a folder with hundreds of highlights costs what's on screen. The pictures come
-from the pane (`picture(path, mtime)` — the folder's cover, from the thumbnail cache; None while it's being made).
+from the pane (`picture(path, mtime, tile)` — the folder's cover, from the thumbnail cache; None while it's being
+made). `tile` is (this list's viewport, the bubble's rectangle): **a cover that's an animated GIF plays in its
+bubble** — the pane's `CoverMovies` hands back the frame it's on and repaints that rectangle when it moves on.
 """
 from __future__ import annotations
 
@@ -22,7 +25,7 @@ from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFont, QFontMetrics,
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
                                QPushButton, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget)
 
-SMALL, LARGE = 64, 108                 # a bubble's diameter: above the files, and in a Reviews folder
+SMALL, HOME, LARGE = 64, 84, 108       # a bubble's diameter: above the files, at the drive's top, in a Reviews folder
 RINGS = {                              # the iPhone's `bubbleRing`
     "facebook": ["#1A75E8", "#4D9EFC"],
     "tiktok": ["#25F4EE", "#FE2C55"],
@@ -64,7 +67,7 @@ class _Delegate(QStyledItemDelegate):
         clip.addEllipse(inner)
         p.setClipPath(clip)
         p.fillRect(inner, QColor(255, 255, 255, 30) if theme.dark else QColor(0, 0, 0, 22))
-        pm = strip.picture(index.data(PATH), index.data(MTIME) or 0)
+        pm = strip.picture(index.data(PATH), index.data(MTIME) or 0, (strip.list.viewport(), QRect(r)))
         if pm is not None and not pm.isNull():
             scale = max(inner.width() / max(pm.width(), 1), inner.height() / max(pm.height(), 1))
             sw, sh = inner.width() / scale, inner.height() / scale
@@ -79,7 +82,7 @@ class _Delegate(QStyledItemDelegate):
             p.drawText(inner, Qt.AlignmentFlag.AlignCenter, label[:1].upper())
         p.setClipping(False)
         f = QFont(option.font)
-        f.setPointSizeF(max(8.5, f.pointSizeF() - (1.5 if d < LARGE else 0.5)))
+        f.setPointSizeF(max(8.5, f.pointSizeF() - (1.5 if d < HOME else 1.0 if d < LARGE else 0.5)))
         p.setFont(f)
         p.setPen(QColor(theme.text))
         fm = QFontMetrics(f)
@@ -94,11 +97,12 @@ class HighlightStrip(QWidget):
     menu_wanted = Signal(str, QPoint)      # right-click: (folder, where on screen)
     files_toggled = Signal(bool)           # Reviews folder: show the ordinary listing instead / as well
 
-    def __init__(self, picture: Callable[[str, int], object], theme: Callable[[], object], parent=None) -> None:
+    def __init__(self, picture: Callable[[str, int, tuple], object], theme: Callable[[], object], parent=None) -> None:
         super().__init__(parent)
         self.picture, self.theme = picture, theme
         self.diameter = SMALL
         self.reviews = False
+        self.top = False
         self.setObjectName("HighlightStrip")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -142,15 +146,17 @@ class HighlightStrip(QWidget):
 
     def cell(self) -> QSize:
         d = self.diameter
-        return QSize(d + (22 if d < LARGE else 34), d + 30)
+        return QSize(d + (22 if d < HOME else 26 if d < LARGE else 34), d + 30)
 
     def paths(self) -> list[str]:
         return [self.list.item(i).data(PATH) for i in range(self.list.count())]
 
-    def set_listing(self, bubbles, reviews: bool, mtimes: dict[str, int], files_shown: bool = False) -> None:
-        """`bubbles`: highlights.Bubble list, in order. `reviews`: large, and the head row with Show Files."""
-        self.reviews = reviews
-        self.diameter = LARGE if reviews else SMALL
+    def set_listing(self, bubbles, reviews: bool, mtimes: dict[str, int], files_shown: bool = False,
+                    top: bool = False) -> None:
+        """`bubbles`: highlights.Bubble list, in order. `reviews`: large, and the head row with Show Files.
+        `top`: the drive's top — a size up."""
+        self.reviews, self.top = reviews, top
+        self.diameter = LARGE if reviews else HOME if top else SMALL
         self.list.clear()
         self.list.setGridSize(self.cell())
         for b in bubbles:

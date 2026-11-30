@@ -294,6 +294,11 @@ def install(win, sf) -> None:
               "The round highlight folders above a folder's files — the iPhone app's bubbles")
     hls.setCheckable(True)
     v.aboutToShow.connect(lambda: hls.setChecked(pane().bubbles_on()))
+    hlist = act(v, "Highlight Folders in the List Too", lambda: pane().set_bubbles_in_list(not pane().bubbles_in_list()),
+                None, None, "Off: a highlight folder is shown as its bubble only, as on the iPhone. On: it's also "
+                            "listed with the other folders (to drop files onto it, say)")
+    hlist.setCheckable(True)
+    v.aboutToShow.connect(lambda: hlist.setChecked(pane().bubbles_in_list()))
     vtop = act(v, "Videos at the Top", lambda: pane().set_videos_first(not pane().model.videos_first), None, real_folder,
                "In this folder: the videos first (after the folders), then the photos — remembered for the folder, "
                "and shown the same way on the iPhone")
