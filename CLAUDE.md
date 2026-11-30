@@ -195,6 +195,13 @@ actions the app makes no network calls.
   Photo Browser for Mac's **true grid**: the Photo Grid (⌘3) and icon view at minimum spacing (`Pane.tight()`, View ▸ Tight
   Icons) fill the width in whole columns with pictures cropped square — `picture_px()` is a tile's picture side (not
   `icon_px`); the grid keeps its scroll-bar strip there (a `QListView` lays out a bar's width short otherwise).
+  **GIF folder covers** (§6bf, both apps): a cover whose file is a `.gif` moves — same store, same
+  `folder-covers.json`, told by the extension alone. Made by **Create GIF Cover…** (3–5 s of a video, 480 px, 12 fps):
+  Mac — right-click a video / Video menu / viewer ⋯ (`mac/gif_cover.py` ffmpeg palette pass, `mac/gif_window.py`,
+  `folder_covers.set_gif`; tiles play through `photo_browser.CoverMovies` — ≤14 on screen, View ▸ Animate GIF
+  Covers); iPhone — viewer ⋯ / a video's long-press (`GIFCover.swift`: `makeCover`, `GIFCoverEditor`,
+  `Library.setCover(gif:for:)`; `AnimatedCover` in `ThumbCell` / `BubbleCover`, frames at tile size, ≤10 moving —
+  `AnimatedCoverSlots`). Keep cover GIFs small: both apps load a cover whole.
   **Folder covers** (`mac/folder_covers.py` ↔ `FolderCovers.swift`): chosen cover, else first photo inside; shared
   through the drive's `.Photo Browser Metadata/folder-covers.json` + `covers/` (later `at` wins; `""` = removed,
   `at` 0 = automatic); the iPhone stamps chosen covers (`coverStamps`, `noteCoverChosen`) and merges in

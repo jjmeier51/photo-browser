@@ -2318,6 +2318,63 @@ birthday above; nothing read twice; the search forms; the menu's counts across s
 folder and from a results page; All Ages; a folder with no birthday; a folder *above* the birthday one. Not run
 on a Mac.
 
+## 6bf. GIF folder covers, and Create GIF Cover — `mac/gif_cover.py`, `mac/gif_window.py`, `GIFCover.swift` (Nov 30, 2026)
+
+**Asked for:** "allow GIFs to be set as album/folder covers in both the iOS app and Mac app. In the video viewer,
+or when right clicking on a video, show a Create GIF editor that allows you to select a 3-5 second clip from the
+video to use as the album/folder cover/folder thumbnail."
+
+**Nothing about the cover store changed.** A folder's cover is still one file — in the iPhone's `folderCovers`
+directory, on the drive in `.Photo Browser Metadata/covers/`, named in `folder-covers.json` (§6ah) — and **a
+cover whose file is a `.gif` is a moving cover**. Both apps go by the extension, so a GIF set on either moves on
+the other after the usual cover sync, with no new field and nothing for an older build to trip over (it shows
+the first frame, or the folder icon).
+
+**A cover GIF is small on purpose**: 480 px on the long side, 12 frames a second, 3–5 seconds — about 1–4 MB
+from the Mac's ffmpeg (a palette worked out for the clip), more from the iPhone's ImageIO (a palette per frame).
+Over 12 MB it's made again at 360 px / 10 fps. Both apps load a cover whole, and a grid may show dozens.
+`clamp(start, length, duration)` keeps the stretch inside the video and inside 3–5 s on both (a video shorter
+than 3 s gives all of itself).
+
+**Mac** — engine `gif_cover.py`, window `gif_window.py`:
+
+- `make(video, start, length, shape)`: ffmpeg in one pass (`palettegen=stats_mode=diff` → `paletteuse`, HDR
+  tone-mapped by `frame_export._ffmpeg_filters` as Save Frame does), started with `children.OWN_GROUP` and
+  tracked; without ffmpeg, the app's own frame tool a frame at a time, put together by Pillow. `make_cover`
+  adds the smaller second try. `shrink(data)` is for a GIF the person already has (Choose Cover… on a `.gif`
+  keeps it a GIF — small ones byte for byte).
+- **Create GIF Cover…** — right-click one video, Video menu, or the viewer's ⋯ (opening on the moment the video
+  is at; `Hooks.gif_cover`). One looping preview — a small quick GIF of exactly the chosen stretch
+  (`PREVIEW`), remade off the window's thread 0.3 s after the last change — a Start slider (tenths; ← →, ±0.1,
+  ±1 s) and Length 3 / 4 / 5 s. **Set as Folder Cover** (`folder_covers.set_gif`) or **Save GIF…** beside the
+  video. The window sets `running` while the real one is made.
+- **Tiles play them** (`photo_browser.CoverMovies`): a `QMovie` per GIF cover *on screen*, at most 14, scaled
+  to 420 px, each frame change repainting just its tile; a movie no tile has asked for in 2.5 s is dropped.
+  `folder_picture(path, mtime, tile=…)` hands the delegate the current frame. **View ▸ Animate GIF Covers**
+  turns it off (first frames only). `covers_changed()` forgets the movies.
+
+**iPhone** — all in `GIFCover.swift`:
+
+- `GIFCover.makeCover(video:start:length:)` (`@concurrent`): frames from `AVAssetImageGenerator` — which
+  tone-maps HDR video to standard range, the reason Save Frame's PNG uses it — at half a frame's tolerance
+  (zero tolerance decodes from the previous keyframe every time), redrawn as 8-bit sRGB, written by ImageIO
+  as a looping GIF. `Library.setCover(gif:for:)` stores it like the JPEG and HEIC setters (and stamps it with
+  `noteCoverChosen`, so it reaches the drive).
+- **Create GIF Cover…** — the viewer's ⋯ on a video (opens on the moment it's at; the video behind is paused
+  through the Info panel's pause, `infoShown`) and a video's long-press menu. `GIFCoverEditor`: the video
+  itself, muted, looping over exactly the chosen stretch (`ClipLoopView` — a periodic time observer seeks back
+  at the end of the stretch or of the video), a Start slider with ± 0.1 s, Length 3 / 4 / 5 s, and the folder
+  it's for (the video's own; Change opens the folder picker). Not offered for WebM (AVFoundation can't open it).
+- **Tiles and bubbles play them** (`AnimatedCover`, from `ThumbCell` and `BubbleCover`): frames decoded once,
+  off the main actor, at ≤ 320 px and ≤ 40 of them (a 480 px GIF kept whole is ~25 MB decoded), in a
+  `UIImageView` inside a plain container (an image view alone reports the image's size and SwiftUI lays the
+  tile out to it). **At most ten move at once** (`AnimatedCoverSlots`); a cover with no slot shows its first
+  frame — which is also what shows while the frames load.
+
+**Not checked:** the Swift was written without a compiler or a device — the editor's looping, the tile's
+animation in a scrolling grid and memory with many GIF covers all want a look on the iPhone. The Mac side ran
+offscreen (GIF made by ffmpeg and by the frame fallback, set as a cover, played on a tile, turned off).
+
 ## 6w-3. Make Book: pictures beside the text, placed and sized freely, on a live page — `mac/bookify.py`, `mac/book_pictures.py` (Nov 23, 2026)
 
 **Asked for:** "allowing the user to embed pictures next to text/paragraphs. Give the user full autonomy as to

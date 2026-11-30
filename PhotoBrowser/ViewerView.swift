@@ -29,6 +29,8 @@ struct ViewerView: View {
     @State private var croppedCoverTime: Double?
     @State private var showCoverFolderPicker = false
     @State private var thumbnailEntry: Entry?           // "Set as Thumbnail" cropper target
+    @State private var gifCoverEntry: Entry?            // "Create GIF Cover…" editor target (a video)
+    @State private var gifCoverStart = 0.0              // …opening on the moment the video was at
     @State private var showEditor = false
     @State private var showStudio = false
     @State private var showResize = false
@@ -62,7 +64,7 @@ struct ViewerView: View {
                 PageView(item: item,
                          coverSource: coverSource,
                          usePoster: !hasPaged,
-                         infoShown: showInfo,
+                         infoShown: showInfo || gifCoverEntry != nil,    // (the GIF editor plays its own preview)
                          onDismiss: { dismiss() },
                          onInfo: { showInfo = true },
                          onZoomChanged: { isZoomed = $0 },
@@ -152,6 +154,9 @@ struct ViewerView: View {
                               providedImage: entry.kind == .video ? coverSource.current() : nil) { cropped, _ in
                 library.setItemThumbnail(cropped, for: entry.url)
             }
+        }
+        .sheet(item: $gifCoverEntry) { entry in
+            GIFCoverEditor(video: entry.url, startAt: gifCoverStart)
         }
         // Show the real capture date (EXIF / video creation) — for exported video
         // frames this is the video's date, not the file's creation/modified time.
@@ -357,6 +362,15 @@ struct ViewerView: View {
                         }
                         Button { useAsAlbumCover() } label: {
                             Label("Use as Album Cover", systemImage: "rectangle.center.inset.filled.badge.plus")
+                        }
+                        if let current, current.kind == .video, !isWebVideo(current.url) {
+                            // A few seconds from where the video is now, as a folder's moving cover.
+                            Button {
+                                gifCoverStart = coverSource.liveTime?() ?? 0
+                                DispatchQueue.main.async { gifCoverEntry = current }   // (after the menu has closed)
+                            } label: {
+                                Label("Create GIF Cover…", systemImage: "square.stack.3d.forward.dottedline")
+                            }
                         }
                         Button { thumbnailEntry = current } label: {
                             Label("Set as Thumbnail", systemImage: "photo.badge.checkmark")

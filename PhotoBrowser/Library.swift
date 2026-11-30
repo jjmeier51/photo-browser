@@ -769,6 +769,22 @@ final class Library {
         } catch {}
     }
 
+    /// Saves an animated GIF as `folder`'s cover — a moving cover (see `GIFCover`). Same store and
+    /// keying as the stills; the `.gif` name is what tells a tile to play it, here and (through
+    /// `folder-covers.json`) in Photo Browser for Mac.
+    func setCover(gif data: Data, for folder: URL) {
+        if let old = folderCovers[folder.path] {
+            try? FileManager.default.removeItem(at: coversDirectory.appendingPathComponent(old))
+        }
+        let name = UUID().uuidString + ".gif"
+        do {
+            try data.write(to: coversDirectory.appendingPathComponent(name))
+            folderCovers[folder.path] = name
+            FilePrefs.shared.set(folderCovers, forKey: "photoBrowser.folderCovers")
+            noteCoverChosen(for: folder)
+        } catch {}
+    }
+
     // MARK: - Custom item thumbnails (per-photo/video grid tile override)
 
     /// File URL of a custom thumbnail set on this item, or nil if it uses its auto-generated one.

@@ -155,11 +155,18 @@ struct EntryCell: View, Equatable {
         if entry.isFolder {
             if let cover {
                 GeometryReader { geo in
-                    Image(uiImage: cover)
-                        .resizable().scaledToFill()
-                        .allowedDynamicRange(.high)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
+                    Group {
+                        if let coverURL, GIFCover.isGIF(coverURL) {
+                            // A GIF cover moves (`cover` is its first frame, shown until it does).
+                            AnimatedCover(url: coverURL, still: cover)
+                        } else {
+                            Image(uiImage: cover)
+                                .resizable().scaledToFill()
+                                .allowedDynamicRange(.high)
+                        }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
                 }
                 .overlay(alignment: .bottom) {
                     // Frosted capsule: a blurred-glass pill (iOS home-screen folder style) keeps

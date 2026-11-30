@@ -501,6 +501,14 @@ Covers are **shared with Photo Browser on the iPhone**: they're kept on the driv
 set in the app show here. When both have chosen one, the later choice wins. (The app picks a random photo
 for every folder that has no cover; those show here too, and any cover you choose replaces one.)
 
+**A cover can move.** Right-click a video ▸ **Create GIF Cover…** (also in the Video menu, and in the viewer's
+⋯ — where it opens on the moment the video is at): a looping preview, a **Start** slider (← → nudge a tenth of
+a second) and a **Length** of 3, 4 or 5 seconds. **Set as Folder Cover** makes those seconds the cover of the
+video's folder, playing on its tile here and on the iPhone; **Save GIF…** keeps the clip as a file beside the
+video instead. Choosing a `.gif` with Choose Cover… keeps it a GIF too. Covers are small (480 px, a few MB) so a
+window of them plays smoothly; **View ▸ Animate GIF Covers** stops them moving. Needs ffmpeg for the good
+version (`brew install ffmpeg`); without it the app's own frame tool makes a plainer one, slowly.
+
 **Themes** (`themes.py`, `theme_window.py`). View ▸ **Theme**: *Match macOS* (the Finder look, light or
 dark with your Mac), or one of forty ready-made themes in five sets — the same on the iPhone:
 

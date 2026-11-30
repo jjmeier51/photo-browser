@@ -154,6 +154,7 @@ struct FolderView: View {
     @State private var searching = false
     @State private var exportTarget: Entry?
     @State private var trimTarget: Entry?
+    @State private var gifCoverTarget: Entry?           // long-press ▸ Create GIF Cover… (a video)
     @State private var combineRequest: CombineRequest?
     @State private var cropRequest: CropRequest?
     @State private var frameExportRequest: FrameExportRequest?
@@ -1214,6 +1215,14 @@ struct FolderView: View {
                 } label: {
                     Label("Trim Video…", systemImage: "scissors")
                 }
+                if !isWebVideo(entry.url) {
+                    Button {
+                        let e = entry
+                        DispatchQueue.main.async { gifCoverTarget = e }
+                    } label: {
+                        Label("Create GIF Cover…", systemImage: "square.stack.3d.forward.dottedline")
+                    }
+                }
             }
             // A transport-stream download (.ts) that an earlier build couldn't convert: iOS can't play
             // it as-is, so offer the in-place remux to MP4 (no re-encode; metadata follows the file).
@@ -1505,6 +1514,7 @@ struct FolderView: View {
                 }
             }
             .fullScreenCover(item: $trimTarget) { e in VideoTrimView(url: e.url) { Task { await reload() } } }
+            .sheet(item: $gifCoverTarget) { e in GIFCoverEditor(video: e.url) }
             .sheet(item: $combineRequest) { req in
                 VideoCombineView(videos: req.videos) { ordered in runCombine(ordered) }
             }
@@ -4158,7 +4168,9 @@ private struct BubbleCover: View {
 
     var body: some View {
         ZStack {
-            if let image {
+            if let coverURL, GIFCover.isGIF(coverURL), image != nil {
+                AnimatedCover(url: coverURL, still: image)      // a GIF cover moves in its bubble too
+            } else if let image {
                 Image(uiImage: image).resizable().scaledToFill()
                     .allowedDynamicRange(.high)     // HDR covers (10-bit HEIC) keep their headroom
             } else {
