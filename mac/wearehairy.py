@@ -21,6 +21,23 @@ front of it, so the reading is by *what things are*, not by the site's class nam
   (`SIZE_WORDS`), and the largest offered is what's taken — the Super Hi-Res zip when there is one, else the
   Super Hi-Res version of the page, read in turn.
 
+**The site's own layout comes first** (learned from its public pages, Nov 30 2026 — signed-in pages can only be
+inferred, so the generic reading above stays as the fallback):
+
+- a listing's sets are **cards** — `[data-post-id]` holding a link to `/models/<her>/<set>`, the title, an icon
+  (`bi-camera-fill` a photo set, `bi-play-fill` a movie), and two `<small>`s: "110 photos" or "14:17", and the
+  date. `read_listing` takes exactly those: on a model's page only hers (and not the page's other-language
+  copies, which also sit under `/models/<her>`), on any other page the cards it shows.
+- **a set's page has no heading of its own** — every `<h1>` on it is another set's tile ("More from …"). Its
+  title and date are in the breadcrumb line (`… » Model » Title  <span>Apr 22, 2021</span>`), which is what
+  `own` carries; reading the first `<h1>` named and filed sets as their neighbours.
+- **photo sizes are zip buttons** — `a._zip_generate`: "Standard Res 1024 pixels", "Hi-Res 1600 pixels",
+  "Super Hi-Res 3000+ pixels" — made by the site when pressed; **a movie's are download links** worded
+  "1920I - Full HD Download", "1040I - HD Download", "480I - SD Low Download". Signed out, all of them lead to
+  `/join` (`SetPage.locked`). The window **presses the site's own button** (the largest: `best_button`) and
+  takes the download that follows — no address of the site's is built or guessed here.
+- the gallery itself is `.grid a.grid-item[data-src]` — previews; they're counted, never taken for the set.
+
 When a page reads as nothing, the window's **Save Page Report…** writes exactly what `HARVEST_JS` saw, which is
 what's needed to teach this file the site's real shape.
 
@@ -58,9 +75,9 @@ MOST_PAGES = 60                                 # pages of one listing / one set
 
 # The sizes a set is offered in, best first. A link's (or a zip's) words are looked up here.
 SIZE_WORDS = [
-    (r"super\s*-?\s*hi(gh)?\s*-?\s*res|super\s*hi|ultra|original|full\s*-?\s*size|largest|\b(8|6|5|4)k\b|\b(6000|5000|4000)\b", 5),
+    (r"super\s*-?\s*hi(gh)?\s*-?\s*res|super\s*hi|ultra|original|full\s*-?\s*size|largest|\b(8|6|5|4)k\b|\b(6000|5000|4000|3000)\b", 5),
     (r"\bhi(gh)?\s*-?\s*res|\blarge\b|\b(3000|2000|1920|1600)\b|\bhd\b", 4),
-    (r"\bmed(ium)?\b|\b(1280|1200|1024)\b", 3),
+    (r"\bmed(ium)?\b|\bstandard\b|\b(1280|1200|1024)\b", 3),
     (r"\blow\b|\bsmall\b|\b(800|640)\b|\bsd\b", 2),
     (r"\bthumb|\bpreview|\bsample|\btrailer", 1),
 ]
@@ -138,7 +155,102 @@ HARVEST_JS = r"""
   if (next) out.next = abs(next.getAttribute("href"));
   out.text = txt(document.body).slice(0, 300);
   out.body = (document.body ? (document.body.innerText || "") : "").slice(0, 6000);
+  // -- the site's own pieces
+  out.cards = [];
+  document.querySelectorAll("[data-post-id]").forEach(function (card) {
+    var a = card.querySelector("a[href*='/models/']");
+    if (!a) return;
+    var icon = card.querySelector("i[class*='bi-']"), smalls = [];
+    card.querySelectorAll("small").forEach(function (s) { smalls.push(txt(s)); });
+    var img = card.querySelector("img._image") || card.querySelector("img");
+    var head = card.querySelector("h1, h2, h3, h4, h5");
+    out.cards.push({id: card.getAttribute("data-post-id"), href: abs(a.getAttribute("href")),
+                    title: a.getAttribute("title") || txt(head) || txt(a), icon: icon ? (icon.className + "") : "",
+                    smalls: smalls, img: img ? best(img) : ""});
+  });
+  out.buttons = [];
+  document.querySelectorAll("a, button").forEach(function (b) {
+    var t = txt(b), cls = (b.className || "") + "", bits = [];
+    b.querySelectorAll("span").forEach(function (s) { if (!s.querySelector("span") && txt(s)) bits.push(txt(s)); });
+    if (bits.length > 1) t = bits.join(" ");                    // ("Super Hi-Res" + "3000+ pixels", each its own line)
+    var zip = /zip/i.test(cls) || !!b.querySelector("[class*='zip']");
+    var dl = /\bdownload\b/i.test(t) || b.hasAttribute("download");
+    if (!(zip || dl) || t.length > 90 || inChrome(b) || b.closest("[data-post-id]")) return;
+    b.setAttribute("data-pb-button", out.buttons.length);        // (so the one chosen can be pressed: CLICK)
+    out.buttons.push({n: out.buttons.length, text: t, zip: zip, cls: cls.slice(0, 120),
+                      href: b.getAttribute("href") ? abs(b.getAttribute("href")) : ""});
+  });
+  out.grid = [];
+  document.querySelectorAll(".grid .grid-item, a.grid-item").forEach(function (g) {
+    var data = {};
+    for (var i = 0; i < g.attributes.length; i++) {
+      var at = g.attributes[i];
+      if (/^(data-|href$)/.test(at.name) && at.value && at.value.length < 900)
+        data[at.name] = /^(href|data-src)$/.test(at.name) ? abs(at.value) : at.value;
+    }
+    if (out.grid.length < 3000) out.grid.push(data);
+  });
+  out.own = {title: "", date: "", model: "", rate: "", post: ""};
+  var crumb = null;
+  document.querySelectorAll("h6, .breadcrumb, [aria-label=breadcrumb]").forEach(function (h) {
+    if (!crumb && h.querySelector("a[href*='/models/']") && txt(h).indexOf("»") >= 0) crumb = h;
+  });
+  if (crumb) {
+    var span = crumb.querySelector("span"), when = span ? txt(span) : "", full = txt(crumb);
+    if (when && full.slice(-when.length) === when) full = full.slice(0, full.length - when.length);
+    var parts = full.split("»"), ml = crumb.querySelectorAll("a[href*='/models/']");
+    out.own.title = (parts[parts.length - 1] || "").trim();
+    out.own.date = when;
+    if (ml.length) out.own.model = txt(ml[ml.length - 1]);
+  }
+  var rate = /Rate this ([A-Za-z ]{3,20}):/.exec(out.body);
+  if (rate) out.own.rate = rate[1];
+  var mark = document.querySelector("[data-xlabs-bookmark]");
+  if (mark) out.own.post = mark.getAttribute("data-xlabs-bookmark") || "";
+  var pager = document.querySelector("._pagination, .pagination");
+  out.pager = pager ? txt(pager).slice(0, 160) : "";
   return JSON.stringify(out);
+})()
+"""
+
+
+def click_js(n: int) -> str:
+    """Press the page's button that the harvest numbered `n` — the site's own handler does the rest."""
+    return ("(function () { var b = document.querySelector('[data-pb-button=\"%d\"]'); if (!b) return 'missing';"
+            " b.click(); return 'clicked'; })()" % int(n))
+
+
+# After a button is pressed: where the page is now, and any link to a finished file it has put up (a site that
+# builds a zip and then shows "your download is ready" rather than starting it).
+READY_JS = r"""
+(function () {
+  var found = "";
+  document.querySelectorAll("a[href]").forEach(function (a) {
+    var h = a.href || "";
+    if (!found && /\.(zip|mp4|m4v|mov|wmv)(\?|#|$)/i.test(h) && !a.closest("[data-post-id]") && !/trailer/i.test(h)) found = h;
+  });
+  return JSON.stringify({at: location.href, file: found});
+})()
+"""
+
+# The listing's own "next page" control, pressed (for a pager that isn't made of links).
+NEXT_JS = r"""
+(function () {
+  var box = document.querySelector("._pagination, .pagination");
+  if (!box) return "none";
+  var items = box.querySelectorAll("a, button, li"), next = null;
+  for (var i = 0; i < items.length && !next; i++) {
+    var t = (items[i].innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (/^(next|next page|›|»|>)$/.test(t) || /(^|\s)next(\s|$)/.test(items[i].className + "") || items[i].getAttribute("rel") === "next") next = items[i];
+  }
+  if (!next) {
+    var on = box.querySelector(".active, .current, [aria-current]");
+    var li = on ? (on.closest("li") || on) : null;
+    next = li && li.nextElementSibling ? (li.nextElementSibling.querySelector("a, button") || li.nextElementSibling) : null;
+  }
+  if (!next || /disabled/.test(next.className + "") || next.hasAttribute("disabled")) return "none";
+  next.click();
+  return "clicked";
 })()
 """
 
@@ -163,6 +275,23 @@ def model_slug(url: str) -> str:
         if part.lower() in ("models", "model"):
             return unquote(parts[i + 1])
     return ""
+
+
+def where(url: str) -> tuple[str, list[str], str]:
+    """What a page is by its address: ("model" | "set" | "", the parts before "models" — a language, usually
+    none — , the model's slug)."""
+    parts = [s for s in urlsplit(url or "").path.split("/") if s]
+    for i, part in enumerate(parts):
+        if part.lower() == "models" and i + 1 < len(parts):
+            rest = parts[i + 2:]
+            return ("model" if not rest else "set" if len(rest) == 1 else ""), parts[:i], unquote(parts[i + 1])
+    return "", [], ""
+
+
+def site_title(page: dict) -> str:
+    """A page's title without the site's name after it."""
+    t = (page.get("title") or (page.get("meta") or {}).get("og:title") or "").strip()
+    return re.sub(r"\s*[-|–—]\s*we\s*are\s*hairy(\.com)?\s*$", "", t, flags=re.I).strip()
 
 
 def model_address(text: str) -> str:
@@ -290,6 +419,8 @@ class SetRef:
     thumb: str = ""
     posted: float = 0.0
     words: str = ""           # what its tile says (a date may be in it)
+    model: str = ""           # whose it is (her folder's name) — a page of many models' sets says so per set
+    count: str = ""           # "110 photos", "14:17"
 
     @property
     def key(self) -> str:
@@ -316,6 +447,8 @@ def read_listing(page: dict) -> tuple[str, str, list[SetRef]]:
     """(the model's slug, her name, the sets the page lists) — in the page's order, each once."""
     here = page.get("url") or ""
     slug = model_slug(here)
+    if page.get("cards"):
+        return _read_cards(page)
     name = ""
     words = [w for w in re.split(r"[-_ ]+", slug.lower()) if w]
     for h in page.get("h1") or []:
@@ -372,6 +505,52 @@ def read_listing(page: dict) -> tuple[str, str, list[SetRef]]:
     return slug, name, out
 
 
+def _slugged(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()).strip("-")
+
+
+def _read_cards(page: dict) -> tuple[str, str, list[SetRef]]:
+    """A listing by the site's own cards. On a model's page: her sets. On a set's own page: nothing (its tiles
+    are other sets — "More from…" — and the page is about the one set). Anywhere else: the cards shown."""
+    here = page.get("url") or ""
+    kind_here, lang_here, slug = where(here)
+    name = ""
+    if kind_here == "model":
+        said = site_title(page)
+        name = clean(said, "") if said and _slugged(said) == slug.lower() else name_from_slug(slug)
+    elif slug:
+        name = name_from_slug(slug)
+    if kind_here == "set":
+        return slug, name, []
+    refs: list[SetRef] = []
+    seen: set[str] = set()
+    for card in page.get("cards") or []:
+        href = card.get("href") or ""
+        kind_there, lang, hers = where(href)
+        if not on_site(href) or kind_there != "set" or lang != lang_here:
+            continue                                       # (the page's other-language copies are /xx/models/…)
+        if kind_here == "model" and hers.lower() != slug.lower():
+            continue
+        key = bare(href)
+        if key in seen:
+            continue
+        seen.add(key)
+        smalls = [s for s in card.get("smalls") or [] if s]
+        icon = (card.get("icon") or "").lower()
+        if re.search(r"play|film|video|reel", icon):
+            kind = "movie"
+        elif re.search(r"camera|image|photo", icon):
+            kind = "photos"
+        else:
+            kind = "movie" if any(re.match(r"^\d{1,3}:\d\d", s) for s in smalls) else kind_of(" ".join(smalls), href)
+        posted = next((t for t in (parse_date(s) for s in smalls) if t), 0.0)
+        count = next((s for s in smalls if not parse_date(s)), "")
+        title = clean(card.get("title") or "", "") or name_from_slug(urlsplit(href).path.rstrip("/").rsplit("/", 1)[-1])
+        refs.append(SetRef(href, title, kind, card.get("img") or "", posted, " ".join(smalls),
+                           model=name if kind_here == "model" else name_from_slug(hers), count=count))
+    return slug, name, refs
+
+
 def _untitle(title: str, model: str) -> str:
     """A tile's words without the site's name or a trailing "- Photos" counter that isn't the set's title."""
     t = re.sub(r"\s*[|–—]\s*(we\s*are\s*hairy.*|wearehairy.*)$", "", title or "", flags=re.I)
@@ -394,10 +573,21 @@ class SetPage:
     streams: int = 0                                   # things the site only streams: not taken
     next: str = ""
     model: str = ""
+    site: bool = False                                 # read by the site's own layout (its buttons are pressed)
+    zip_buttons: list[tuple[str, int]] = field(default_factory=list)      # (words, the button's number)
+    movie_buttons: list[tuple[str, int]] = field(default_factory=list)
+    locked: bool = False                               # its download buttons lead to Join: not signed in
+    previews: int = 0                                  # pictures in its gallery (previews — never taken for it)
 
 
 def read_set(page: dict, model: str = "") -> SetPage:
     here = page.get("url") or ""
+    own = page.get("own") or {}
+    # the site's own layout, when the page is recognisably that: its breadcrumb line, its gallery grid, or its
+    # zip-making buttons (a page with none of them is read the general way, below)
+    if where(here)[0] == "set" and (own.get("title") or page.get("grid") or any(
+            "_zip_generate" in (b.get("cls") or "") for b in page.get("buttons") or [])):
+        return _read_set_site(page, model)
     out = SetPage(here, model=model or name_from_slug(model_slug(here)))
     meta = page.get("meta") or {}
     title = next((h for h in page.get("h1") or [] if 2 < len(h) < 140), "") or meta.get("og:title", "") or page.get("title", "")
@@ -457,6 +647,82 @@ def read_set(page: dict, model: str = "") -> SetPage:
     if nxt and on_site(nxt) and bare(nxt) != bare(here):
         out.next = nxt
     return out
+
+
+def _read_set_site(page: dict, model: str = "") -> SetPage:
+    """A set's or a movie's own page, by the site's layout: its title and date from the breadcrumb line (never
+    from an <h1> — those are other sets' tiles), its zip buttons / download links, its gallery counted."""
+    here = page.get("url") or ""
+    own = page.get("own") or {}
+    _kind, _lang, slug = where(here)
+    out = SetPage(here, site=True)
+    out.model = clean(own.get("model") or "", "") or model or name_from_slug(slug)
+    out.title = clean(own.get("title") or "", "") or clean(site_title(page), "") or \
+        name_from_slug(urlsplit(here).path.rstrip("/").rsplit("/", 1)[-1])
+    out.posted = parse_date(own.get("date") or "")
+    leads: list[str] = []
+    buttons = page.get("buttons") or []
+    rate = (own.get("rate") or "").lower()
+    # Which kind of page: the site says ("Rate this Movie:" / "Rate this Photo Set:"). A movie's download links
+    # carry the same zip-file icon as a photo set's size buttons, so the icon says nothing — the page does.
+    is_movie = "movie" in rate or "video" in rate or (
+        not rate and not any("_zip_generate" in (b.get("cls") or "") for b in buttons)
+        and ("full length movie" in (page.get("body") or "").lower() or bool(page.get("videos"))))
+    for b in buttons:
+        words, n, href = b.get("text") or "", int(b.get("n") or 0), b.get("href") or ""
+        if is_movie:
+            if re.search(r"\bdownload\b", words, re.I) or video_rank(words) not in (1, 1000):
+                out.movie_buttons.append((words, n))
+                leads.append(href)
+        elif "_zip_generate" in (b.get("cls") or "") or (b.get("zip") and rank(words)):
+            out.zip_buttons.append((words, n))
+            leads.append(href)
+    out.locked = bool(leads) and all(urlsplit(h).path.rstrip("/").lower().endswith(("/join", "/login", "/signup"))
+                                     for h in leads)
+    for g in page.get("grid") or []:
+        out.previews += 1
+        full = g.get("href") or ""
+        if full and ext_of(full) in IMAGE_EXT and full not in out.photos:
+            out.photos.append(full)                         # (a gallery whose items link their pictures)
+    for v in page.get("videos") or []:
+        src, label = v.get("src") or "", f"{v.get('label') or ''} {v.get('type') or ''}"
+        if src.startswith("blob:") or ext_of(src) in STREAM_EXT:
+            out.streams += 1
+        elif src and ext_of(src) in VIDEO_EXT and not re.search(r"trailer|preview|teaser", label + " " + src, re.I):
+            out.videos.append((label, src))
+    if is_movie or (out.movie_buttons and not out.zip_buttons):
+        out.kind = "movie"
+    elif "photo" in rate or out.zip_buttons or out.previews:
+        out.kind = "photos"
+    elif out.videos:
+        out.kind = "movie"
+    return out
+
+
+def video_rank(words: str) -> int:
+    """How large the movie file those words name is — the number they lead with ("1920I - Full HD Download" →
+    1920), else what they call it. A trailer is 1; words that name no size are 1000."""
+    low = (words or "").lower()
+    if re.search(r"trailer|preview|sample|teaser", low):
+        return 1
+    m = re.search(r"\b(\d{3,4})\s*[ip]?\b", low)
+    if m:
+        return int(m[1])
+    for pattern, value in ((r"\b(4k|uhd)\b", 3840), (r"full\s*hd|\bfhd\b", 1920), (r"\bhd\b", 1280),
+                           (r"\bsd\b|\blow\b|mobile", 480)):
+        if re.search(pattern, low):
+            return value
+    return 1000
+
+
+def best_button(buttons: list[tuple[str, int]], movie: bool = False) -> tuple[str, int | None]:
+    """(words, number) of the button to press: the largest size a set's zips are offered in, or a movie's
+    largest file — ("", None) when the page has none."""
+    if not buttons:
+        return "", None
+    how = video_rank if movie else rank
+    words, n = max(enumerate(buttons), key=lambda item: (how(item[1][0]), -item[0]))[1]
+    return words, n
 
 
 def best_video(videos: list[tuple[str, str]]) -> tuple[str, str]:

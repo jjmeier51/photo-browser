@@ -623,8 +623,14 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   `best_size` — the Super Hi-Res page or zip; a smaller zip is left for the page's photos). Downloads are *begun* one
   at a time (`_start_gate`: redirects make address matching useless) and run three abreast. Into
   `<folder>/<Model>/<Set Title>/…`, movies `<Model>/Movies/<Title>.mp4`; own EXIF date kept, else the posting date
-  (`simpcity.apply_date`); never re-encoded; tagged "wearehairy"; record `.wearehairy.json`. Never run against the
-  site. §7.4j.
+  (`simpcity.apply_date`); never re-encoded; tagged "wearehairy"; record `.wearehairy.json`. §7.4j.
+  **Its real layout (public pages, §7.4j-2)**: sets are cards (`[data-post-id]`, camera / play icon, "110 photos" /
+  "14:17", the date); **a set's page has no heading of its own — every `<h1>` there is another set's tile**; its
+  title and date are in the breadcrumb `<h6>` (`own`); sizes are `a._zip_generate` buttons, a movie's are
+  "1920I - Full HD Download" links. **The list is the page's cards and nothing else** (cleared on leaving a page,
+  re-read every 2.5 s, replaced never extended; a set's page lists that one set). **Downloads press the site's own
+  largest button in the reader page** (`click_js` → `_click_fetch`; `best_button`, `video_rank`) — never build one
+  of the site's addresses; buttons leading to `/join` = signed out. Signed-in pages have still not been seen.
 - **Receive from the Mac (AirDrop / Share sheet)** — the app opens `.pbgallery` archives (its own
   type, made by `mac/airdrop_to_iphone.py`; also offered by the pornpics browser, the star
   downloader's `--airdrop`, and Photo Browser for Mac's context menu) and, as an Alternate handler, **any

@@ -5036,6 +5036,62 @@ file to send back so the reading can be fitted to the site's real pages.
 said; signed in → the Super Hi-Res photos across two pages, a Super Hi-Res zip behind a redirect, the 1080p
 movie, dates, the record, tags, a second run fetching nothing. **Never run against wearehairy.com.**
 
+### 7.4j-2 WeAreHairy: read by the site's real layout; the list is the page; its own buttons pressed (Nov 30, 2026)
+
+**Reported:** "it is downloading the wrong sets and not what is selected" and "the list of sets/movies keeps
+getting appended to. Have it cleared and updated based off of the current screen." (A login was offered for
+testing and declined — a password isn't something to pass around, and it wasn't needed: the site's *public*
+pages, fetched once each, showed the layout the first version had guessed at.)
+
+**What the real pages are** (a model's page, a photo set's, a movie's — public, signed out):
+
+- A listing's sets are **cards**: `[data-post-id]` → a link to `/models/<her>/<set>` with the title, an icon
+  (`bi-camera-fill` photo set, `bi-play-fill` movie), and two `<small>`s — "110 photos" / "14:17", and the date.
+- **A set's page has no heading of its own.** Every `<h1>` on it is the tile of *another* set ("More from …").
+  Its title and date are in a breadcrumb `<h6>`: `… » Model » Title <span>Apr 22, 2021</span>`.
+- **Sizes are zip buttons**: `a._zip_generate` — "Standard Res 1024 pixels", "Hi-Res 1600 pixels", "Super Hi-Res
+  3000+ pixels" ("Generate zip files on the fly"). **A movie's are links** worded "1920I - Full HD Download",
+  "1040I - HD Download", "480I - SD Low Download" — with the same zip-file icon. Signed out, all lead to `/join`.
+- The gallery is `.grid a.grid-item[data-src]` (previews). The page's other-language copies are
+  `/de/models/<her>/…` — under `/models/<her>` too.
+
+**Why it went wrong.** `read_set` took a page's title from its first `<h1>` — a *neighbouring set's* — so sets
+were named and filed as each other; with no links to picture files on the page it fell back to "the large
+pictures shown" (other sets' covers); and the language links counted as six more "sets" of hers. The list
+itself was a generic sweep of the page's pictured links, so it held whatever the page linked.
+
+**Now** (`wearehairy.py`: `_read_cards`, `_read_set_site`, `where`, `best_button`, `video_rank`):
+
+- **The list is the page's cards, and only that.** A model's page → her sets (same language as the page); a
+  set's own page → that one set (selected); any other page → the cards it shows, each filed under its own
+  model (`SetRef.model`). `_leaving` empties the list the moment the browser leaves a page; `_arrived` fills
+  it from the new one; a 2.5 s watch reads the page again (a pager or filter that changes it without loading)
+  and the list is rebuilt only when what it would show has changed (`_shown`) — it replaces, never extends.
+  **Photo sets / Movies** boxes narrow it (and Download All). The log starts fresh with each run.
+- **A set's title, date and model come from its breadcrumb** (`own`), never from an `<h1>`.
+- **Downloads press the site's own buttons** (`click_js`, `_click_fetch`, the reader page): the set's largest
+  zip button — Super Hi-Res — or the movie's largest "… Download" link (the number it leads with: 1920 > 1040
+  > 480). The site then does what it does for a member, and the download that follows is taken. Nothing of
+  the site's addresses is built here. A zip is made on request, so its download may take five minutes to start
+  (`ZIP_START_S`); meanwhile the page is looked at every few seconds for a link to a finished file
+  (`READY_JS`) or for having been sent to Join. Buttons that lead to `/join` = signed out, said as such.
+  Which buttons are a movie's and which a set's is decided by the page ("Rate this Movie:" / "Rate this Photo
+  Set:"), not the icon.
+- The reader page (`_Reader`) opens a "new window" in itself and passes over a page's alerts, so a button that
+  pops its file open or asks "are you sure?" still works out of sight.
+- Download All re-reads the model's listing from its first page and follows it — by its next link, or by
+  pressing the pager's own Next (`NEXT_JS`) when it isn't made of links. On a page that isn't a model's it
+  takes what that page lists and goes no further.
+- The first version's general reading stays as the fallback for a page that has none of the site's marks.
+
+**Tested** by serving the site's saved public pages back locally (every outside address cut off) — her 37
+tiles read as 18 photo sets and 19 movies with their titles, counts and dates; a set's own title and date; its
+three size buttons; signed out refused — and a pretend signed-in copy of the same markup whose buttons work
+the way a membership's plausibly do (zip built on request then navigated to; movie links redirecting to
+files): Super Hi-Res asked for and unpacked into the right folder, the Full HD movie filed under Movies, only
+the selected set opened. **What a signed-in page really does when its button is pressed has still not been
+seen** — if a set says the site didn't start a download, Save Page Report… on that set's page is what's needed.
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It

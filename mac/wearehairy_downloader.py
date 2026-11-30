@@ -23,8 +23,19 @@ than one every 1.5 s. What the site only streams is counted and left.
 file's own EXIF date is kept, one without gets the set's posting date. Sets already taken are skipped (the
 model's `.wearehairy.json`). Nothing is overwritten.
 
-**Written without the site to try it on.** If a page lists nothing, or a set reads as empty, **Save Page
-Report…** writes what the page was seen to hold — that file is what's needed to put it right.
+**The list is the page.** It is cleared the moment the browser leaves a page and filled from the page it
+arrives at — a model's page lists her sets and movies, a set's own page lists that one set, any other page the
+sets it shows — and it is read again every few seconds, so a page that changes under you (another page of
+results, a filter) is followed. Nothing is carried over from the page before.
+
+**Downloads press the site's own buttons** (since Nov 30 2026, when its layout was learned from its public
+pages): a photo set's **Super Hi-Res** zip button, a movie's largest "… Download" link — pressed in the unseen
+reader page, and the download the site then starts is taken (`_click_fetch`). The site makes a set's zip when
+asked, so the wait for it to start is long (`ZIP_START_S`). Signed out, those buttons lead to Join, and that is
+what's said.
+
+**Signed-in pages have still never been seen here.** If a set reads as empty or a button does nothing, **Save
+Page Report…** writes what the page was seen to hold — that file is what's needed to put it right.
 """
 from __future__ import annotations
 
@@ -42,7 +53,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
                                QListWidget, QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton,
                                QSplitter, QVBoxLayout, QWidget)
 from PySide6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile  # noqa: E402
@@ -58,6 +69,9 @@ LANES = 3                     # files downloaded at once
 PAGE_GAP = 1.5                # seconds between pages read, from each read's start
 SETTLE_MS = 900               # after a page says it's loaded, before it's read (lazy pictures, late scripts)
 READ_S = 45                   # a page that hasn't loaded and been read in this long is given up
+WATCH_MS = 2500               # how often the page in the browser is read again (it may change without loading)
+ZIP_START_S = 300             # the site builds a set's zip when asked: how long its download may take to start
+MOVIE_START_S = 90
 KEY = Qt.ItemDataRole.UserRole
 
 _PROFILE: QWebEngineProfile | None = None
@@ -93,6 +107,21 @@ class _Bridge(QObject):
     call = Signal(object, object)             # (function, argument) — run on the window's thread
 
 
+class _Reader(QWebEnginePage):
+    """The unseen page sets are read and their buttons pressed in. A button that opens its file in a new window
+    opens it here instead (there is no other window to open), and a page's alert or "are you sure?" is passed
+    over rather than put up as a box nobody can see."""
+
+    def createWindow(self, _kind):  # noqa: N802
+        return self
+
+    def javaScriptAlert(self, _origin, _message) -> None:  # noqa: N802
+        return
+
+    def javaScriptConfirm(self, _origin, _message) -> bool:  # noqa: N802
+        return True
+
+
 class _Ask:
     """A page to be read by the unseen reader (asked from a worker thread, answered on the window's)."""
 
@@ -113,6 +142,9 @@ class WeAreHairyWindow(QMainWindow):
         self.stopping = False
         self.closed = False
         self.refs: list[W.SetRef] = []        # the sets the page in the browser lists
+        self.loading = False
+        self.page_kind = ""                   # "model" · "set" · "" — what the page in the browser is
+        self._shown: tuple = ()               # what the list is showing (so it's rebuilt only on a change)
         self.model = ""                       # the model's name, as her folder is called
         self.listing_next = ""
         self.here: W.SetPage | None = None    # the page in the browser, when it's a set's own
@@ -155,7 +187,7 @@ class WeAreHairyWindow(QMainWindow):
         split = QSplitter(Qt.Orientation.Horizontal)
         self.view = QWebEngineView()
         self.view.setPage(QWebEnginePage(profile(), self.view))
-        self.reader = QWebEnginePage(profile(), self)     # sets' pages are read here, out of sight
+        self.reader = _Reader(profile(), self)             # sets' pages are read here, out of sight
         self.reader.loadFinished.connect(self._reader_loaded)
         split.addWidget(self.view)
         side = QWidget()
@@ -181,6 +213,15 @@ class WeAreHairyWindow(QMainWindow):
         self.list.setToolTip("The photo sets and movies this page lists — double-click one to open it")
         self.list.itemDoubleClicked.connect(lambda it: self.view.load(QUrl(it.data(KEY + 1))))
         self.list.itemSelectionChanged.connect(self._buttons)
+        frow = QHBoxLayout()
+        self.photos_box = QCheckBox("Photo sets")
+        self.movies_box = QCheckBox("Movies")
+        for box in (self.photos_box, self.movies_box):
+            box.setChecked(True)
+            box.setToolTip("What the list shows — and what Download All takes")
+            frow.addWidget(box)
+        frow.addStretch(1)
+        sv.addLayout(frow)
         sv.addWidget(self.list, 1)
         row = QHBoxLayout()
         self.sel_btn = QPushButton("Download Selected")
@@ -230,7 +271,14 @@ class WeAreHairyWindow(QMainWindow):
         self.back_btn.clicked.connect(self.view.back)
         self.reload_btn.clicked.connect(self.view.reload)
         self.view.urlChanged.connect(lambda url: self.address.setText(url.toString()))
-        self.view.loadFinished.connect(lambda _ok: QTimer.singleShot(SETTLE_MS, self.read_page))
+        self.view.loadStarted.connect(self._leaving)
+        self.view.loadFinished.connect(self._arrived)
+        for box in (self.photos_box, self.movies_box):
+            box.toggled.connect(lambda _on: self._fill(force=True))
+        self.watch = QTimer(self)                          # the page may change without loading (more results,
+        self.watch.setInterval(WATCH_MS)                   # a filter): it's read again, and the list follows
+        self.watch.timeout.connect(lambda: None if (self.loading or self.running) else self.read_page())
+        self.watch.start()
         self._buttons()
         self.view.load(QUrl(W.model_address(start) or W.START))
 
@@ -261,29 +309,48 @@ class WeAreHairyWindow(QMainWindow):
             return
         self.view.page().runJavaScript(W.HARVEST_JS, 0, self._page_read)
 
+    def _leaving(self) -> None:
+        """The browser is leaving the page: what was listed from it is gone at once — the list is never a mix of
+        the last page and this one."""
+        self.loading = True
+        if self.running:
+            return
+        self.refs, self.here, self.listing_next, self.page_kind = [], None, "", ""
+        self._fill(force=True)
+        self.headline.setText("Reading the page…")
+
+    def _arrived(self, _ok: bool) -> None:
+        self.loading = False
+        QTimer.singleShot(SETTLE_MS, self.read_page)
+
     def _page_read(self, raw) -> None:
-        if self.closed:
+        if self.closed or self.loading:
             return
         try:
             page = json.loads(raw) if raw else None
         except ValueError:
             page = None
+        if page is not None and page.get("url") != self.view.url().toString() and \
+                W.bare(page.get("url") or "") != W.bare(self.view.url().toString()):
+            return                                         # (an answer about a page already left)
         self.last_page = page
+        if self.running:
+            return                                         # (the list stays as it was while a run goes through it)
         if not page or not W.on_site(page.get("url") or ""):
-            self.refs, self.here, self.listing_next = [], None, ""
+            self.refs, self.here, self.listing_next, self.page_kind = [], None, "", ""
             self._fill()
             return
+        self.page_kind = W.where(page["url"])[0]
         slug, name, refs = W.read_listing(page)
         sp = W.read_set(page, name)
-        parts = [s for s in QUrl(page["url"]).path().split("/") if s]
-        deep = bool(slug) and len(parts) > 2               # under the model's own page: a set's (or movie's) page
-        self.here = sp if (sp.kind and (deep or not refs)) else None
-        if self.running:
-            self._buttons()
-            return                                         # (the list stays as it was while a run goes through it)
+        self.here = sp if sp.kind and (self.page_kind == "set" or not refs) else None
+        if self.here is not None and self.page_kind == "set":
+            # a set's own page: the list is that one set (its "More from…" tiles are other sets, not this page's)
+            refs = [W.SetRef(sp.url, sp.title, sp.kind, "", sp.posted, model=sp.model)]
+            name = sp.model or name
         self.refs = refs
         self.listing_next = page.get("next") or ""
-        self.model = name or self.model
+        self.model = name or (refs[0].model if refs else "")
         self._fill()
 
     def record(self, model: str) -> W.Record:
@@ -292,30 +359,58 @@ class WeAreHairyWindow(QMainWindow):
             self.records[key] = W.Record(key)
         return self.records[key]
 
-    def _fill(self) -> None:
-        self.list.clear()
-        rec = self.record(self.model) if self.model else None
-        have = 0
-        for ref in self.refs:
-            done = rec is not None and rec.done(ref.key)
-            have += done
-            kind = {"movie": "Movie", "photos": "Photos"}.get(ref.kind, "Set")
-            bits = [kind] + ([W.utc(ref.posted)] if ref.posted else []) + (["✓ here"] if done else [])
-            it = QListWidgetItem(f"{ref.title}\n{' · '.join(bits)}")
-            it.setData(KEY, ref.key)
-            it.setData(KEY + 1, ref.url)
-            it.setToolTip(ref.url)
-            self.list.addItem(it)
-        if self.refs:
-            self.headline.setText(f"{self.model or 'This page'} — {len(self.refs):,} set"
-                                  f"{'s' if len(self.refs) != 1 else ''} listed" +
-                                  (f", {have:,} already here" if have else ""))
-        elif self.here is not None:
-            self.headline.setText(self.here.title or "This set")
+    def shown_refs(self) -> list[W.SetRef]:
+        """The page's sets that the Photo sets / Movies boxes let through."""
+        return [r for r in self.refs if (r.kind != "movie" and self.photos_box.isChecked())
+                or (r.kind == "movie" and self.movies_box.isChecked())]
+
+    def _model_of(self, ref: W.SetRef) -> str:
+        return ref.model or self.model or "WeAreHairy"
+
+    def _fill(self, force: bool = False) -> None:
+        """The list made to say what the page holds — rebuilt only when that has changed, so a selection isn't
+        lost to the next look at an unchanged page."""
+        refs = self.shown_refs()
+        rows = []
+        for ref in refs:
+            done = self.record(self._model_of(ref)).done(ref.key)
+            kind = {"movie": "Movie", "photos": "Photo set"}.get(ref.kind, "Set")
+            bits = [kind] + ([ref.count] if ref.count else []) + ([W.utc(ref.posted)] if ref.posted else []) + \
+                ([ref.model] if self.page_kind not in ("model", "set") and ref.model else []) + \
+                (["✓ here"] if done else [])
+            rows.append((ref.key, ref.url, f"{ref.title}\n{' · '.join(bits)}", done))
+        shown = tuple(rows)
+        if force or shown != self._shown:
+            self._shown = shown
+            picked = {it.data(KEY) for it in self.list.selectedItems()}
+            self.list.blockSignals(True)
+            self.list.clear()
+            for key, url, text, _done in rows:
+                it = QListWidgetItem(text)
+                it.setData(KEY, key)
+                it.setData(KEY + 1, url)
+                it.setToolTip(url)
+                self.list.addItem(it)
+                if key in picked or (self.page_kind == "set" and len(rows) == 1):
+                    it.setSelected(True)
+            self.list.blockSignals(False)
+        have = sum(1 for r in rows if r[3])
+        photos = sum(1 for r in refs if r.kind != "movie")
+        if self.page_kind == "set" and self.here is not None:
+            self.headline.setText(f"{self.here.title} — {self.here.model}")
+        elif refs or self.refs:
+            what = f"{photos:,} photo set{'s' if photos != 1 else ''}, {len(refs) - photos:,} movie" \
+                   f"{'s' if len(refs) - photos != 1 else ''}"
+            who = self.model if self.page_kind == "model" else "On this page"
+            self.headline.setText(f"{who} — {what}" + (f", {have:,} already here" if have else ""))
+        elif self.loading:
+            self.headline.setText("Reading the page…")
         else:
             self.headline.setText("Sign in to WeAreHairy in the browser, then open a model's page.")
-        if self.model:
+        if self.model and self.page_kind in ("model", "set"):
             self.where.setText(f"Into: {W.model_folder(self.folder, self.model)}")
+        else:
+            self.where.setText(f"Into: {self.folder}")
         self._buttons()
 
     def _buttons(self) -> None:
@@ -323,7 +418,7 @@ class WeAreHairyWindow(QMainWindow):
         picked = len(self.list.selectedItems())
         self.sel_btn.setText(f"Download {picked:,} Selected" if picked else "Download Selected")
         self.sel_btn.setEnabled(idle and picked > 0)
-        self.all_btn.setEnabled(idle and bool(self.refs))
+        self.all_btn.setEnabled(idle and bool(self.shown_refs()))
         sp = self.here
         self.page_btn.setEnabled(idle and sp is not None)
         self.page_btn.setText("Download This Movie" if sp is not None and sp.kind == "movie"
@@ -452,28 +547,35 @@ class WeAreHairyWindow(QMainWindow):
 
     # ------------------------------------------------------------------ the three buttons
     def download_all(self) -> None:
-        self._start(list(self.refs), self.model, follow=self.listing_next)
+        """Everything listed. On a model's page that means all of hers: the listing's further pages are
+        followed. On any other page it's what that page shows, and no further."""
+        listing = self.view.url().toString() if self.page_kind == "model" else ""
+        self._start(self.shown_refs(), self.model, follow=listing)
 
     def download_selected(self) -> None:
         keys = {it.data(KEY) for it in self.list.selectedItems()}
-        self._start([r for r in self.refs if r.key in keys], self.model, again=True)
+        self._start([r for r in self.shown_refs() if r.key in keys], self.model, again=True)
 
     def download_this(self) -> None:
         sp = self.here
         if sp is None:
             return
         model = sp.model or self.model or "WeAreHairy"
-        self._start([W.SetRef(sp.url, sp.title, sp.kind, "", sp.posted)], model, again=True)
+        self._start([W.SetRef(sp.url, sp.title, sp.kind, "", sp.posted, model=model)], model, again=True)
 
     def _start(self, refs: list[W.SetRef], model: str, follow: str = "", again: bool = False) -> None:
         """`again`: these were asked for by name (Selected, This Set) — a set taken before is gone through again
         and whatever of it isn't in its folder is fetched. Download All skips the sets it has taken."""
         if self.running or not refs:
             return
+        refs = list(refs)
         self.running, self.stopping = True, False
         self.bar.setRange(0, 0)
+        self.log.clear()                                   # (each run's own account, not every run's)
         self._buttons()
         self._say("Starting…")
+        want = (self.photos_box.isChecked(), self.movies_box.isChecked())
+        self._wanted = lambda r: (r.kind != "movie" and want[0]) or (r.kind == "movie" and want[1])
         tool_path = sc.find_exiftool()
         if not tool_path:
             self._log("ExifTool isn't installed (brew install exiftool): photos without a date of their own get "
@@ -493,30 +595,34 @@ class WeAreHairyWindow(QMainWindow):
         try:
             seen = {r.key for r in refs}
             pages = 0
-            while follow and not (self.stopping or self.closed) and pages < W.MOST_PAGES:
+            page = self._read(follow) if follow else None   # the model's listing, from its first page
+            while page and not (self.stopping or self.closed) and pages < W.MOST_PAGES:
                 pages += 1
-                emit(self._say, f"Listing {model}'s sets — page {pages + 1}…")
-                page = self._read(follow)
-                if not page:
-                    break
                 _slug, _name, more = W.read_listing(page)
-                fresh = [r for r in more if r.key not in seen]
-                if not fresh:
-                    break
+                fresh = [r for r in more if r.key not in seen and self._wanted(r)]
+                if pages > 1 and not fresh:
+                    break                                   # a page with nothing new: the end
                 seen.update(r.key for r in fresh)
                 refs.extend(fresh)
                 nxt = page.get("next") or ""
-                follow = nxt if nxt and W.bare(nxt) != W.bare(follow) else ""
-            rec = self.record(model)
+                emit(self._say, f"Listing {model}'s sets — {len(refs):,} so far…")
+                if nxt and W.bare(nxt) != W.bare(page.get("url") or ""):
+                    page = self._read(nxt)
+                elif page.get("pager"):
+                    page = self._press_next()                # a pager that isn't links: its own Next, pressed
+                else:
+                    break
             emit(lambda n: (self.bar.setRange(0, n), self.bar.setValue(0)), len(refs))
             for i, ref in enumerate(refs):
                 if self.stopping or self.closed:
                     break
+                whose = ref.model or model
+                rec = self.record(whose)
                 if rec.done(ref.key) and not again:
                     totals["skipped"] += 1
                 else:
                     emit(self._say, f"{i + 1:,} of {len(refs):,} — {ref.title}")
-                    self._take(ref, model, rec, tool, totals, again)
+                    self._take(ref, whose, rec, tool, totals, again)
                 emit(self.bar.setValue, i + 1)
         except Exception as e:  # noqa: BLE001 — whatever went wrong is said; the window is never left "running"
             emit(self._log, f"The run stopped: {e or type(e).__name__}")
@@ -537,9 +643,10 @@ class WeAreHairyWindow(QMainWindow):
             bits.append(f"{t['streams']:,} only streamed by the site — left")
         self._say(("Stopped — " if self.stopping else "Done — ") + ", ".join(bits) + ".")
         self.stopping = False
-        self.records.pop(str(W.model_folder(self.folder, model)), None)     # (read again: it was just written)
+        self.records.clear()                               # (read again: they were just written)
         if not self.closed:
-            self._fill()
+            self._fill(force=True)
+            self.read_page()                                # (and the page as it is now, not as it was at the start)
 
     def _dated(self, path: str, posted: float, tool) -> None:
         with self._exif_lock:
@@ -558,6 +665,9 @@ class WeAreHairyWindow(QMainWindow):
                 emit(self._log, f"✗ {ref.title}: its page couldn't be read")
             return
         sp = W.read_set(page, model)
+        if sp.site:
+            self._take_site(ref, model, rec, tool, totals, again, sp)
+            return
         title = sp.title or ref.title or "Untitled"
         posted = sp.posted or ref.posted
         size_words = ""
@@ -705,6 +815,206 @@ class WeAreHairyWindow(QMainWindow):
         if failed:
             line += f"; {len(failed):,} failed — {failed[0]}"
         emit(self._log, line)
+        if placed:
+            emit(self._placed, (str(W.model_folder(self.folder, model)), placed))
+
+    # ------------------------------------------------------------------ the site's own layout: its buttons, pressed
+    def _press_next(self) -> dict | None:
+        """The listing in the reader turned to its next page by its own pager, and read (a worker thread)."""
+        ask = _Ask("")
+        self.bridge.call.emit(self._begin_next, ask)
+        end = time.monotonic() + READ_S
+        while not ask.done.wait(0.25):
+            if self.closed or self.stopping or time.monotonic() > end:
+                return None
+        return ask.data
+
+    def _begin_next(self, ask: _Ask) -> None:
+        def pressed(said) -> None:
+            if said != "clicked" or self.closed:
+                ask.done.set()
+                return
+            QTimer.singleShot(SETTLE_MS + 1200, lambda: self.reader.runJavaScript(
+                W.HARVEST_JS, 0, lambda raw: self._reader_got(ask, raw)))
+        self.reader.runJavaScript(W.NEXT_JS, 0, pressed)
+
+    def _begin_click(self, got) -> None:
+        job, n = got
+        if self.closed:
+            job.why = "the window was closed"
+            job.done.set()
+            return
+        _WAITING.append(job)
+
+        def pressed(said) -> None:
+            if said != "clicked" and not job.started:
+                job.why = "its button wasn't on the page any more"
+                self._cancel_download(job)
+        self.reader.runJavaScript(W.click_js(n), 0, pressed)
+
+    def _look_for_file(self, job) -> None:
+        """A button was pressed and no download has begun: has the page put up a link to the finished file — or
+        been sent to the Join page?"""
+        if job.started or job.done.is_set() or self.closed:
+            return
+
+        def seen(raw) -> None:
+            if job.started or job.done.is_set():
+                return
+            try:
+                got = json.loads(raw) if raw else {}
+            except ValueError:
+                got = {}
+            at = QUrl(got.get("at") or "").path().rstrip("/").lower()
+            if at.endswith(("/join", "/login", "/signup")):
+                job.why = "the site sent the download to its Join page — sign in in the browser first"
+                self._cancel_download(job)
+            elif got.get("file") and got["file"] not in getattr(job, "tried", ()):
+                job.tried = (*getattr(job, "tried", ()), got["file"])
+                self.reader.download(QUrl(got["file"]), job.name)
+        self.reader.runJavaScript(W.READY_JS, 0, seen)
+
+    def _click_fetch(self, n: int, folder: str, name: str, start_s: float) -> tuple[str | None, str, str]:
+        """The reader page's button `n` pressed, and the download the site then starts taken into `folder` →
+        (path, "", the name the site gave it) or (None, why, "")."""
+        if self.closed or self.stopping:
+            return None, "stopped", ""
+        job = fx._Job(f"button:{n}", folder, name, owner=self)
+        with self._start_gate:
+            self.bridge.call.emit(self._begin_click, (job, n))
+            asked = looked = time.monotonic()
+            while not job.started and not job.done.is_set():
+                now = time.monotonic()
+                if self.closed or self.stopping or now - asked > start_s:
+                    self.bridge.call.emit(self._cancel_download, job)
+                    job.done.wait(10)
+                    return None, ("stopped" if (self.closed or self.stopping) else
+                                  "the site didn't start a download after its button was pressed"), ""
+                if now - looked > 4:
+                    looked = now
+                    self.bridge.call.emit(self._look_for_file, job)
+                time.sleep(0.1)
+        while not job.done.wait(0.5):
+            if self.closed or self.stopping or time.monotonic() - job.moved > fx.STALL_S:
+                self.bridge.call.emit(self._cancel_download, job)
+                job.done.wait(10)
+                return None, "stopped" if (self.closed or self.stopping) else "the download stalled", ""
+        if not job.path:
+            return None, job.why or "it couldn't be downloaded", ""
+        wrong = W.looks_whole(job.path)
+        if wrong:
+            try:
+                os.remove(job.path)
+            except OSError:
+                pass
+            return None, wrong, ""
+        return job.path, "", getattr(job, "suggested", "") or ""
+
+    def _take_site(self, ref: W.SetRef, model: str, rec: W.Record, tool, totals: dict, again: bool,
+                   sp: W.SetPage) -> None:
+        """A set or movie whose page was read by the site's own layout: the page is in the reader — its largest
+        zip button (Super Hi-Res) or movie download is pressed there, and what comes down is filed."""
+        emit = self.bridge.call.emit
+        title = sp.title or ref.title or "Untitled"
+        posted = sp.posted or ref.posted
+        movie = (sp.kind or ref.kind) == "movie"
+        totals["streams"] += sp.streams
+        if sp.locked:
+            totals["failed"] += 1
+            emit(self._log, f"✗ {title}: its download buttons lead to the Join page — sign in to WeAreHairy in the "
+                            "browser on the left, then try again")
+            return
+        tmp = tempfile.mkdtemp(prefix="wearehairy-")
+        placed: list[str] = []
+        why, size_words = "", ""
+        try:
+            before = set() if again else set(rec.files(ref.key))
+            if movie:
+                words, n = W.best_button(sp.movie_buttons, movie=True)
+                got, said = None, ""
+                if n is not None:
+                    emit(self._say, f"{title} — downloading the movie ({words.strip()[:40]})…")
+                    got, why, said = self._click_fetch(n, tmp, "movie.part", MOVIE_START_S)
+                    size_words = words
+                elif sp.videos:
+                    vwords, url = W.best_video(sp.videos)
+                    emit(self._say, f"{title} — downloading the movie…")
+                    got, why = self._fetch(url, tmp, "movie.part")
+                    said, size_words = W.file_name(url, ""), vwords
+                else:
+                    why = "no download link was found on its page" + (" (the site only streams it)" if sp.streams else "")
+                if got:
+                    ext = os.path.splitext(said)[1].lower()
+                    ext = ext if ext in W.VIDEO_EXT else ".mp4"
+                    dest = W.movie_path(self.folder, model, title, ext)
+                    if dest.name in before or dest.exists():
+                        why = ""                            # (it's here already)
+                    else:
+                        self._dated(got, posted, tool)
+                        put = social.place(got, dest.parent, dest.name)
+                        if put:
+                            placed.append(str(put))
+            else:
+                folder = W.set_folder(self.folder, model, title)
+                words, n = W.best_button(sp.zip_buttons)
+                files: list[str] = []
+                if n is not None:
+                    size_words = words
+                    emit(self._say, f"{title} — asking the site for its {words.strip()[:40]} zip…")
+                    got, why, _said = self._click_fetch(n, tmp, "set.zip", ZIP_START_S)
+                    if got:
+                        inner = os.path.join(tmp, "unpacked")
+                        os.makedirs(inner, exist_ok=True)
+                        try:
+                            if W.kind_of_file(got) == "zip":
+                                files = W.unpack(got, inner)
+                                why = "" if files else "the zip held no pictures"
+                            else:
+                                why = "what the site sent wasn't a zip"
+                        except (OSError, ValueError, W.zipfile.BadZipFile) as e:
+                            why = f"the zip couldn't be opened ({e})"
+                elif sp.photos:                             # no zip buttons, but a gallery that links its pictures
+                    for i, url in enumerate(sp.photos, 1):
+                        if self.stopping or self.closed:
+                            break
+                        got, w = self._fetch(url, tmp, W.file_name(url, f"{i:03d}.jpg"))
+                        if got:
+                            files.append(got)
+                        else:
+                            why = w
+                else:
+                    why = "no size buttons were found on its page (Save Page Report… shows what it held)"
+                for f in files:
+                    name = os.path.basename(f)
+                    if name in before or (folder / name).exists():
+                        continue
+                    self._dated(f, posted, tool)
+                    dest = social.place(f, folder, name)
+                    if dest:
+                        placed.append(str(dest))
+                if files:
+                    why = ""
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        stopped = self.stopping or self.closed
+        complete = not why and not stopped
+        try:
+            if placed or complete:
+                rec.note(ref.key, title, "movie" if movie else "photos", posted,
+                         [os.path.basename(p) for p in placed], complete,
+                         folder=MOVIES_OR(W.set_folder(self.folder, model, title), movie, self.folder, model),
+                         size=size_words.strip()[:40])
+        except OSError as e:
+            emit(self._log, f"  {title}: the record couldn't be saved ({e})")
+        totals["files"] += len(placed)
+        totals["sets"] += 1 if placed else 0
+        if why and why != "stopped":
+            totals["failed"] += 1
+            emit(self._log, f"✗ {title}: {why}")
+        elif not stopped:
+            size = " ".join(size_words.split())[:34]
+            emit(self._log, f"✓ {title}: {len(placed):,} file{'s' if len(placed) != 1 else ''}" +
+                 (f" ({size})" if size else "") + ("" if placed else " — already here"))
         if placed:
             emit(self._placed, (str(W.model_folder(self.folder, model)), placed))
 
