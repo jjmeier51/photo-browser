@@ -612,6 +612,19 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   (`Shop.sold_view`); SOLD band, Show For sale / Sold filter, tagged "sold". **Upscaling is a choice**
   (`mac/upscale_methods.py`: each AI model of the installed upscaler, or Clean / Sharp / Soft; 2–4×; texture kept;
   Preview… side by side) — `social.Options.method/factor/texture`. Never run against depop.com. §7.4g, §7.4g-2, §7.4g-3.
+- **WeAreHairy in Photo Browser for Mac** (Mac only) — right-click a folder ▸ Download ▸ Download from WeAreHairy…
+  (`mac/wearehairy_downloader.py`, `mac/wearehairy.py`): a model's photo sets and movies from the person's own
+  membership. **A browser they sign in to themselves; every file by that browser's own download** (the Fanfix rules:
+  no request made any other way, nothing streamed-only or protected worked around, never a disguise). A model's
+  address or name → the sets her page lists; Download All (follows the listing's pages, skips sets taken), Download
+  Selected, Download This Photo Set / This Movie on a set's own page (asked by name = gone through again). **Read by
+  what things are, not the site's markup** (`HARVEST_JS` → `read_listing` / `read_set`) — it was written without the
+  site; Save Page Report… is how it gets fitted. **Super Hi-Res**: the largest size named is taken (`SIZE_WORDS`,
+  `best_size` — the Super Hi-Res page or zip; a smaller zip is left for the page's photos). Downloads are *begun* one
+  at a time (`_start_gate`: redirects make address matching useless) and run three abreast. Into
+  `<folder>/<Model>/<Set Title>/…`, movies `<Model>/Movies/<Title>.mp4`; own EXIF date kept, else the posting date
+  (`simpcity.apply_date`); never re-encoded; tagged "wearehairy"; record `.wearehairy.json`. Never run against the
+  site. §7.4j.
 - **Receive from the Mac (AirDrop / Share sheet)** — the app opens `.pbgallery` archives (its own
   type, made by `mac/airdrop_to_iphone.py`; also offered by the pornpics browser, the star
   downloader's `--airdrop`, and Photo Browser for Mac's context menu) and, as an Alternate handler, **any

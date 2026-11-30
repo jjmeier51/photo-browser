@@ -998,6 +998,33 @@ def open_depop(folder: str, parent: QWidget | None = None) -> None:
     win.show()
 
 
+_WEAREHAIRY_WINDOWS: list = []
+
+
+def open_wearehairy(folder: str, parent: QWidget | None = None) -> None:
+    """Right-click a folder ▸ Download ▸ "Download from WeAreHairy…": the site in a browser you sign in to, a
+    model's photo sets and movies listed beside it, and the ones asked for downloaded into this folder —
+    `<Model>/<Set Title>/…`, at the largest size offered (wearehairy_downloader.py)."""
+    try:
+        import wearehairy_downloader
+    except ImportError as e:
+        QMessageBox.information(parent, "Download from WeAreHairy", f"This needs Qt WebEngine, which isn't installed here ({e}). "
+                                f"Quit {app_identity.APP_NAME} and open “{app_identity.APP_NAME}.command” again — it "
+                                "installs it.")
+        return
+    for w in _WEAREHAIRY_WINDOWS:
+        if w.folder == folder:
+            w.raise_()
+            w.activateWindow()
+            return
+    win = wearehairy_downloader.WeAreHairyWindow(folder, tags=tag_store())
+    win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    win.finished.connect(lambda _dest, files: files and tags_changed())
+    win.destroyed.connect(lambda _=None, w=win: _WEAREHAIRY_WINDOWS.remove(w) if w in _WEAREHAIRY_WINDOWS else None)
+    _WEAREHAIRY_WINDOWS.append(win)
+    win.show()
+
+
 _GDRIVE_WINDOWS: list = []
 
 
@@ -8629,6 +8656,7 @@ class Pane(QWidget):
         dl.addAction(tiktok_label(folder), lambda: open_tiktok(folder, self.window()))
         dl.addAction(fanfix_label(folder), lambda: open_fanfix(folder, self.window()))
         dl.addAction(depop_label(folder), lambda: open_depop(folder, self.window()))
+        dl.addAction("Download from WeAreHairy…", lambda: open_wearehairy(folder, self.window()))
         dl.addAction("Download from Google Drive…", lambda: open_gdrive(folder, self.window()))
         dl.addSeparator()
         dl.addAction("Browse taylorpictures.net…", lambda: self.open_taylor(folder))   # (→ the drive's Taylor Swift)

@@ -297,7 +297,7 @@ Everything Photo Browser for Mac does is in its menus, acting on the pane you're
   Duplicates…, **Edit Photo… ⌘E**, **Paste Edits…**, **Make Collage…**, then
   the tools in groups: **Adjust ▸** (Crop, Rotate, Convert WebP to JPEG), **Retouch ▸** (AI Upscale 2×, Erase
   Area, Remove Watermark, Remove Objects), **Video ▸** (**Stitch Videos**, Export All Frames, Upscale Video), **CapCut ▸**, **AI ▸** (Edit / Create with AI, Astria.ai Browser, Make AI Model, AI Models),
-  **Download ▸** (SimpCity, Instagram, Facebook, TikTok, Fanfix, Depop, Google Drive, taylorpictures.net).
+  **Download ▸** (SimpCity, Instagram, Facebook, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net).
 - **Window** — Minimize, Zoom, Bring All to Front, and every viewer and tool window that's open. A click on the
   app's Dock icon does the same as Bring All to Front: every window — Edit with AI, viewers, downloaders —
   comes in front of other apps' windows.
@@ -1498,6 +1498,35 @@ folder, and Drive gives less about its dates that way).
 
 This is different from the iPhone app, which shows Drive in a browser inside the app. On the Mac, Google's own
 sign-in in your own browser is the supported way, so that's what's used.
+
+### Download a model's sets and movies from WeAreHairy (`wearehairy_downloader.py`, `wearehairy.py`)
+
+Right-click a folder ▸ Download ▸ **Download from WeAreHairy…** (also File ▸ Download). For content you have
+through **your own membership**: the window is the site in a browser, with a list beside it.
+
+1. **Sign in** in the browser on the left, as you would in Safari. The sign-in is kept for next time; the app
+   never sees your password.
+2. **Go to a model** — browse to her page, or paste her address (`https://www.wearehairy.com/models/mia-sanders`)
+   or just type her name in the field at the top. The list on the right fills with her photo sets and movies.
+3. **Download All** takes everything of hers (the listing's further pages too). **Download Selected** takes the
+   ones you pick in the list. When the browser is on a single set's or movie's own page, **Download This Photo
+   Set** / **Download This Movie** takes just that. Double-click a set in the list to open it in the browser.
+
+- **Super Hi-Res**: photos are taken at the largest size the set offers — its Super Hi-Res zip when there is
+  one (unpacked into the set's folder), otherwise the Super Hi-Res version of the page, photo by photo.
+- **Folders**: each photo set goes into `<your folder>/<Model>/<Set Title>/`; movies into
+  `<your folder>/<Model>/Movies/`, named by their titles. Nothing is ever overwritten.
+- **Dates and EXIF**: files are saved exactly as the site sends them. A photo or video that carries its own
+  date keeps it; one without gets the set's posting date (written inside it when ExifTool is installed —
+  `brew install exiftool` — and as the file's date either way).
+- **Later runs** skip sets already taken; choosing a set by name goes through it again and fetches whatever's
+  missing from its folder. Files are tagged "wearehairy".
+- Everything is downloaded by the window's own browser with your sign-in, a few files at a time. What the site
+  only streams can't be saved and is counted in the summary.
+
+This was built without access to the site, so its reading of the pages is a best guess. If a model's page
+lists nothing, or a set says "nothing to download was found", press **Save Page Report…** and send that file —
+it holds the page's links and picture addresses (nothing of your account), which is what's needed to fix it.
 
 ### Download photos from a Depop shop (`depop_downloader.py`, `depop.py`)
 

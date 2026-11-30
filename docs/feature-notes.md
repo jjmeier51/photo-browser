@@ -4974,6 +4974,68 @@ Left alone on purpose: Instagram's `GAP` between API calls, the scroll step (1.3
 page itself ask for more), `KNOWN_RUN` / `SEEN_RUN` (how many already-downloaded posts in a row end a walk: fewer
 would be faster and could miss a post). Not measured against the real sites.
 
+### 7.4j WeAreHairy in Photo Browser for Mac — `mac/wearehairy.py`, `mac/wearehairy_downloader.py` (Nov 30, 2026)
+
+**Asked for:** a downloader for WeAreHairy.com for content the person has through their own membership: enter a
+model's address (`…/models/mia-sanders`) and take all her photo sets and movies; and/or an in-app browser to go
+to a model's page and download everything, with buttons for individual photo sets and movies; each photo set in
+a folder named for the set; every file keeping its own EXIF date and data, or the posting date; and the photos
+in their **"Super Hi-Res"** versions.
+
+**Whose content, and how.** A membership site, so the same rules as the Fanfix downloader (§7.4f): the window
+holds **a browser the person signs in to themselves** (its own lasting profile; the app never sees a password),
+pages are read in that browser, and **every file comes down by that browser's own download** — the file the
+membership is served, with the session the site gave. Nothing is requested any other way, nothing is dressed up
+as another client, and what the site only streams (HLS / DASH, `blob:` players) or protects is counted and left.
+Paced: pages one at a time, no faster than one every 1.5 s; three files at once.
+
+**Written without the site to try it on** — that shapes the design. Nothing is keyed to the site's class names
+or API. `HARVEST_JS` runs in a page and returns plain facts (headings, every link with its words and the picture
+inside it, every picture, every video source, dates shown, the "next" link), and `wearehairy.py` reads them by
+what things *are*:
+
+- **A model's page** (`read_listing`): links that lead further in under `/models/<her>/…` (on any other page:
+  links with a picture in them) — each a photo set or a movie by its words (`kind_of`: "movie", a running time,
+  "12 photos"…), with the date its tile shows. Size choices and a set's own further pages are not sets. Her
+  name is her address's (`name_from_slug`) unless a heading is just her name — a "More from Mia" heading once
+  became her folder.
+- **A set's page** (`read_set`): the photos are the links straight to picture files (how a gallery links its
+  full sizes), else the large pictures shown; videos are files only; **zips** are `.zip` links *and* links
+  worded "download"/"zip" with no file name in their address (what comes down says what it is —
+  `kind_of_file`); **sizes** are links worded "Super Hi-Res", "Hi-Res", "Medium"….
+- **Super Hi-Res** (`SIZE_WORDS`, `best_size`): the largest size named is what's taken. The page's Super Hi-Res
+  version is read in turn when there is one; a zip is used when it's the largest thing on offer (named Super
+  Hi-Res, or at least as large as the page read) — a "Medium" zip beside a Super Hi-Res page is left alone and
+  the page's photos taken singly, through all its pages. A movie keeps its best file (`best_video`: 4K > 1080 >
+  720…, MP4 before another format, a trailer only when it's all there is).
+
+**The window**: an address field (a model's address, or just her name), the browser, and beside it the sets the
+page lists (kind, date, "✓ here"). **Download All** follows the listing's further pages and takes every set not
+taken before; **Download Selected** and **Download This Photo Set / This Movie** (when the browser is on a
+set's own page) take those — and, being asked for by name, go through a set again and fetch whatever isn't in
+its folder. Sets' pages are read in a second, unseen page of the same browser (`_read`), so the one on screen
+stays where the person left it. `running` is set, so Quit asks.
+
+**Downloads are begun one at a time** (`_start_gate`, `_WAITING`): a download link is often sent on to another
+address, so a download can't be matched to its job by address (Fanfix's and Depop's way) — instead only one is
+ever waiting to start, and the next download Chromium announces is that one. They then run three abreast.
+A file that arrives as a web page ("join to see this") is refused and said: "are you signed in?".
+
+**Where, and dates**: `<folder>/<Model>/<Set Title>/<the file's own name>`, movies in
+`<folder>/<Model>/Movies/<Title>.<ext>`; never over a file that's there; tagged "wearehairy". Files are never
+re-encoded. A file with its own capture date keeps it, untouched; one without gets the set's posting date
+written in, and the file's dates follow (`simpcity.apply_date`; without ExifTool only the file's dates are
+set). A zip is unpacked flat, pictures and videos only, nothing outside its folder (`unpack`). The record is
+`<Model>/.wearehairy.json` (read with `net_fetch.load_json`, which returns `(doc, how)` — taking it for the
+document alone meant the record was never read back; the pretend-site test caught it).
+
+**When a page reads as nothing**: **Save Page Report…** writes what `HARVEST_JS` saw and how it was read — the
+file to send back so the reading can be fitted to the site's real pages.
+
+**Tested** against a pretend site (`wah/mock.py` in the session's scratch tests): signed out → refused and
+said; signed in → the Super Hi-Res photos across two pages, a Super Hi-Res zip behind a redirect, the 1080p
+movie, dates, the record, tags, a second run fetching nothing. **Never run against wearehairy.com.**
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It
