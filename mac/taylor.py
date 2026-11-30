@@ -30,6 +30,19 @@ album's photo list read (and, when asked, every thumbnail fingerprinted), kept i
 every album matched against the folder — how many of your photos are on the site, and which albums you have
 all, some or none of (`Summary`, saved per folder).
 
+**Where it all goes** (`home`): the Taylor Swift folder is one fixed place — `Taylor Swift` at the top of the
+drive (`/Volumes/Extreme SSD/Taylor Swift`). It isn't chosen or remembered per window; whatever folder the
+command was run from, that is where albums land and what "already here" is measured against.
+
+**A photo is fetched until it's whole** (`fetch_image`): three tries with a pause between, and what comes back
+must *be* the picture — begin as a JPEG/PNG/GIF/WebP and end as one (a download cut short is the usual failure,
+and it would otherwise sit in the folder looking like the photo). `download_album(only=…)` takes just the
+photos named — one photo from the preview, or the ones selected in the grid.
+
+**What's new on the site** (`SiteIndex.seen`, `newest`, `new_since`, `refresh_recent`): every album is stamped
+when a walk first meets it, a walk reads the sections afresh (not from the window's memory), and each pass
+re-reads the newest albums' photo lists — recent albums are the ones still being added to.
+
 Everything here runs on worker threads; nothing touches Qt.
 """
 from __future__ import annotations
@@ -55,9 +68,85 @@ HOST = "https://taylorpictures.net/"
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
       "Version/17.0 Mobile/15E148 Safari/604.1")
 RECORD = ".taylorpictures.json"
+FOLDER_NAME = "Taylor Swift"                         # at the top of the drive — the one place it lives
+TAG = "taylorpictures.net"
+TRIES = 3                                            # a photo is asked for this many times before it's a failure
+RECENT = 150                                         # the newest albums are re-read each pass (they still grow)
 CACHE_DIR = Path.home() / "Library" / "Caches" / "PhotoBrowser" / "taylor"
 PICTURE_BITS = 5                                     # a thumbnail within 5 bits of one of yours: the same photo
 NAME_PICTURE_BITS = 10                               # same name elsewhere: the picture must roughly agree
+
+
+def home(near: str | None = None, remembered: str = "", volumes: str = "/Volumes") -> str:
+    """The Taylor Swift folder — `Taylor Swift` at the top of the drive. Which drive: the one `near` is on when
+    that's an external drive (the folder is there, or will be made there by the first download); otherwise the
+    plugged-in drive that has the folder; otherwise the last one used (`remembered`). "" when there's no drive
+    to go by."""
+    import spare_folders
+    here = ""
+    if near:
+        root = spare_folders.volume_root(near)
+        if root not in (os.sep, ""):
+            here = os.path.join(root, FOLDER_NAME)
+            if os.path.isdir(here):
+                return here
+    found = []
+    try:
+        for name in sorted(os.listdir(volumes)):
+            p = os.path.join(volumes, name, FOLDER_NAME)
+            if os.path.isdir(p):
+                found.append(p)
+    except OSError:
+        pass
+    if remembered and os.path.normpath(remembered) in [os.path.normpath(p) for p in found]:
+        return remembered
+    if found:
+        return found[0]
+    if here:
+        return here                                   # an external drive without the folder yet
+    return remembered if remembered and os.path.isdir(remembered) else ""
+
+
+def whole(data: bytes | None) -> str:
+    """"" when `data` is a whole picture, else what's wrong with it — for the person. A file that begins as a
+    picture and doesn't end as one was cut off on the way."""
+    if not data:
+        return "no answer"
+    if data.lstrip()[:1] == b"<":
+        return "the site sent a page, not the photo"
+    if len(data) < 256:
+        return "the site sent too little to be a photo"
+    tail = data[-65536:]
+    if data[:2] == b"\xff\xd8":
+        return "" if b"\xff\xd9" in tail else "the photo arrived cut short"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "" if b"IEND" in tail else "the photo arrived cut short"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "" if data.rstrip(b"\x00")[-1:] == b";" else "the photo arrived cut short"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "" if len(data) >= int.from_bytes(data[4:8], "little") + 8 else "the photo arrived cut short"
+    return ""                                         # some other kind of file: taken as it came
+
+
+def fetch_image(get: Callable[[str, str], bytes | None], url: str, stop: threading.Event | None = None,
+                tries: int = TRIES, pause: float = 0.8) -> tuple[bytes | None, str]:
+    """The photo at `url`, whole — asked for up to `tries` times, a longer pause before each new try.
+    → (bytes, "") or (None, why)."""
+    why = "no answer"
+    for attempt in range(tries):
+        if stop is not None and stop.is_set():
+            return None, "stopped"
+        if attempt:
+            if stop is not None:
+                if stop.wait(pause * (3 ** (attempt - 1))):
+                    return None, "stopped"
+            else:
+                time.sleep(pause * (3 ** (attempt - 1)))
+        data = get(url, HOST)
+        why = whole(data)
+        if not why:
+            return data, ""
+    return None, why
 
 
 @dataclass(frozen=True)
@@ -250,11 +339,12 @@ class Gallery:
         with ThreadPoolExecutor(max_workers=6) as pool:
             return [h for h in pool.map(lambda n: self.html(path(n)), numbers) if h]
 
-    def browse(self, cat: int | None) -> tuple[list[Category], list[Album], str]:
-        """Sub-sections and albums of a section (None: the front page), every page of them."""
+    def browse(self, cat: int | None, fresh: bool = False) -> tuple[list[Category], list[Album], str]:
+        """Sub-sections and albums of a section (None: the front page), every page of them. `fresh`: from
+        the site, not from what this window read earlier."""
         key = cat if cat is not None else -1
         with self.lock:
-            if key in self.sections:
+            if key in self.sections and not fresh:
                 return (*self.sections[key], "")
 
         def path(p: int) -> str:
@@ -289,10 +379,12 @@ class Gallery:
                 self.sections[key] = result
         return (*result, "" if (cats or albums) else "Nothing here.")
 
-    def images(self, album: int, on_page: Callable[[list[Image]], None] | None = None) -> list[Image]:
-        """Every image of an album, in the site's order; `on_page` gets each page's new ones as they come."""
+    def images(self, album: int, on_page: Callable[[list[Image]], None] | None = None,
+               fresh: bool = False) -> list[Image]:
+        """Every image of an album, in the site's order; `on_page` gets each page's new ones as they come.
+        `fresh`: from the site, not from memory."""
         with self.lock:
-            hit = self.albums.get(album)
+            hit = None if fresh else self.albums.get(album)
         if hit is not None:
             if on_page:
                 on_page(hit)
@@ -329,6 +421,8 @@ class Gallery:
         if out:
             with self.lock:
                 self.albums[album] = out
+                if album in self.album_order:
+                    self.album_order.remove(album)
                 self.album_order.append(album)
                 while len(self.album_order) > 200:
                     self.albums.pop(self.album_order.pop(0), None)
@@ -707,22 +801,32 @@ class Outcome:
     note: str = ""
     files: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)   # why each photo that failed did (name: reason)
+    new_paths: list[str] = field(default_factory=list)  # the files this run put in the folder
+    wanted: int = 0                                    # how many photos this run was for (`only`, else all)
 
 
 def download_album(gallery: Gallery, album: Album, root: str, year: int | None = None,
                    record: Record | None = None, index: LocalIndex | None = None, skip_have: bool = True,
                    progress: Callable[[int, int, str], None] | None = None, stop: threading.Event | None = None,
-                   tool=None, workers: int = 8) -> Outcome:
-    """An album into `root` (module notes). `progress(done, total, name)` from worker threads."""
+                   tool=None, workers: int = 8, only: set[str] | None = None) -> Outcome:
+    """An album into `root` (module notes). `progress(done, total, name)` from worker threads. `only`: just
+    these photos (by their full-size address) — the rest of the album is left for another time."""
     import simpcity as sc
     import social
     stop = stop or threading.Event()
     out = Outcome()
-    images = gallery.images(album.id)
-    out.total = len(images)
-    if not images:
+    listed = gallery.images(album.id)
+    out.total = len(listed)
+    if not listed:
         out.note = "No images found in this album (or the site didn't answer)."
         return out
+    images = [i for i in listed if i.full in only] if only is not None else listed
+    out.wanted = len(images)
+    if not images:
+        out.note = "Those photos aren't in this album any more."
+        return out
+    if only is not None:
+        skip_have = False                               # asked for by name: fetched even if a copy is elsewhere
     record = record or Record(root)
     folder = record.folder_of(album.id) or Path(root) / sanitize(album.title or f"Album {album.id}")
     out.folder = str(folder)
@@ -754,15 +858,20 @@ def download_album(gallery: Gallery, album: Album, root: str, year: int | None =
                 kind = "elsewhere"
             else:
                 tmp = os.path.join(tmpdir, f"{img.n}-{name}")
-                data = gallery.get(img.full, HOST)
-                if not data or len(data) < 256 or data.lstrip()[:1] == b"<":    # nothing, or a page not a photo
-                    kind = "failed"
-                    out.reasons.append(f"{name}: " + ("no answer" if not data else "the site sent a page, not the photo"))
+                data, why = fetch_image(gallery.get, img.full, stop)
+                if data is None:
+                    if why != "stopped":
+                        kind = "failed"
+                        out.reasons.append(f"{name}: {why}")
                 else:
                     with open(tmp, "wb") as f:
                         f.write(data)
                     sc.apply_date(tmp, when.timestamp() if when else 0, tool)
-                    kind = "downloaded" if social.place(tmp, folder, name) else "already"
+                    if social.place(tmp, folder, name):
+                        kind = "downloaded"
+                        out.new_paths.append(str(dest))
+                    else:
+                        kind = "already"
         except Exception as e:  # noqa: BLE001 — one photo's trouble is that photo's, never the album's
             kind = "failed"
             out.reasons.append(f"{name}: {e or type(e).__name__}")
@@ -794,7 +903,7 @@ def download_album(gallery: Gallery, album: Album, root: str, year: int | None =
     out.stopped = stop.is_set()
     if out.files:
         try:
-            record.note(album, folder, out.files, len(images))
+            record.note(album, folder, out.files, len(listed))
         except OSError as e:
             out.note = f"Couldn't save the record: {e}"
     elif need_folder:
@@ -869,9 +978,75 @@ class SiteIndex:
             return len(self.albums), len(read), sum(len(a["images"]) for a in read)
 
     # -- filling it in
+    def newest(self, n: int = 200) -> list[int]:
+        """The site's newest albums, newest first. (Coppermine numbers albums as they're made: the highest
+        ids are the latest.)"""
+        with self.lock:
+            return sorted((int(k) for k in self.albums), reverse=True)[:n]
+
+    def new_since(self, when: float) -> list[int]:
+        """Albums a walk first met after `when` (newest first) — nothing when `when` is 0 (a first pass:
+        everything would be "new")."""
+        if not when:
+            return []
+        with self.lock:
+            return sorted((int(k) for k, a in self.albums.items() if float(a.get("seen") or 0) > when),
+                          reverse=True)
+
+    def find(self, text: str, limit: int = 500) -> list[int]:
+        """Albums anywhere on the site whose title (or section, or id) has every word of `text`."""
+        import unicodedata
+
+        def plain(s: str) -> str:
+            s = unicodedata.normalize("NFKD", s)
+            return "".join(c for c in s if not unicodedata.combining(c)).casefold()
+        words = plain(text).split()
+        if not words:
+            return []
+        out = []
+        with self.lock:
+            for k, a in self.albums.items():
+                hay = plain(f"{a.get('title', '')} {a.get('section', '')} {k}")
+                if all(w in hay for w in words):
+                    out.append(int(k))
+        return sorted(out, reverse=True)[:limit]
+
+    def refresh_recent(self, gallery: Gallery, n: int = RECENT, progress: Callable[[int, int], None] | None = None,
+                       stop: threading.Event | None = None, workers: int = 4) -> int:
+        """The newest `n` albums' photo lists read again → how many had grown. A list is replaced only by one
+        the site actually answered with, and never by a shorter one."""
+        with self.lock:
+            todo = [aid for aid in sorted((int(k) for k in self.albums), reverse=True)[:n]
+                    if self.albums[str(aid)].get("images") is not None]
+        grew, done, lock = [0], [0], threading.Lock()
+
+        def one(aid: int) -> None:
+            if stop is not None and stop.is_set():
+                return
+            imgs = gallery.images(aid, fresh=True)
+            rels = [img.thumb[len(HOST):] if img.thumb.startswith(HOST) else img.thumb for img in imgs]
+            with self.lock:
+                had = self.albums[str(aid)].get("images") or []
+                if len(rels) > len(had):
+                    self.albums[str(aid)]["images"] = rels
+                    grew[0] += 1
+            with lock:
+                done[0] += 1
+                d = done[0]
+            if progress:
+                progress(d, len(todo))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(one, todo))
+        if grew[0]:
+            self.save()
+        return grew[0]
+
     def walk_sections(self, gallery: Gallery, progress: Callable[[int, int], None] | None = None,
                       stop: threading.Event | None = None) -> bool:
-        """Every section → its albums (new ones added, unread). False when stopped or the site didn't answer."""
+        """Every section → its albums (new ones added, unread, stamped `seen`). Read from the site afresh.
+        False when stopped or the site didn't answer."""
+        first = not self.albums                          # a first walk: nothing is "new", it's all just there
+        now = time.time()
         seen_sections: set[int] = set()
         queue: list[tuple[int | None, int | None, str, int]] = [(None, None, "", 0)]
         found = 0
@@ -886,14 +1061,15 @@ class SiteIndex:
                 seen_sections.add(cat)
             if depth > 6:
                 continue
-            cats, albums, note = gallery.browse(cat)
+            cats, albums, note = gallery.browse(cat, fresh=True)
             if not note.startswith(UNREACHABLE):
                 answered = True
             with self.lock:
                 for a in albums:
                     key = str(a.id)
                     if key not in self.albums:
-                        self.albums[key] = {"title": a.title, "thumb": a.thumb, "year": year, "section": path}
+                        self.albums[key] = {"title": a.title, "thumb": a.thumb, "year": year, "section": path,
+                                            "seen": 0 if first else now}
                         found += 1
                     elif not self.albums[key].get("section") and path:
                         self.albums[key]["section"] = path

@@ -22,6 +22,16 @@ iPhone app's gallery browser on the Mac, plus what you already have in your Tayl
   album and its progress; Stop ends it (what's done stays, and running it again finishes it). **Skip
   photos already in Taylor Swift** (on by default) leaves out the ones found elsewhere in the folder.
 
+- **One place**: the folder is `Taylor Swift` at the top of the drive (`taylor.home`) — wherever the command was
+  run from. Downloads are tagged "taylorpictures.net".
+- **Newest Albums** (after the first pass): the site's latest albums, newest first, the ones that appeared in
+  the last 30 days marked ●. **Return in the search field searches the whole site** (titles, sections, ids),
+  not just the list on screen.
+- **A photo you don't have opens here** (`Preview`): full size, ← → through the album, **Download This Photo**.
+  Select photos in the grid ▸ **Download N Selected** takes just those.
+- **Failures are kept**: a photo is tried three times and must arrive whole; albums with photos that still
+  failed stay on a **Try N Failed Again** button. Quit asks while a download or the whole-site pass is running.
+
 What's here is worked out from `<Taylor folder>/.taylorpictures.json` (albums downloaded into it, by either
 app), the folder's photos by name (at once) and by picture (a background pass, cached), and per-album checks
 kept in `~/Library/Caches/PhotoBrowser/taylor/checks.json`.
@@ -37,6 +47,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import QObject, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListView, QListWidget, QListWidgetItem, QMessageBox, QProgressBar, QPushButton,
@@ -47,6 +58,9 @@ import taylor as T
 import app_identity
 
 THUMB = 132
+NEW_DAYS = 30                        # an album first met by a walk this recently is marked new
+LISTS = {"partial": "Albums you have some of", "none": "Albums you have none of",
+         "complete": "Albums you have all of", "newest": "Newest albums"}
 ROLE_KIND, ROLE_ID = Qt.ItemDataRole.UserRole, Qt.ItemDataRole.UserRole + 1
 
 
@@ -98,6 +112,7 @@ class _Bridge(QObject):
     dl_progress = Signal(int, int, int)             # album id, done, total
     dl_done = Signal(int, object)                   # album id, Outcome
     pass_progress = Signal(str, int, int)           # stage, done, total
+    full = Signal(str, object, str)                 # a full-size photo for the preview: url, bytes | None, why
     pass_done = Signal(object)                      # Summary, or None when stopped
 
 
@@ -160,8 +175,11 @@ class TaylorWindow(QWidget):
         self.images: list[T.Image] = []
         self.thumb_hashes: dict[str, int] = {}
         self.matches: dict[str, T.Match] = {}
-        self.queue: list[tuple[T.Album, int | None, bool]] = []
+        self.queue: list[tuple[T.Album, int | None, bool, frozenset | None]] = []   # (…, skip, only these)
         self.downloading: T.Album | None = None
+        self.failed: dict[int, tuple[T.Album, int | None, bool, frozenset | None]] = {}
+        self.list_kind = ""                            # the cross-site list on screen ("" = a section)
+        self.preview: Preview | None = None
         self.checking = False
         self.site = T.SiteIndex()
         self.summary = T.load_summary(root)
@@ -182,6 +200,7 @@ class TaylorWindow(QWidget):
         self.bridge.check_done.connect(self._check_done)
         self.bridge.dl_progress.connect(self._dl_progress)
         self.bridge.dl_done.connect(self._dl_done)
+        self.bridge.full.connect(self._full_loaded)
         self.setWindowTitle("taylorpictures.net")
         self.resize(1080, 780)
         self._build()
@@ -191,6 +210,11 @@ class TaylorWindow(QWidget):
             QTimer.singleShot(0, self.start_pass)        # the first time: the whole site against the folder
         else:
             self._show_summary()
+
+    @property
+    def running(self) -> bool:
+        """Quit asks while albums are coming down or the whole site is being read (`MainWindow.busy_windows`)."""
+        return self.downloading is not None or bool(self.queue) or self.passing
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
@@ -233,10 +257,13 @@ class TaylorWindow(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(220)
         self.search.textChanged.connect(self._filter_list)
+        self.search.returnPressed.connect(self._search_site)
+        self.search.setToolTip("Filters what's listed. Return searches every album on the site.")
         row.addWidget(self.search)
         tv.addLayout(row)
         row2 = QHBoxLayout()
-        self.where = QLabel(f"Your Taylor Swift folder: {self.root}")
+        self.where = QLabel(f"Your Taylor Swift folder: {self.root}" +
+                            ("" if os.path.isdir(self.root) else "  (made by the first download)"))
         self.where.setObjectName("SheetSub")
         row2.addWidget(self.where, 1)
         self.skip_box = QCheckBox("Skip photos already in Taylor Swift")
@@ -300,6 +327,11 @@ class TaylorWindow(QWidget):
         self.folder_btn = QPushButton("Show Folder")
         self.folder_btn.clicked.connect(self._show_album_folder)
         frow.addWidget(self.folder_btn)
+        self.picked_btn = QPushButton("Download Selected")
+        self.picked_btn.setToolTip("Just the photos selected below")
+        self.picked_btn.clicked.connect(self._download_picked)
+        self.picked_btn.setVisible(False)
+        frow.addWidget(self.picked_btn)
         self.all_btn = QPushButton("Download All")
         self.all_btn.clicked.connect(lambda: self.enqueue([self.album], skip_have=False) if self.album else None)
         frow.addWidget(self.all_btn)
@@ -319,6 +351,7 @@ class TaylorWindow(QWidget):
         self.grid.setWordWrap(False)
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.grid.itemActivated.connect(self._photo_activated)
+        self.grid.itemSelectionChanged.connect(self._picked_changed)
         av.addWidget(self.grid, 1)
         self.stack.addWidget(alb)
         # -- the bottom bar: list actions, then the download queue
@@ -332,6 +365,11 @@ class TaylorWindow(QWidget):
         self.check_btn.setToolTip("Read every album in this section and count the photos already in your folder")
         self.check_btn.clicked.connect(self.check_albums)
         brow.addWidget(self.check_btn)
+        self.retry_btn = QPushButton("Try Failed Again")
+        self.retry_btn.setToolTip("Albums with photos that couldn't be downloaded — only what's missing is fetched")
+        self.retry_btn.clicked.connect(self.retry_failed)
+        self.retry_btn.setVisible(False)
+        brow.addWidget(self.retry_btn)
         brow.addStretch(1)
         self.sel_btn = QPushButton("Download Selected")
         self.sel_btn.clicked.connect(self._download_selected)
@@ -378,6 +416,10 @@ class TaylorWindow(QWidget):
         self.togo_btn.setToolTip("Every album on the site you have only some of — or none of")
         self.togo_btn.clicked.connect(lambda: self.open_to_get())
         prow.addWidget(self.togo_btn)
+        self.newest_btn = QPushButton("Newest Albums")
+        self.newest_btn.setToolTip(f"The site's latest albums, newest first — ● marks the last {NEW_DAYS} days'")
+        self.newest_btn.clicked.connect(lambda: self.open_to_get("newest"))
+        prow.addWidget(self.newest_btn)
         self.tag_btn = QPushButton("Tag Them…")
         self.tag_btn.setToolTip("Give your photos that are on taylorpictures.net the tag “taylorpictures.net”")
         self.tag_btn.clicked.connect(self.tag_matches)
@@ -388,9 +430,9 @@ class TaylorWindow(QWidget):
         self.by_pic.setChecked(str(self.settings.value("taylor/by_picture", "false")) == "true")
         self.by_pic.toggled.connect(lambda on: self.settings.setValue("taylor/by_picture", "true" if on else "false"))
         pv.addWidget(self.by_pic)
-        for b in (self.togo_btn, self.tag_btn):
+        for b in (self.togo_btn, self.tag_btn, self.newest_btn):
             b.setVisible(False)
-        for b in (self.pass_btn, self.togo_btn, self.tag_btn):     # their own width, not the row's
+        for b in (self.pass_btn, self.togo_btn, self.tag_btn, self.newest_btn):     # their own width, not the row's
             b.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         prow.addStretch(0)
         return panel
@@ -414,6 +456,7 @@ class TaylorWindow(QWidget):
         stop, site, gallery, index, record, bridge = self.pass_stop, self.site, self.gallery, self.index, \
             self.record, self.bridge
         by_pic = self.by_pic.isChecked()
+        again = bool(site.walked)                          # not the first pass: the newest albums are re-read
 
         def work() -> None:
             bridge.pass_progress.emit("walk", 0, 0)
@@ -422,6 +465,9 @@ class TaylorWindow(QWidget):
                 bridge.pass_done.emit(None)
                 return
             site.read_albums(gallery, lambda n, t: bridge.pass_progress.emit("read", n, t), stop)
+            if again and not stop.is_set():
+                site.refresh_recent(gallery, progress=lambda n, t: bridge.pass_progress.emit("recent", n, t),
+                                    stop=stop)
             if by_pic and not stop.is_set():
                 site.hash_thumbs(gallery, lambda n, t: bridge.pass_progress.emit("hash", n, t), stop)
             while not stop.is_set() and not (index.names_ready and (index.pictures_ready or not by_pic)):
@@ -452,6 +498,10 @@ class TaylorWindow(QWidget):
             self.pass_bar.setRange(0, max(total, 1))
             self.pass_bar.setValue(done)
             self.pass_text.setText(f"Reading every album's photos — {done:,} of {total:,} albums…")
+        elif stage == "recent":
+            self.pass_bar.setRange(0, max(total, 1))
+            self.pass_bar.setValue(done)
+            self.pass_text.setText(f"Looking for photos added to the newest albums — {done:,} of {total:,}…")
         elif stage == "hash":
             self.pass_bar.setRange(0, max(total, 1))
             self.pass_bar.setValue(done)
@@ -499,45 +549,84 @@ class TaylorWindow(QWidget):
         self.pass_text.setText(text)
         self.pass_btn.setText("Check Again")
         self.togo_btn.setVisible(True)
+        fresh = len(self.site.new_since(time.time() - NEW_DAYS * 86400))
+        self.newest_btn.setVisible(bool(self.site.albums))
+        self.newest_btn.setText(f"Newest Albums ({fresh:,} new)" if fresh else "Newest Albums")
         self.tag_btn.setVisible(self.hooks.tag is not None and s.matched_local > 0)
         self.tag_btn.setText(f"Tag Them ({s.matched_local:,})…")
 
     def open_to_get(self, which: str = "partial") -> None:
         """Every album on the site by what you have of it — the ones you have some of first (closest to
         complete first), or none of, or all of."""
-        if self.summary is None:
+        find = which[5:] if which.startswith("find:") else ""
+        if (self.summary is None and which in ("partial", "none", "complete")) or not self.site.albums:
             return
+        self.list_kind = which
         self.trail = self.trail[:1]
-        self.trail.append((-2, {"partial": "Albums you have some of", "none": "Albums you have none of",
-                                "complete": "Albums you have all of"}[which], None))
+        self.trail.append((-2, f"Albums matching “{find}”" if find else LISTS[which], None))
         self.album = None
         self.stack.setCurrentIndex(0)
         self.title.setText(" › ".join(t for _c, t, _y in self.trail[-3:]))
         self.back_btn.setEnabled(True)
+        self.search.setPlaceholderText("Find an album — Return searches the site")
         self.tree.clear()
         rows = []
-        for key, (total, have) in self.summary.per_album.items():
-            kind = "complete" if total and have >= total else "partial" if have else "none"
-            if kind == which:
-                a = self.site.album(int(key))
+        recent = set(self.site.new_since(time.time() - NEW_DAYS * 86400))
+        if find or which == "newest":
+            for n, aid in enumerate(self.site.find(find) if find else self.site.newest(300)):
+                a = self.site.album(aid)
                 if a is not None:
-                    rows.append((-(have / max(total, 1)), (self.site.albums[key].get("section") or ""), a))
-        rows.sort(key=lambda r: (r[0], r[1], r[2].title))
+                    rows.append((n, self.site.albums[str(aid)].get("section") or "", a))
+        else:
+            for key, (total, have) in self.summary.per_album.items():
+                kind = "complete" if total and have >= total else "partial" if have else "none"
+                if kind == which:
+                    a = self.site.album(int(key))
+                    if a is not None:
+                        rows.append((-(have / max(total, 1)), (self.site.albums[key].get("section") or ""), a))
+            rows.sort(key=lambda r: (r[0], r[1], r[2].title))
         self.cats, self.albums = [], [r[2] for r in rows]
         self.token += 1
         for _k, section, a in rows:
-            it = QTreeWidgetItem([a.title or f"Album {a.id}", "", ""])
+            name = a.title or f"Album {a.id}"
+            it = QTreeWidgetItem([("● " if a.id in recent else "") + name, "", ""])
             it.setData(0, ROLE_KIND, "album")
             it.setData(0, ROLE_ID, a.id)
-            it.setToolTip(0, f"{a.title}\n{section}" if section else a.title)
+            tip = f"{a.title}\n{section}" if section else a.title
+            it.setToolTip(0, tip + (f"\nNew on the site in the last {NEW_DAYS} days" if a.id in recent else ""))
             it.setIcon(0, self._placeholder())
             self.tree.addTopLevelItem(it)
-        other = [k for k in ("partial", "none", "complete") if k != which]
-        self.status.setText(f"{len(rows):,} album{'s' if len(rows) != 1 else ''}. Also: " +
-                            " · ".join({"partial": "some of", "none": "none of", "complete": "all of"}[k] for k in other))
-        self._view_links(other)
+        n = f"{len(rows):,} album{'s' if len(rows) != 1 else ''}"
+        if find:
+            self.status.setTextFormat(Qt.TextFormat.PlainText)
+            self.status.setText(f"{n} on the whole site match{'es' if len(rows) == 1 else ''} “{find}”." if rows else
+                                f"No album on the site matches “{find}”.")
+        elif which == "newest":
+            self.status.setTextFormat(Qt.TextFormat.PlainText)
+            self.status.setText(f"The {n} most recently added to the site, newest first." +
+                                (f"  ● {len(recent & {a.id for a in self.albums}):,} appeared in the last "
+                                 f"{NEW_DAYS} days." if recent else ""))
+        else:
+            other = [k for k in ("partial", "none", "complete") if k != which]
+            self.status.setText(f"{n}. Also: " +
+                                " · ".join({"partial": "some of", "none": "none of", "complete": "all of"}[k]
+                                           for k in other))
+            self._view_links(other)
         self._refresh_here()
         QTimer.singleShot(0, self._want_visible_covers)
+
+    def _search_site(self) -> None:
+        """Return in the search field: every album on the site with those words (once the site's been read)."""
+        text = self.search.text().strip()
+        if self.stack.currentIndex() != 0 or len(text) < 2:
+            return
+        if not self.site.albums:
+            self.status.setText("The whole site can be searched once its albums have been listed (the check above).")
+            return
+        self.search.blockSignals(True)
+        self.search.clear()                                # (the list is the result; the field filters within it)
+        self.search.blockSignals(False)
+        self.open_to_get("find:" + text)
 
     def _view_links(self, others: list[str]) -> None:
         names = {"partial": "Albums you have some of", "none": "Albums you have none of",
@@ -594,10 +683,11 @@ class TaylorWindow(QWidget):
         if push:
             self.trail.append((cat, title, year))
         self.album = None
+        self.list_kind = ""
         self.stack.setCurrentIndex(0)
         self.title.setText(" › ".join(t for _c, t, _y in self.trail[-3:]))
         self.back_btn.setEnabled(len(self.trail) > 1)
-        self.search.setPlaceholderText("Find an album")
+        self.search.setPlaceholderText("Find an album — Return searches the site")
         self.tree.clear()
         self.cats, self.albums = [], []
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -615,8 +705,7 @@ class TaylorWindow(QWidget):
         if self.stack.currentIndex() == 1:
             cat, title, year = self.trail[-1]
             if cat == -2:
-                self.open_to_get({"Albums you have some of": "partial", "Albums you have none of": "none",
-                                  "Albums you have all of": "complete"}.get(title, "partial"))
+                self.open_to_get(self.list_kind or "partial")
             else:
                 self.open_section(cat, title, year, push=False)
             return
@@ -935,10 +1024,64 @@ class TaylorWindow(QWidget):
             self._paint_item(it)
         self._apply_grid_filter(next(k for k, b in self.filter_btns.items() if b.isChecked()))
         self._refresh_here()
+        self._picked_changed()
+        if self.preview is not None and self.preview.isVisible():
+            self.preview.refresh()                         # (what's here just changed)
 
     def _queued(self, album: T.Album | None) -> bool:
         return album is not None and ((self.downloading is not None and self.downloading.id == album.id)
                                       or any(q[0].id == album.id for q in self.queue))
+
+    # ------------------------------------------------------------------ photos picked in the grid, and the preview
+    def _picked(self) -> list[str]:
+        return [it.data(ROLE_ID) for it in self.grid.selectedItems() if not it.isHidden()]
+
+    def _picked_changed(self) -> None:
+        n = len(self._picked())
+        self.picked_btn.setVisible(n > 0)
+        self.picked_btn.setText(f"Download {n:,} Selected")
+        self.picked_btn.setEnabled(n > 0 and not self._queued(self.album))
+
+    def _download_picked(self) -> None:
+        urls = self._picked()
+        if self.album is not None and urls:
+            self.enqueue([self.album], skip_have=False, only=frozenset(urls))
+
+    def download_photo(self, url: str) -> None:
+        """One photo of the album on screen (the preview's button)."""
+        if self.album is None:
+            return
+        if self._queued(self.album):
+            self.status.setText("This album is downloading already — its photos come with it.")
+            return
+        self.enqueue([self.album], skip_have=False, only=frozenset([url]))
+
+    def open_preview(self, url: str) -> None:
+        shown = [self.grid.item(i).data(ROLE_ID) for i in range(self.grid.count()) if not self.grid.item(i).isHidden()]
+        if url not in shown:
+            shown = [i.full for i in self.images]
+        if self.preview is None:
+            self.preview = Preview(self)
+        self.preview.open(shown, url)
+
+    def want_full(self, url: str) -> None:
+        gallery, bridge, stop = self.gallery, self.bridge, self.stop
+
+        def work() -> None:
+            data, why = T.fetch_image(gallery.get, url, stop)
+            try:
+                bridge.full.emit(url, data, why)
+            except RuntimeError:                           # the window closed meanwhile
+                pass
+        self.pool.submit(work)
+
+    def _full_loaded(self, url: str, data, why: str) -> None:
+        if self.preview is not None:
+            self.preview.loaded(url, data, why)
+
+    def here_path(self, url: str) -> str:
+        m = self.matches.get(url)
+        return m.path if m and m.have and m.path else ""
 
     def _paint_item(self, it: QListWidgetItem) -> None:
         img = next((i for i in self.images if i.full == it.data(ROLE_ID)), None)
@@ -965,7 +1108,7 @@ class TaylorWindow(QWidget):
             mine = [x.path for x in self.matches.values() if x.have and x.path]
             self.hooks.view(mine, m.path)
         else:
-            QDesktopServices.openUrl(QUrl(it.data(ROLE_ID)))
+            self.open_preview(it.data(ROLE_ID))             # not here yet: full size, in the window
 
     def _show_album_folder(self) -> None:
         if self.album is not None and self.hooks.reveal is not None:
@@ -1007,7 +1150,8 @@ class TaylorWindow(QWidget):
                     it.setIcon(0, QIcon(pm))
 
     # ------------------------------------------------------------------ downloading
-    def enqueue(self, albums: list[T.Album], skip_have: bool = True) -> None:
+    def enqueue(self, albums: list[T.Album], skip_have: bool = True, only: frozenset | None = None) -> None:
+        """Albums onto the download queue. `only`: just those photos of the (one) album."""
         year = self.album_year if self.stack.currentIndex() == 1 else self.trail[-1][2]
         added = 0
         for a in albums:
@@ -1015,10 +1159,14 @@ class TaylorWindow(QWidget):
                 continue
             # from the cross-site lists there's no section year: the site index remembers each album's
             self.queue.append((a, year if year is not None else self.site.year(a.id),
-                               skip_have and self.skip_box.isChecked()))
+                               skip_have and self.skip_box.isChecked(), only))
+            self.failed.pop(a.id, None)
             added += 1
-        if added:
+        if added and only is not None:
+            self.status.setText(f"Queued {len(only):,} photo{'s' if len(only) != 1 else ''}.")
+        elif added:
             self.status.setText(f"Queued {added:,} album{'s' if added != 1 else ''}.")
+        self._show_retry()
         self._refresh_here()
         if self.album is not None:
             self._rematch()
@@ -1029,8 +1177,9 @@ class TaylorWindow(QWidget):
             if not self.queue and self.downloading is None:
                 self.dl_row.setVisible(False)
             return
-        album, year, skip = self.queue.pop(0)
+        album, year, skip, only = self.queue.pop(0)
         self.downloading = album
+        self._asked = (album, year, skip, only)
         self.dl_stop.clear()
         self.dl_row.setVisible(True)
         self.bar.setVisible(True)
@@ -1047,7 +1196,7 @@ class TaylorWindow(QWidget):
             try:
                 out = T.download_album(gallery, album, root, year, record, index, skip_have=skip,
                                        progress=lambda d, n, _name: bridge.dl_progress.emit(album.id, d, n), stop=stop,
-                                       tool=tool)
+                                       tool=tool, only=set(only) if only is not None else None)
             except Exception as e:  # noqa: BLE001 — whatever went wrong, the window is told: it must never be left
                 out.note = f"The download stopped: {e or type(e).__name__}"     # waiting on an album forever
             finally:
@@ -1087,8 +1236,17 @@ class TaylorWindow(QWidget):
         msg = (f"“{title}”: " + ", ".join(bits) + "." if bits else f"“{title}”: {out.note or 'nothing to do.'}")
         if out.stopped:
             msg = f"Stopped “{title}” — {out.downloaded:,} downloaded. Download it again to finish."
+        asked = getattr(self, "_asked", None)
+        partial = asked is not None and asked[3] is not None      # only some photos were asked for
+        if album is not None and out.failed and not out.stopped and asked is not None:
+            self.failed[album.id] = asked                         # kept for Try Failed Again
+            msg += "  Try Failed Again fetches just those."
+        self._show_retry()
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setText(msg)
         self.record.load()
+        if out.new_paths and self.hooks.tag is not None:
+            self.hooks.tag(out.new_paths, T.TAG)                  # like every downloader's files: findable by tag
         if out.files:
             # the new files count by name once the folder's been looked through again (off the main thread —
             # a big folder on the SSD takes a moment); their fingerprints come with the next full look
@@ -1101,12 +1259,14 @@ class TaylorWindow(QWidget):
             if self.hooks.changed is not None and out.folder:
                 self.hooks.changed(out.folder)
         if album is not None:
-            if out.total and not out.stopped:          # everything it has is now in the folder, one way or another
+            if out.total and not out.stopped and not partial:   # what it has is now in the folder, one way or another
                 got = out.downloaded + out.already + out.elsewhere
                 self.checks.put(self.root, album.id, out.total, got)
             else:
                 self.checks.data.pop(f"{self.root}|{album.id}", None)
             self.checks.save()
+        if self.preview is not None:
+            self.preview.refresh()
         self._refresh_here()
         if self.album is not None:
             self._rematch()
@@ -1114,6 +1274,25 @@ class TaylorWindow(QWidget):
             self.queue.clear()
             self.dl_row.setVisible(False)
             return
+        self._next_download()
+
+    def _show_retry(self) -> None:
+        n = len(self.failed)
+        self.retry_btn.setVisible(n > 0)
+        self.retry_btn.setText(f"Try {n:,} Failed Album{'s' if n != 1 else ''} Again")
+        if n:
+            self.bar.setVisible(True)
+
+    def retry_failed(self) -> None:
+        """The albums that had photos fail, queued again — a download skips what's in the folder, so only the
+        missing photos are fetched."""
+        again = list(self.failed.values())
+        self.failed.clear()
+        for album, year, skip, only in again:
+            if not self._queued(album):
+                self.queue.append((album, year, skip, only))
+        self._show_retry()
+        self._refresh_here()
         self._next_download()
 
     def stop_downloads(self) -> None:
@@ -1127,5 +1306,137 @@ class TaylorWindow(QWidget):
         self.dl_stop.set()
         self.queue.clear()
         self.checks.save()
+        if self.preview is not None:
+            self.preview.close()
         self.pool.shutdown(wait=False, cancel_futures=True)
         super().closeEvent(event)
+
+
+class Preview(QWidget):
+    """A photo of the album at full size, without leaving the window for the site: ← → through the album's
+    photos (the ones the grid is showing), **Download This Photo** for one that isn't here, Show in Folder for
+    one that is. The picture is fetched like a download (three tries, whole) and the last few are kept."""
+    KEPT = 6
+
+    def __init__(self, owner: TaylorWindow) -> None:
+        super().__init__(owner, Qt.WindowType.Window)
+        self.owner = owner
+        self.urls: list[str] = []
+        self.at = 0
+        self.pictures: dict[str, QPixmap] = {}
+        self.asked: set[str] = set()
+        self.resize(900, 760)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(0)
+        self.picture = QLabel("")
+        self.picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.picture.setMinimumSize(320, 240)
+        self.picture.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.picture.setStyleSheet("background: #000; color: #C7C7CC;")
+        v.addWidget(self.picture, 1)
+        bar = QFrame()
+        bar.setObjectName("TayBar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(14, 8, 14, 10)
+        self.prev_btn = QPushButton("‹")
+        self.next_btn = QPushButton("›")
+        for b, step, tip in ((self.prev_btn, -1, "Previous (←)"), (self.next_btn, 1, "Next (→)")):
+            b.setFixedWidth(40)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, s=step: self.step(s))
+            row.addWidget(b)
+        self.caption = QLabel("")
+        self.caption.setObjectName("SheetSub")
+        row.addWidget(self.caption, 1)
+        self.site_btn = QPushButton("Open on Site")
+        self.site_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.url())) if self.url() else None)
+        row.addWidget(self.site_btn)
+        self.act_btn = QPushButton("Download This Photo")
+        self.act_btn.setObjectName("Primary")
+        self.act_btn.clicked.connect(self._act)
+        row.addWidget(self.act_btn)
+        v.addWidget(bar)
+        for keys, step in (("Left", -1), ("Right", 1), ("Space", 1)):
+            QShortcut(QKeySequence(keys), self, activated=lambda s=step: self.step(s))
+        QShortcut(QKeySequence("Escape"), self, activated=self.close)
+
+    def url(self) -> str:
+        return self.urls[self.at] if 0 <= self.at < len(self.urls) else ""
+
+    def open(self, urls: list[str], url: str) -> None:
+        self.urls = list(urls)
+        self.at = self.urls.index(url) if url in self.urls else 0
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.refresh()
+
+    def step(self, by: int) -> None:
+        if self.urls:
+            self.at = (self.at + by) % len(self.urls)
+            self.refresh()
+
+    def refresh(self) -> None:
+        url = self.url()
+        if not url:
+            return
+        name = url.rsplit("/", 1)[-1]
+        here = self.owner.here_path(url)
+        album = self.owner.album
+        self.setWindowTitle(f"{name} — {album.title if album else 'taylorpictures.net'}")
+        self.caption.setText(f"{self.at + 1:,} of {len(self.urls):,} · {name}" +
+                             ("  ·  ✓ in Taylor Swift" if here else ""))
+        self.act_btn.setText("Show in Folder" if here else "Download This Photo")
+        self.act_btn.setEnabled(bool(here and self.owner.hooks.reveal) or
+                                (not here and not self.owner._queued(album)))
+        for b in (self.prev_btn, self.next_btn):
+            b.setEnabled(len(self.urls) > 1)
+        if url in self.pictures:
+            self._draw()
+        else:
+            self.picture.setPixmap(QPixmap())
+            self.picture.setText("Loading…")
+            if url not in self.asked:
+                self.asked.add(url)
+                self.owner.want_full(url)
+
+    def loaded(self, url: str, data, why: str) -> None:
+        self.asked.discard(url)
+        pm = QPixmap()
+        if data:
+            pm.loadFromData(data)
+        if pm.isNull():
+            if url == self.url():
+                self.picture.setText(f"This photo couldn't be shown — {why or 'it could not be read'}.")
+            return
+        self.pictures[url] = pm
+        while len(self.pictures) > self.KEPT:
+            self.pictures.pop(next(k for k in self.pictures if k != self.url()))
+        if url == self.url():
+            self._draw()
+
+    def _draw(self) -> None:
+        pm = self.pictures.get(self.url())
+        if pm is None:
+            return
+        room = self.picture.size() * self.devicePixelRatioF()
+        shown = pm if pm.width() <= room.width() and pm.height() <= room.height() else \
+            pm.scaled(room, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        shown.setDevicePixelRatio(self.devicePixelRatioF())
+        self.picture.setText("")
+        self.picture.setPixmap(shown)
+
+    def _act(self) -> None:
+        url = self.url()
+        here = self.owner.here_path(url)
+        if here:
+            if self.owner.hooks.reveal is not None:
+                self.owner.hooks.reveal(here)
+        elif url:
+            self.owner.download_photo(url)
+            self.refresh()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._draw()

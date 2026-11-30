@@ -564,9 +564,8 @@ def install(win, sf) -> None:
     dl.aboutToShow.connect(lambda: passes_act.setText(          # (named for the folder it would act on *now*)
         sf.passes_label(folder_target()) if folder_target() else "Download Passes…"))
     dl.addSeparator()
-    act(dl, "Browse taylorpictures.net…", lambda: pane().open_taylor(
-        folder_target() or str(win.settings.value("taylor/root") or "")), None,
-        lambda: folder_target() is not None or bool(win.settings.value("taylor/root")))
+    act(dl, "Browse taylorpictures.net…", lambda: pane().open_taylor(folder_target()), None, None,
+        "Albums go to “Taylor Swift” at the top of the drive, wherever you are")
 
     # -- Window
     w = each("Window")

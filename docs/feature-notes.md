@@ -5413,6 +5413,56 @@ accepted), takes a page by its content (`_is_page`: Coppermine links) whatever t
 works. `unreachable()` carries each side's reason into the message. The site couldn't be reached from where
 this was written, so the cause on the user's Mac was not confirmed; the message now names it.
 
+### 7.4c-2 taylorpictures.net on the Mac: one fixed folder, photos fetched whole, what's new, a preview — `mac/taylor.py`, `mac/taylor_window.py` (Nov 30, 2026)
+
+**Asked for:** "improve the taylorpictures.net browser/downloader for the Mac app. The "Taylor Swift" folder is
+only going to be at one place/the same location on the SSD - it's at the root folder. So for example,
+/Extreme SSD/Taylor Swift."
+
+**The folder is one fixed place** (`taylor.home(near, remembered)`): `Taylor Swift` at the top of the drive.
+Before, the window opened on whatever folder was right-clicked (and the menu command was disabled away from a
+folder) — so the wrong folder could be compared and downloaded into. Now the command works from anywhere:
+the drive `near` is on when that's an external drive that has the folder, else the plugged-in drive that has
+it (`/Volumes/*/Taylor Swift`), else that drive's top with the folder made by the first download, else the one
+remembered. `Pane.open_taylor(near=None)`; the menu command is always on.
+
+**A photo is fetched until it's whole** (`fetch_image`, `whole`): each photo used to be asked for once, and
+anything over 256 bytes that wasn't a web page was kept. Now three tries with a growing pause (0.8 s, 2.4 s;
+Stop is heard between), and the bytes must begin as a JPEG / PNG / GIF / WebP and end as one (the end marker
+within the last 64 KB; a WebP as long as its header says) — a download cut short was the failure that left a
+half-grey photo in the folder under the right name, where "never over a file that's there" then kept it.
+`Outcome.reasons` says why per photo.
+
+**Failures are kept, not just reported**: an album whose run had failures stays in `TaylorWindow.failed` and
+on a **Try N Failed Albums Again** button — a download skips what's in the folder, so only the missing
+photos are fetched. The window has `running` (a download, a queue, or the whole-site pass), so Quit asks.
+
+**Just some photos** (`download_album(only=…)`): the photos selected in an album's grid (**Download N
+Selected**) or the one in the preview. The record's `total` stays the album's, so it reads "2 of 120", and
+the per-album check is dropped rather than claiming the album done.
+
+**A photo you don't have opens in the window** (`Preview`), not on the site: full size (fetched like a
+download, the last six kept), ← → / Space through the photos the grid is showing, **Download This Photo**, or
+Show in Folder once it's here; Open on Site is still there.
+
+**What's new on the site.** A walk stamps each album it first meets (`seen`; a first walk stamps nothing —
+everything would be new) and now reads the sections **from the site, not from the window's memory**
+(`Gallery.browse(fresh=True)`: Check Again in a window left open used to re-walk what it already had and
+find nothing). **Newest Albums** lists the latest 300 by id (Coppermine numbers albums as they're made), ●
+on those first met in the last 30 days, the button saying how many. Each later pass also **re-reads the
+newest 150 albums' photo lists** (`refresh_recent`) — recent albums are the ones still being added to, and
+an album read once was never read again; a list is replaced only by a longer one the site actually sent.
+
+**Return in the search field searches the whole site** (`SiteIndex.find`: every word, in title, section or
+id, accents ignored) — before, the field only filtered the list on screen. Results are a list like the
+to-get lists (`open_to_get("find:…")`; `list_kind` is what Back from an album returns to).
+
+**Downloads are tagged "taylorpictures.net"** (`Outcome.new_paths` → `TaylorHooks.tag`) — the tag Tag Them…
+gives the photos you already had, and what every other downloader does with its files.
+
+**Not checked:** against the real site (tests use a pretend one — `fake.Site` in the session's scratch
+tests), and not on a Mac.
+
 ### 7.4b TikTok — `TikTokService.swift` / `TikTokWebFetcher.swift` / `TikTokChallengeView.swift`
 Profiles are listed and resolved through the public **tikwm.com** resolver (no login, no
 request signing): `user/posts` pages the whole profile, the single-video endpoint gives the HD

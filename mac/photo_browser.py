@@ -7361,10 +7361,18 @@ class Pane(QWidget):
         hooks.keep_open(win)
         win.show()
 
-    def open_taylor(self, folder: str) -> None:
+    def open_taylor(self, near: str | None = None) -> None:
         """Browse taylorpictures.net… (taylor_window.py — the iPhone's gallery browser): albums download into
-        `folder` (the Taylor Swift folder), and what's already in it is marked."""
+        the Taylor Swift folder, and what's already in it is marked. **That folder is one fixed place** —
+        `Taylor Swift` at the top of the drive (`taylor.home`), whatever folder the command was run from."""
+        import taylor
         import taylor_window
+        folder = taylor.home(near or self.location, str(self.settings.value("taylor/root") or ""))
+        if not folder:
+            QMessageBox.information(self.window(), "taylorpictures.net",
+                                    "Plug in the drive with your library first — albums are kept in "
+                                    f"“{taylor.FOLDER_NAME}” at the top of it.")
+            return
         for w in _VIEWERS:
             if isinstance(w, taylor_window.TaylorWindow) and w.root == folder:
                 w.raise_()
@@ -8387,7 +8395,7 @@ class Pane(QWidget):
         dl.addAction(depop_label(folder), lambda: open_depop(folder, self.window()))
         dl.addAction("Download from Google Drive…", lambda: open_gdrive(folder, self.window()))
         dl.addSeparator()
-        dl.addAction("Browse taylorpictures.net…", lambda: self.open_taylor(folder))
+        dl.addAction("Browse taylorpictures.net…", lambda: self.open_taylor(folder))   # (→ the drive's Taylor Swift)
         ai = menu.addMenu("AI")
         ai.addAction("Create with AI…", lambda: self.ai_create(folder))
         ai.addAction("Astria.ai Browser…", lambda: self.astria_browser(folder))

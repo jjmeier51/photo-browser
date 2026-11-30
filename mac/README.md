@@ -1682,10 +1682,12 @@ files against their checksums (`--record` to add the ones that have none yet).
 
 ### Browse taylorpictures.net — and see what's already in your Taylor Swift folder (`taylor_window.py`, `taylor.py`)
 
-Right-click your Taylor Swift folder ▸ **Browse taylorpictures.net…** — the iPhone app's gallery browser, with
-that folder as where albums go. Go through the site's sections (double-click; ‹ Back or ⌘[ to come out) to
-its albums, each with its cover, a **Here** column and how many photos it has; the field at the top finds an
-album by title.
+**File ▸ Download ▸ Browse taylorpictures.net…** (or right-click any folder ▸ Download ▸) — the iPhone app's
+gallery browser. **Albums always go to one place: the `Taylor Swift` folder at the top of your drive**
+(`/Volumes/Extreme SSD/Taylor Swift`), wherever you were when you opened it; that's also the folder "already
+here" is measured against. Go through the site's sections (double-click; ‹ Back or ⌘[ to come out) to its
+albums, each with its cover, a **Here** column and how many photos it has. The field at the top filters the
+list as you type — and **Return searches every album on the site** (by title, section or number).
 
 **First, the whole site against the whole folder.** The first time the window opens on a Taylor Swift
 folder it compares the two before anything else: it lists every section and album on taylorpictures.net,
@@ -1697,9 +1699,13 @@ and none of 1,657"**, and every album everywhere shows its Here count. From ther
 - **Albums With Photos to Get** — every album on the site you have only some of (the closest to complete
   first), with links to the ones you have none of and all of; double-click one to see what's missing, or
   pick several and Download Selected.
+- **Newest Albums** — the site's latest albums, newest first, with ● on the ones that appeared in the last 30
+  days (the button says how many). The quick way to keep up: Check Again now and then, open this, Download.
 - **Tag Them…** — gives your photos that are on the site the tag "taylorpictures.net" (they then show under
-  Tags in the sidebar, and on the iPhone). Only when you press it.
-- **Check Again** — later on: looks for new albums on the site (reading only those) and compares again.
+  Tags in the sidebar, and on the iPhone). Only when you press it. Photos you download from here get the tag
+  by themselves.
+- **Check Again** — later on: looks for new albums on the site (reading only those), looks again at the
+  newest 150 albums for photos added since, and compares again.
 - **Also find photos saved under other names** — off by default: it also fetches every thumbnail on the site
   once (kept on the Mac afterwards) to recognise renamed copies by their picture. Much slower the first time.
 
@@ -1713,11 +1719,15 @@ photo's name at once, then its picture (a quick fingerprint, kept between launch
 - on an album's page (double-click it), a green ✓ on each photo you have — in the album's own folder, under
   another folder by the same (distinctive) name, or saved under another name entirely (found by its
   picture); hover to see where. **All / Missing / Here** filters the grid. Double-click a photo you have to
-  see your copy in the viewer; one you don't opens on the site.
+  see your copy in the viewer; **one you don't have opens full size in its own window** — ← → go through the
+  album, **Download This Photo** takes just that one (Open on Site is there too).
 
 **Downloading.** **Download N Missing** on an album gets just the photos you don't have; **Download All**
-everything not already in the album's folder; in the list, **Download Selected** or **Download N Not Here**
-queues whole albums. They come down one after another, eight photos at a time, into `Taylor Swift/<album
+everything not already in the album's folder; select photos in the grid and **Download N Selected** takes
+only those; in the list, **Download Selected** or **Download N Not Here** queues whole albums. Each photo is
+asked for up to three times and has to arrive whole (a download cut short is tried again, never kept). If
+some still fail, the album stays on a **Try N Failed Albums Again** button, which fetches only what's
+missing. Quitting while albums are coming down asks first. They come down one after another, eight photos at a time, into `Taylor Swift/<album
 title>` (the folder the iPhone app uses too), with the album's date on photos that carry none — from the
 title ("2023-05-05 …", or "3/17 …" in a "2023" section) — written by ExifTool when it's installed. **Skip
 photos already in Taylor Swift** (on by default) leaves out the ones found elsewhere in the folder. Stop

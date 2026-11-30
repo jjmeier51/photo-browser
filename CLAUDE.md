@@ -247,7 +247,12 @@ actions the app makes no network calls.
   `mac/taylor_window.py`): first a pass of the whole site against the whole folder (resumable; "N of your
   photos are on the site", albums you have all/some/none of), then the iPhone's browser with "already here"
   marks (by name, then by picture) and Download Missing; both apps share `Taylor Swift/.taylorpictures.json`
-  (`TaylorRecord.swift`) — §7.4c.
+  (`TaylorRecord.swift`) — §7.4c. **The folder is one fixed place**: `Taylor Swift` at the top of the drive
+  (`taylor.home`; `Pane.open_taylor(near=None)` — never the folder that was clicked). A photo is fetched until
+  it's whole (`fetch_image`: 3 tries, `whole()`), failed albums stay on Try Failed Again, `download_album(only=…)`
+  takes chosen photos, a missing photo opens in `taylor_window.Preview`, Newest Albums / `SiteIndex.new_since`
+  (walks read the site afresh — `browse(fresh=True)` — and `refresh_recent` re-reads the newest albums), Return
+  searches the whole site (`SiteIndex.find`), downloads tagged "taylorpictures.net" — §7.4c-2.
   Photo Browser for Mac's **Edit with AI / Create with AI / Astria.ai Browser** (`mac/astria.py`, `mac/ai_window.py`): the
   iPhone's Astria request path field for field (keep the two in step), key in the Mac's Keychain — §1.13.
   **Every Astria API call goes through `Client._send`** (never `self.t.send` to `BASE` directly): one `Gate` spaces
