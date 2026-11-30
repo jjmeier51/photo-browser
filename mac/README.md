@@ -509,7 +509,11 @@ for every folder that has no cover; those show here too, and any cover you choos
 
 **A cover can move.** Right-click a video ▸ **Create GIF Cover…** (also in the Video menu, and in the viewer's
 ⋯ — where it opens on the moment the video is at): a looping preview, a **Start** slider (← → nudge a tenth of
-a second) and a **Length** of 3, 4 or 5 seconds. **Set as Folder Cover** makes those seconds the cover of the
+a second) and a **Length** of 3, 4 or 5 seconds. **The lit square on the preview is what the cover will show**
+— drag it to the subject and **zoom** in or out (the Zoom slider, − / +, the scroll wheel or a pinch over the
+preview, or the + and − keys; Reset goes back). To the right the same loop plays **as a thumbnail** — the
+folder's tile — and, with **Show it as a highlight bubble too** ticked, **as a highlight bubble**, so you can
+see a face isn't cut off by the circle before you set it. **Set as Folder Cover** makes those seconds the cover of the
 video's folder, playing on its tile here and on the iPhone; **Save GIF…** keeps the clip as a file beside the
 video instead. Choosing a `.gif` with Choose Cover… keeps it a GIF too. Covers are small (480 px, a few MB) so a
 window of them plays smoothly; **View ▸ Animate GIF Covers** stops them moving. Needs ffmpeg for the good

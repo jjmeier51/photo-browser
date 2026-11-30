@@ -13,6 +13,12 @@ A cover is small on purpose: `COVER` (480 px on the long side, 12 frames a secon
 which both apps can animate in a grid of folders without strain. `PREVIEW` is what the Create GIF window loops
 while you choose the moment — smaller and coarser, so it's back in about a second.
 
+**A cover is a square of the frame** (`Framing`): tiles and highlight bubbles show a cover cropped square (the
+bubble then cuts a circle from it), so the cover GIF is made of just that square — which the Create GIF window
+lets you choose: `zoom` (1 = the largest square that fits the frame, up to `MOST_ZOOM`) and where its centre is.
+Cut before the frames are shrunk, so a zoomed cover is as sharp as the video allows. Without a framing (Save
+GIF…) the clip is the whole frame.
+
 `shrink(data)` is for a GIF someone already has (Choose Cover… on a .gif): kept as it is when it's small, else
 redrawn within the cover's size.
 
@@ -45,8 +51,39 @@ class Shape:
 
 
 COVER = Shape(480, 12)
-PREVIEW = Shape(260, 8, 96)
+PREVIEW = Shape(360, 8, 96)
 SMALLER = Shape(360, 10, 128)         # the second try, when COVER came out over MOST_BYTES
+SQUARE = Shape(400, 12)               # a framed (square) cover — every pixel of it is shown, so it needs fewer
+SQUARE_SMALLER = Shape(320, 10, 128)
+MOST_ZOOM = 4.0
+
+
+@dataclass(frozen=True)
+class Framing:
+    """The square of the frame a cover is cut from: its centre as fractions of the frame's width and height,
+    and a zoom — 1 is the largest square that fits, 2 a square half as wide."""
+    cx: float = 0.5
+    cy: float = 0.5
+    zoom: float = 1.0
+
+    def clamped(self, width: float, height: float) -> "Framing":
+        """Zoom kept within 1…MOST_ZOOM and the centre moved so the square lies inside a frame that shape."""
+        zoom = min(MOST_ZOOM, max(1.0, float(self.zoom)))
+        if width <= 0 or height <= 0:
+            return Framing(0.5, 0.5, zoom)
+        side = min(width, height) / zoom
+        hx, hy = side / (2 * width), side / (2 * height)
+        return Framing(min(1 - hx, max(hx, float(self.cx))), min(1 - hy, max(hy, float(self.cy))), zoom)
+
+    def box(self, width: float, height: float) -> tuple[float, float, float]:
+        """(x, y, side) of the square in a frame `width` × `height`."""
+        f = self.clamped(width, height)
+        side = min(width, height) / f.zoom
+        return f.cx * width - side / 2, f.cy * height - side / 2, side
+
+    @property
+    def plain(self) -> bool:
+        return self.zoom <= 1.0001 and abs(self.cx - 0.5) < 1e-4 and abs(self.cy - 0.5) < 1e-4
 
 
 class GifError(Exception):
@@ -79,9 +116,18 @@ def _scale(shape: Shape) -> str:
     return (f"scale='if(gt(iw,ih),min({s},iw),-2)':'if(gt(iw,ih),-2,min({s},ih))':flags=lanczos")
 
 
+def _crop(framing: Framing) -> str:
+    # the square, worked out by ffmpeg from the frame it actually decoded (rotation applied): side = the short
+    # side over the zoom, its corner kept inside the frame
+    z, cx, cy = f"{max(1.0, framing.zoom):.4f}", f"{framing.cx:.5f}", f"{framing.cy:.5f}"
+    return (f"crop='min(iw,ih)/{z}':'min(iw,ih)/{z}':'min(max({cx}*iw-ow/2,0),iw-ow)':"
+            f"'min(max({cy}*ih-oh/2,0),ih-oh)'")
+
+
 def _with_ffmpeg(ff: str, video: str, start: float, length: float, out: Path, shape: Shape,
-                 stop: threading.Event | None) -> None:
-    chain = [*frame_export._ffmpeg_filters(video, True), f"fps={shape.fps}", _scale(shape)]
+                 stop: threading.Event | None, framing: Framing | None = None) -> None:
+    chain = [*frame_export._ffmpeg_filters(video, True), *([_crop(framing)] if framing is not None else []),
+             f"fps={shape.fps}", _scale(shape)]
     graph = (",".join(chain) + f",split[a][b];[a]palettegen=max_colors={shape.colors}:stats_mode=diff[p];"
              "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle")
     cmd = [ff, "-y", "-v", "error", "-ss", frame_export.frame_time(start), "-t", f"{length:.3f}", "-i", video,
@@ -97,7 +143,7 @@ def _with_ffmpeg(ff: str, video: str, start: float, length: float, out: Path, sh
 
 
 def _with_frames(video: str, start: float, length: float, out: Path, shape: Shape,
-                 stop: threading.Event | None, progress) -> None:
+                 stop: threading.Event | None, progress, framing: Framing | None = None) -> None:
     from PIL import Image
     n = max(2, int(round(length * shape.fps)))
     frames = []
@@ -109,6 +155,9 @@ def _with_frames(video: str, start: float, length: float, out: Path, shape: Shap
             if not frames:
                 raise GifError("the video's frames couldn't be read")
             break                                         # past its end: what there is
+        if framing is not None:
+            x, y, side = framing.box(*im.size)
+            im = im.crop((int(round(x)), int(round(y)), int(round(x + side)), int(round(y + side))))
         if max(im.size) > shape.side:
             im.thumbnail((shape.side, shape.side), Image.Resampling.LANCZOS)
         frames.append(im.quantize(colors=shape.colors, method=Image.Quantize.MEDIANCUT,
@@ -122,9 +171,10 @@ def _with_frames(video: str, start: float, length: float, out: Path, shape: Shap
 
 
 def make(video: str, start: float, length: float, shape: Shape = COVER, stop: threading.Event | None = None,
-         progress=None) -> bytes:
-    """`length` seconds of `video` from `start`, as a looping GIF of `shape`. Raises GifError (its text is for
-    the person). `progress(done, of)` is called per frame on the slow way only."""
+         progress=None, framing: Framing | None = None) -> bytes:
+    """`length` seconds of `video` from `start`, as a looping GIF of `shape` — the whole frame, or the square
+    `framing` says. Raises GifError (its text is for the person). `progress(done, of)` is called per frame on
+    the slow way only."""
     how = available()
     if not how:
         raise GifError("Making a GIF needs ffmpeg (brew install ffmpeg) or the app's video helper.")
@@ -133,13 +183,13 @@ def make(video: str, start: float, length: float, shape: Shape = COVER, stop: th
     try:
         if how == "ffmpeg":
             try:
-                _with_ffmpeg(video_tools.ffmpeg(), video, start, length, out, shape, stop)
+                _with_ffmpeg(video_tools.ffmpeg(), video, start, length, out, shape, stop, framing)
             except GifError as e:
                 if str(e) == "stopped" or not video_tools.helper():
                     raise
-                _with_frames(video, start, length, out, shape, stop, progress)    # (a video ffmpeg can't read)
+                _with_frames(video, start, length, out, shape, stop, progress, framing)   # (a video ffmpeg can't read)
         else:
-            _with_frames(video, start, length, out, shape, stop, progress)
+            _with_frames(video, start, length, out, shape, stop, progress, framing)
         return out.read_bytes()
     except OSError as e:
         raise GifError(str(e)) from e
@@ -147,11 +197,14 @@ def make(video: str, start: float, length: float, shape: Shape = COVER, stop: th
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def make_cover(video: str, start: float, length: float, stop: threading.Event | None = None, progress=None) -> bytes:
-    """The clip as a cover: `COVER`, or `SMALLER` when that came out too big to load comfortably."""
-    data = make(video, start, length, COVER, stop, progress)
+def make_cover(video: str, start: float, length: float, stop: threading.Event | None = None, progress=None,
+               framing: Framing | None = None) -> bytes:
+    """The clip as a cover — the square `framing` says (`SQUARE`), or with none the whole frame (`COVER`) — made
+    again a size down when it came out too big to load comfortably."""
+    first, second = (SQUARE, SQUARE_SMALLER) if framing is not None else (COVER, SMALLER)
+    data = make(video, start, length, first, stop, progress, framing)
     if len(data) > MOST_BYTES:
-        data = make(video, start, length, SMALLER, stop, progress)
+        data = make(video, start, length, second, stop, progress, framing)
     return data
 
 

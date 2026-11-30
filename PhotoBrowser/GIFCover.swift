@@ -22,6 +22,13 @@ import UniformTypeIdentifiers
 ///   rest show their first frame — so a screen of GIF covers can't run the app out of memory.
 /// - `GIFCoverEditor` — the Create GIF Cover sheet: the video looping over the chosen stretch,
 ///   a start slider, a 3 / 4 / 5 s length, and the folder it's for.
+///
+/// **A cover is a square of the frame** (`GIFCover.Framing`): a tile shows its cover cropped
+/// square and a highlight bubble cuts a circle from that, so the GIF is made of just the square
+/// — and the editor *is* that square: the video fills it, a pinch (or − / +) zooms, a drag moves
+/// it, and a switch shows it as the tile or as the bubble it will be. The square is cut from the
+/// video's own pixels before the frames are shrunk, so a zoomed cover stays sharp. Photo Browser
+/// for Mac's editor frames the same way (`gif_cover.Framing` — keep the arithmetic in step).
 nonisolated enum GIFCover {
     static let shortest = 3.0
     static let longest = 5.0
@@ -41,19 +48,65 @@ nonisolated enum GIFCover {
         return (s, n)
     }
 
-    /// `length` seconds of `video` from `start` as a looping GIF: 480 px on the long side at
-    /// 12 frames a second, or 360 px at 10 when that came out over `mostBytes`. Nil when the
-    /// video's frames can't be read (or the task was cancelled).
-    @concurrent static func makeCover(video: URL, start: Double, length: Double) async -> Data? {
-        guard let data = await make(video: video, start: start, length: length, side: 480, fps: 12) else { return nil }
-        if data.count <= mostBytes { return data }
-        return await make(video: video, start: start, length: length, side: 360, fps: 10) ?? data
+    /// The square of the frame a cover is cut from: its centre as fractions of the frame's width
+    /// and height (from the top left), and a zoom — 1 is the largest square that fits, 2 a
+    /// square half as wide.
+    nonisolated struct Framing: Equatable, Sendable {
+        var cx = 0.5
+        var cy = 0.5
+        var zoom = 1.0
+
+        static let mostZoom = 4.0
+
+        /// Zoom kept within 1…`mostZoom`, and the centre moved so the square lies inside a frame
+        /// of that shape (`aspect` = width ÷ height).
+        func clamped(aspect: Double) -> Framing {
+            let z = min(Self.mostZoom, max(1, zoom.isFinite ? zoom : 1))
+            let a = aspect > 0 && aspect.isFinite ? aspect : 1
+            let side = min(a, 1) / z                        // in a frame `a` wide and 1 high
+            let hx = side / (2 * a), hy = side / 2
+            return Framing(cx: min(1 - hx, max(hx, cx.isFinite ? cx : 0.5)),
+                           cy: min(1 - hy, max(hy, cy.isFinite ? cy : 0.5)), zoom: z)
+        }
+
+        /// The square in a frame `width` × `height` pixels.
+        func box(width: Double, height: Double) -> CGRect {
+            guard width > 0, height > 0 else { return .zero }
+            let f = clamped(aspect: width / height)
+            let side = min(width, height) / f.zoom
+            return CGRect(x: f.cx * width - side / 2, y: f.cy * height - side / 2, width: side, height: side)
+        }
     }
 
-    @concurrent static func make(video: URL, start: Double, length: Double, side: CGFloat, fps: Double) async -> Data? {
+    /// The video's shape as it's shown — width ÷ height with its rotation applied; 0 when unknown.
+    @concurrent static func aspect(of video: URL) async -> Double {
+        guard let track = try? await AVURLAsset(url: video).loadTracks(withMediaType: .video).first,
+              let size = try? await track.load(.naturalSize) else { return 0 }
+        let transform = (try? await track.load(.preferredTransform)) ?? .identity
+        let shown = CGRect(origin: .zero, size: size).applying(transform)
+        return shown.height != 0 ? Double(abs(shown.width) / abs(shown.height)) : 0
+    }
+
+    /// `length` seconds of `video` from `start` as a looping GIF of the square `framing` says:
+    /// 400 px at 12 frames a second, or 320 px at 10 when that came out over `mostBytes`. Nil
+    /// when the video's frames can't be read (or the task was cancelled).
+    @concurrent static func makeCover(video: URL, start: Double, length: Double, framing: Framing = Framing()) async -> Data? {
+        guard let data = await make(video: video, start: start, length: length, side: 400, fps: 12, framing: framing) else { return nil }
+        if data.count <= mostBytes { return data }
+        return await make(video: video, start: start, length: length, side: 320, fps: 10, framing: framing) ?? data
+    }
+
+    @concurrent static func make(video: URL, start: Double, length: Double, side: CGFloat, fps: Double,
+                                 framing: Framing = Framing()) async -> Data? {
+        let known = await aspect(of: video)
+        let shape = known > 0 ? known : 16.0 / 9.0
+        let framed = framing.clamped(aspect: shape)
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: side, height: side)       // fits inside, shape kept
+        // Frames big enough that the square cut from them is `side` across (never more than the
+        // video has): the short side at `side` × zoom, so the long one that times the shape.
+        let long = side * framed.zoom * max(shape, 1 / shape)
+        generator.maximumSize = CGSize(width: long, height: long)       // fits inside, shape kept
         // Half a frame either way: exact enough for a loop, and far quicker than zero tolerance
         // (which decodes from the previous keyframe for every frame).
         let slack = CMTime(seconds: 0.5 / fps, preferredTimescale: 600)
@@ -69,22 +122,28 @@ nonisolated enum GIFCover {
                 if frames.isEmpty { return nil }
                 break                                               // past the video's end: what there is
             }
-            frames.append(standardRange(frame))
+            frames.append(square(frame, framing: framed, side: Int(side)))
         }
         guard frames.count >= 2 else { return nil }
         return encode(frames, delay: 1 / fps)
     }
 
-    /// The frame redrawn as plain 8-bit sRGB — a wide-gamut or 10-bit frame goes to the GIF
-    /// encoder as ordinary pixels rather than whatever it makes of the original's colour space.
-    private static func standardRange(_ image: CGImage) -> CGImage {
+    /// The framing's square of `image`, at most `side` across (never enlarged), redrawn as plain
+    /// 8-bit sRGB — a wide-gamut or 10-bit frame goes to the GIF encoder as ordinary pixels
+    /// rather than whatever it makes of the original's colour space.
+    private static func square(_ image: CGImage, framing: Framing, side: Int) -> CGImage {
+        let box = framing.box(width: Double(image.width), height: Double(image.height))
+        let crop = CGRect(x: box.minX.rounded(), y: box.minY.rounded(),
+                          width: box.width.rounded(), height: box.height.rounded())
+        let cut = image.cropping(to: crop) ?? image             // (pixel coordinates, from the top left)
+        let out = max(2, min(side, min(cut.width, cut.height)))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+              let context = CGContext(data: nil, width: out, height: out, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return image }
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return cut }
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        return context.makeImage() ?? image
+        context.draw(cut, in: CGRect(x: 0, y: 0, width: out, height: out))
+        return context.makeImage() ?? cut
     }
 
     /// `frames` as one endlessly looping GIF, each shown for `delay` seconds.
@@ -235,10 +294,25 @@ private struct AnimatedImageView: UIViewRepresentable {
 // MARK: - The Create GIF Cover sheet
 
 /// Create GIF Cover: pick a few seconds of `video` by eye and make them a folder's moving cover.
-/// The preview is the video itself, muted, looping over exactly the chosen stretch — so what
-/// plays here is what the cover will show.
+/// The preview is the video itself, muted, looping over exactly the chosen stretch, inside the
+/// square the cover is cut from — so what plays here is what the cover will show. Pinch (or the
+/// − / + buttons) to zoom, drag to move; **Tile / Bubble** shows it as the folder's thumbnail or
+/// in a highlight's ring.
 struct GIFCoverEditor: View {
     let video: URL
+
+    /// How the square is shown: as the folder's tile, or as a highlight bubble.
+    enum Look: String, CaseIterable, Identifiable {
+        case tile = "Tile"
+        case bubble = "Bubble"
+        var id: String { rawValue }
+    }
+
+    /// A highlight's ring (the app's warm gradient — `FolderView.bubbleRing`'s default).
+    private static let ring = LinearGradient(colors: [Color(red: 0.99, green: 0.60, blue: 0.11),
+                                                      Color(red: 0.95, green: 0.27, blue: 0.42),
+                                                      Color(red: 0.56, green: 0.23, blue: 0.83)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing)
 
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -251,6 +325,11 @@ struct GIFCoverEditor: View {
     @State private var problem: String?
     @State private var showFolderPicker = false
     @State private var work: Task<Void, Never>?
+    @State private var framing = GIFCover.Framing()     // the square the cover is cut from
+    @State private var aspect = 0.0                     // the video's shape (width ÷ height); 0 until read
+    @State private var look = Look.tile
+    @State private var dragFrom: GIFCover.Framing?      // the framing when a drag / a pinch began
+    @State private var pinchFrom: Double?
 
     init(video: URL, startAt: Double = 0) {
         self.video = video
@@ -262,27 +341,110 @@ struct GIFCoverEditor: View {
         GIFCover.clamp(start: start, length: length, duration: duration)
     }
     private var lastStart: Double { max(0, duration - range.length) }
+    private var shape: Double { aspect > 0 ? aspect : 16.0 / 9.0 }
+
+    /// The square, live: the video laid out so that the framing's square fills `side`, clipped to
+    /// the tile's rounded square or the bubble's circle. The player view is given the size the
+    /// whole frame has at this zoom and slid so the square's centre sits in the middle.
+    private func stage(side: CGFloat) -> some View {
+        let f = framing.clamped(aspect: shape)
+        let inner = look == .bubble ? side - 26 : side              // (a bubble's picture sits inside its ring)
+        let shown = CGSize(width: inner * max(shape, 1) * f.zoom, height: inner * max(1 / shape, 1) * f.zoom)
+        return ZStack {
+            if look == .bubble {
+                Circle().strokeBorder(Self.ring, lineWidth: 6).frame(width: side, height: side)
+            }
+            ClipLoopPlayer(url: video, start: range.start, length: range.length, paused: making)
+                .frame(width: shown.width, height: shown.height)
+                .offset(x: (0.5 - f.cx) * shown.width, y: (0.5 - f.cy) * shown.height)
+                .frame(width: inner, height: inner)
+                .background(.black)
+                .clipShape(look == .bubble ? AnyShape(Circle())
+                                           : AnyShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
+                .overlay(alignment: .bottom) {
+                    if look == .tile {                              // the name, as a folder's tile carries it
+                        Text(folder.lastPathComponent)
+                            .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .padding(.horizontal, 10).padding(.bottom, 10)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            let from = dragFrom ?? f
+                            dragFrom = from
+                            framing = GIFCover.Framing(cx: from.cx - Double(value.translation.width / shown.width),
+                                                       cy: from.cy - Double(value.translation.height / shown.height),
+                                                       zoom: framing.zoom).clamped(aspect: shape)
+                        }
+                        .onEnded { _ in dragFrom = nil }
+                        .simultaneously(with: MagnifyGesture()
+                            .onChanged { value in
+                                let from = pinchFrom ?? f.zoom
+                                pinchFrom = from
+                                setZoom(from * Double(value.magnification))
+                            }
+                            .onEnded { _ in pinchFrom = nil })
+                )
+        }
+        .frame(width: side, height: side)
+        .overlay {
+            if making {
+                ZStack {
+                    Color.black.opacity(0.55)
+                    VStack(spacing: 10) {
+                        ProgressView().tint(.white)
+                        Text("Making the GIF…").font(.footnote).foregroundStyle(.white)
+                    }
+                }
+                .clipShape(look == .bubble ? AnyShape(Circle())
+                                           : AnyShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
+            }
+        }
+    }
+
+    private func setZoom(_ zoom: Double) {
+        framing = GIFCover.Framing(cx: framing.cx, cy: framing.cy, zoom: zoom).clamped(aspect: shape)
+    }
+
+    private func zoomButton(_ symbol: String, by factor: Double) -> some View {
+        Button { setZoom(framing.zoom * factor) } label: {
+            Image(systemName: symbol).frame(width: 34, height: 34)
+                .background(Color(white: 0.5).opacity(0.14), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .buttonRepeatBehavior(.enabled)
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                ClipLoopPlayer(url: video, start: range.start, length: range.length, paused: making)
-                    .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .background(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay {
-                        if making {
-                            ZStack {
-                                Color.black.opacity(0.55)
-                                VStack(spacing: 10) {
-                                    ProgressView().tint(.white)
-                                    Text("Making the GIF…").font(.footnote).foregroundStyle(.white)
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
+                // The cover itself: the square of the video it's cut from, as a tile or a bubble.
+                GeometryReader { geo in
+                    stage(side: min(geo.size.width, geo.size.height))
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: 320)
+
+                HStack(spacing: 10) {
+                    Picker("Shown as", selection: $look) {
+                        ForEach(Look.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 170)
+                    Spacer()
+                    zoomButton("minus.magnifyingglass", by: 1 / 1.25)
+                    Text(String(format: "%.1f×", framing.zoom))
+                        .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        .frame(minWidth: 36)
+                    zoomButton("plus.magnifyingglass", by: 1.25)
+                }
 
                 VStack(spacing: 6) {
                     HStack {
@@ -357,13 +519,15 @@ struct GIFCoverEditor: View {
             duration = (seconds ?? 0).isFinite ? max(0, seconds ?? 0) : 0
             start = GIFCover.clamp(start: start, length: length, duration: duration).start
             if duration <= 0 { problem = "This video couldn't be read." }
+            aspect = await MetadataLoader.withTimeout(8) { await GIFCover.aspect(of: url) } ?? 0
+            framing = framing.clamped(aspect: shape)
         }
         .onChange(of: length) { _, _ in start = range.start }
         .sheet(isPresented: $showFolderPicker) {
             FolderPicker(root: library.rootURL ?? video.deletingLastPathComponent(),
                          confirmTitle: "Use Here", startAt: folder) { picked in folder = picked }
         }
-        .interactiveDismissDisabled(making)
+        .interactiveDismissDisabled()          // (a drag here frames the cover — it mustn't also pull the sheet away)
         .onDisappear { work?.cancel() }
     }
 
@@ -394,9 +558,9 @@ struct GIFCoverEditor: View {
         guard !making else { return }
         making = true
         problem = nil
-        let url = video, r = range, target = folder
+        let url = video, r = range, target = folder, framed = framing.clamped(aspect: shape)
         work = Task {
-            let data = await GIFCover.makeCover(video: url, start: r.start, length: r.length)
+            let data = await GIFCover.makeCover(video: url, start: r.start, length: r.length, framing: framed)
             guard !Task.isCancelled else { return }
             making = false
             guard let data else {

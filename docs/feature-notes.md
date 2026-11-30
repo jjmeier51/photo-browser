@@ -2450,6 +2450,51 @@ profile folders, an Instagram profile's highlights.
 
 Tested offscreen (`t_hl.py`). Not run on a Mac.
 
+## 6bi. Create GIF Cover: zoom, framing, and previews as a thumbnail and as a highlight bubble (Nov 30, 2026)
+
+**Asked for:** "in the GIF editor, viewer, allow the user to zoom in and zoom out, and show a preview of what the
+thumbnail will look like. Also, add in an option to show a preview of what it will look like in the bubble of
+the highlight folder thumbnail."
+
+**What a cover actually shows.** A folder's tile draws its cover cropped to a square, and a highlight bubble
+cuts a circle out of that square — on both apps. The first editor made a GIF of the whole frame and left the
+cropping to the tile, so there was no saying which part showed, and no getting closer to it. Now **the cover is
+the square**, and the editor is about choosing it.
+
+**`Framing` (cx, cy, zoom)** — the same three numbers on both apps (`gif_cover.Framing`, `GIFCover.Framing`;
+keep the arithmetic in step): the square's centre as fractions of the frame's width and height, and a zoom
+where 1 is the largest square that fits and 4 (`MOST_ZOOM` / `mostZoom`) the closest. `clamped` keeps the zoom
+in range and the square inside the frame; `box(w, h)` is the square in pixels.
+
+**The square is cut before the frames are shrunk** — from the video's own pixels — so a cover zoomed to 3× of
+a 4K video is as sharp as one at 1×. Never enlarged: a small video zoomed far in gives a smaller GIF, which the
+tile scales up like any small cover. A framed cover is 400 px (`SQUARE`; 320 px / 10 fps when it's over 12 MB):
+all of it is shown, where a whole-frame GIF spent a third of its bytes on what the tile cropped away.
+
+**Mac** (`gif_window.py`):
+- The preview (`_Stage`) is still the whole frame, looping — with the square lit and the rest dimmed. **Drag
+  the square** (a click outside it brings it there); **zoom** with the slider, − / +, the scroll wheel or a
+  trackpad pinch over the preview, or the + and − keys; **Reset** is 1×, centred.
+- Beside it (`_Look`): **As a thumbnail** — the rounded tile with the folder's name — and, with **Show it as a
+  highlight bubble too** ticked (remembered), **As a highlight bubble** — the ring and circle the strip draws —
+  plus a dashed circle inside the square on the stage. Both are cut from the frame that's playing, so they
+  follow zooming and dragging at once; nothing is made again for them. (The preview GIF went from 260 to 360
+  px so a zoomed-in look isn't mush.)
+- ffmpeg does the cut (`_crop`: `crop=min(iw,ih)/Z…` on the frame as decoded, rotation applied), the frame
+  fallback with Pillow. **Save GIF…** is unchanged: the whole frame, whatever the zoom.
+
+**iPhone** (`GIFCoverEditor`): the editor *is* the square — the video is laid out inside it at the zoom and
+slid to the framing's centre (the player view is given the size the whole frame has at that zoom; a
+`resizeAspectFill` layer would have cropped what you need to drag to). **Pinch** or the − / + buttons zoom,
+**drag** moves; **Tile / Bubble** switches the square between the folder's tile (rounded, its name on the
+frosted capsule) and a highlight's ring and circle. `GIFCover.make` asks the image generator for frames large
+enough that the square is 400 px across (`maximumSize` = 400 × zoom × the frame's long-to-short ratio) and
+`square(_:framing:side:)` cuts and redraws each. The sheet can't be swiped away any more (a drag frames the
+cover) — Cancel closes it.
+
+Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
+and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
+
 ## 6w-3. Make Book: pictures beside the text, placed and sized freely, on a live page — `mac/bookify.py`, `mac/book_pictures.py` (Nov 23, 2026)
 
 **Asked for:** "allowing the user to embed pictures next to text/paragraphs. Give the user full autonomy as to
