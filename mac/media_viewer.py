@@ -118,6 +118,7 @@ class Hooks:
     remove_objects: Callable[[str], None] | None = None       # the photo → Remove Objects (remove_window.py)
     set_label: Callable[[str, str, bool], None] | None = None  # (path, label, on)
     set_to_delete: Callable[[str, bool], None] | None = None   # (path, on): the "to-delete" tag (TO_DELETE_TAG)
+    set_tag: Callable[[str, str, bool], None] | None = None   # (path, tag, on): a QUICK_TAGS key's tag
     age_of: Callable[[str, float | None], str] | None = None   # (path, when taken) → "27 · born …" (folder birthdays)
     set_cover: Callable[[str, float | None], str] | None = None   # (path, a video's seconds) → what to say
     gif_cover: Callable[[str, float], None] | None = None     # (video, the moment it's at) → the Create GIF window
@@ -1480,6 +1481,9 @@ class _Chrome(QObject):
 
 FAVORITE_RED = "#FF375F"
 TO_DELETE_TAG = "to-delete"           # "To Delete": a tag, so it reaches the iPhone app through the drive's shared tags
+# One key, one tag: pressed on the photo or video on show, the tag goes on (pressed again, off). In Clean Up, H keeps
+# its own meaning there (Favorite) — the others work in Clean Up too.
+QUICK_TAGS = {"A": "andi", "B": "bergen", "H": "harper"}
 TO_DELETE_RED = "#FF453A"
 
 
@@ -1866,7 +1870,9 @@ class MediaViewer(QWidget):
                            ("Backspace", lambda: self.triage_answer("delete")), ("Delete", lambda: self.triage_answer("delete")),
                            ("X", lambda: self.triage_answer("delete")), ("1", lambda: self.triage_answer("delete")),
                            ("K", lambda: self.triage_answer("keep")), ("2", lambda: self.triage_answer("keep")),
-                           ("H", lambda: self.triage_answer("favorite")), ("3", lambda: self.triage_answer("favorite")),
+                           ("H", self._key_h), ("3", lambda: self.triage_answer("favorite")),
+                           ("A", lambda: self.toggle_tag(QUICK_TAGS["A"])),
+                           ("B", lambda: self.toggle_tag(QUICK_TAGS["B"])),
                            ("Ctrl+Z", self.triage_undo),
                            ("D", self._cmd_d)):                  # To Delete (the bin beside ♡) — a key of its own
             sc = QShortcut(QKeySequence(keys), self)
@@ -2706,6 +2712,24 @@ class MediaViewer(QWidget):
         self.hooks.set_to_delete(self.current, on)
         self._show_to_delete()
         self.say("Marked To Delete — tagged “to-delete”." if on else "No longer To Delete.")
+
+    def _key_h(self) -> None:
+        """H: Clean Up's Favorite there; anywhere else the "harper" tag (QUICK_TAGS)."""
+        if self.hooks.triage is not None:
+            self.triage_answer("favorite")
+        else:
+            self.toggle_tag(QUICK_TAGS["H"])
+
+    def toggle_tag(self, tag: str) -> None:
+        """A / B / H (QUICK_TAGS): `tag` on the photo or video on show — pressed again, off. Shared with the iPhone
+        through the drive's tags; ⌘Z in the main window takes it back."""
+        if self.hooks.set_tag is None or self.hooks.tags_of is None or not self.paths:
+            return
+        on = not any(t.casefold() == tag.casefold() for t in self.hooks.tags_of(self.current))
+        self.hooks.set_tag(self.current, tag, on)
+        self.say(f"Tagged “{tag}”." if on else f"“{tag}” taken off.")
+        if self.info.isVisible():
+            self.fill_info()                                   # its Tags line
 
     def toggle_label(self, label: str) -> None:
         if self.hooks.labels_of is None or self.hooks.set_label is None or not self.paths:

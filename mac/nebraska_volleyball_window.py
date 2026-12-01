@@ -53,9 +53,10 @@ CHECK_S = 240               # … and how long the person gets to answer a site'
 DATA_S = 150
 CHECK = re.compile(r"just a moment|verify (that )?you('re| are) (a )?human|pardon our interruption|are you a robot|"
                    r"checking your browser|unusual traffic|captcha|access denied|request unsuccessful", re.I)
-PROBE_JS = ("JSON.stringify({h: document.documentElement.scrollHeight, n: document.images.length, "
-            "r: document.readyState, t: document.title, x: (document.body ? document.body.innerText : '').slice(0, 400)})")
-SCROLL_JS = "window.scrollTo(0, document.documentElement.scrollHeight)"
+PROBE_JS = ("JSON.stringify({h: document.documentElement ? document.documentElement.scrollHeight : 0, "
+            "n: document.images.length, r: document.readyState, t: document.title, "
+            "x: (document.body ? document.body.innerText : '').slice(0, 400)})")
+SCROLL_JS = "document.documentElement && window.scrollTo(0, document.documentElement.scrollHeight)"
 
 _PROFILE = None
 
@@ -114,6 +115,121 @@ class _Browser(nv.Browser):
         return got if got else (None, "the browser didn't get it in time")
 
 
+class _Slot:
+    """One of the window's browsers: a page of its own, one ask at a time (a gallery page to read, or a file to
+    fetch by the browser's own download), with its own timer — so up to `nv.BROWSERS` galleries are read at once."""
+
+    def __init__(self, win: "NebraskaVolleyballWindow") -> None:
+        self.win = win
+        self.view = QWebEngineView()
+        self.view.setPage(QWebEnginePage(profile(), self.view))
+        self.view.setMinimumHeight(160)
+        self.cur: _Ask | None = None
+        self.item = None
+        self.t0 = 0.0
+        self.seen, self.same, self.answers, self.checking = None, 0, [], False
+        self.poll = QTimer(win)
+        self.poll.setInterval(POLL_MS)
+        self.poll.timeout.connect(self._poll)
+
+    def take(self, ask: _Ask) -> None:
+        if self.win.closed:
+            self._answer(ask, None)
+            return
+        self.cur, self.item, self.t0 = ask, None, time.monotonic()
+        if ask.kind == "page":
+            self.seen, self.same, self.answers, self.checking = None, 0, [], False
+            self.view.load(QUrl(ask.url))
+        else:
+            self.view.page().download(QUrl(ask.url), os.path.join(self.win.tmp, f"d{time.monotonic_ns()}"))
+        self.poll.start()
+
+    def _answer(self, ask: _Ask, result) -> None:
+        ask.result = result
+        ask.done.set()
+        if ask is self.cur:
+            self.cur = None
+            self.poll.stop()
+            self.win._dispatch()
+
+    def _poll(self) -> None:
+        ask = self.cur
+        if ask is None:
+            self.poll.stop()
+            return
+        if ask.kind == "data":
+            if time.monotonic() - self.t0 > DATA_S:
+                if self.item is not None:
+                    self.item.cancel()
+                self._answer(ask, (None, "the browser's download didn't finish"))
+            return
+        page = self.view.page()
+        page.runJavaScript(fanfix.DRAIN_JS, 0, lambda r, a=ask: self._drained(a, r))
+        page.runJavaScript(PROBE_JS, 0, lambda r, a=ask: self._probed(a, r))
+
+    def _drained(self, ask: _Ask, raw) -> None:
+        if ask is not self.cur or not raw:
+            return
+        try:
+            self.answers += [a for a in json.loads(raw) if isinstance(a, dict)]
+        except ValueError:
+            pass
+
+    def _probed(self, ask: _Ask, raw) -> None:
+        if ask is not self.cur:
+            return
+        try:
+            p = json.loads(raw) if raw else {}
+        except ValueError:
+            p = {}
+        spent = time.monotonic() - self.t0
+        was = self.checking
+        self.checking = bool(CHECK.search(f"{p.get('t', '')} {p.get('x', '')}")) and int(p.get("n") or 0) < 8
+        if self.checking or was:
+            self.win._side_shown()
+        if self.checking:
+            if spent > CHECK_S:
+                self._answer(ask, ("", [], "the site's browser check wasn't answered"))
+            return
+        now = (p.get("h"), p.get("n"), len(self.answers), p.get("r"))
+        self.same = self.same + 1 if now == self.seen and p.get("r") == "complete" else 0
+        self.seen = now
+        self.view.page().runJavaScript(SCROLL_JS, 0, lambda _r: None)
+        if (self.same >= SETTLE_POLLS and spent > 4) or spent > PAGE_S:
+            self.view.page().runJavaScript("document.documentElement.outerHTML", 0,
+                                           lambda html, a=ask: self._answer(a, (html or "", list(self.answers), ""))
+                                           if a is self.cur else None)
+
+    def download(self, item) -> None:
+        ask = self.cur
+        self.item = item
+        path = os.path.join(self.win.tmp, f"d{time.monotonic_ns()}")
+        item.setDownloadDirectory(os.path.dirname(path))
+        item.setDownloadFileName(os.path.basename(path))
+        item.isFinishedChanged.connect(lambda a=ask, i=item, p=path: self._downloaded(a, i, p))
+        item.accept()
+
+    def _downloaded(self, ask: _Ask, item, path: str) -> None:
+        if not item.isFinished() or ask.done.is_set():
+            return
+        data, why = None, ""
+        if item.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+            except OSError as e:
+                why = str(e)
+            if data is not None and CHECK.search(data[:2000].decode("utf-8", "replace")) and b"<html" in data[:4000].lower():
+                data, why = None, "the site sent its check page instead"
+        else:
+            why = item.interruptReasonString() or "the browser's download failed"
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        self._answer(ask, (data, why))
+
+
 class NebraskaVolleyballWindow(QMainWindow):
     finished = Signal(str, list)              # (the folder, the files written) after each run
 
@@ -134,9 +250,8 @@ class NebraskaVolleyballWindow(QMainWindow):
         self.bridge.told.connect(self._told)
         self.bridge.ask.connect(self._asked)
         self.asks: collections.deque[_Ask] = collections.deque()
-        self.cur: _Ask | None = None
+        self.reading: set[str] = set()                    # galleries being read now (up to nv.GALLERIES at once)
         self.tmp = tempfile.mkdtemp(prefix="photo-browser-nebraska-")
-        self.view = None
         self.setWindowTitle("Nebraska Volleyball Photos")
         self.resize(1180, 800)
         self._build()
@@ -171,14 +286,19 @@ class NebraskaVolleyballWindow(QMainWindow):
         self.side = QWidget()
         side = QVBoxLayout(self.side)
         side.setContentsMargins(0, 0, 0, 0)
-        self.side_note = QLabel("This site is read in a browser. If it shows a check, answer it here — the download waits.")
+        self.side_note = QLabel("A site is read in a browser. If it shows a check, answer it here — the download waits.")
         self.side_note.setWordWrap(True)
         side.addWidget(self.side_note)
+        self.slots: list[_Slot] = []
         if WEB:
-            self.view = QWebEngineView()
-            self.view.setPage(QWebEnginePage(profile(), self.view))
+            stack = QSplitter(Qt.Orientation.Vertical)
+            for _ in range(nv.BROWSERS):
+                slot = _Slot(self)
+                stack.addWidget(slot.view)
+                slot.view.hide()
+                self.slots.append(slot)
             profile().downloadRequested.connect(self._download_asked)
-            side.addWidget(self.view, 1)
+            side.addWidget(stack, 1)
         self.side.hide()
         self.split.addWidget(self.side)
         self.split.setStretchFactor(0, 3)
@@ -233,9 +353,6 @@ class NebraskaVolleyballWindow(QMainWindow):
         row.addWidget(self.stop_btn)
         outer.addLayout(row)
         self.setCentralWidget(central)
-        self.poll = QTimer(self)
-        self.poll.setInterval(POLL_MS)
-        self.poll.timeout.connect(self._poll)
 
     def _fill(self) -> None:
         self.tree.blockSignals(True)
@@ -418,7 +535,8 @@ class NebraskaVolleyballWindow(QMainWindow):
                 self.log.appendPlainText(f"Couldn't ask for newer galleries: {f['why']}")
         elif what == "gallery" and g:
             self._mark(g.url, "Reading…")
-            self.status.setText(f"{self.done + 1:,} of {self.todo:,} — {g.date} {g.event} ({g.outlet})")
+            self.reading.add(g.url)
+            self._say_reading(g)
             item = self.rows.get(g.url)
             if item is not None:
                 self.tree.scrollToItem(item)
@@ -436,7 +554,17 @@ class NebraskaVolleyballWindow(QMainWindow):
         elif what == "end":
             self._end()
 
+    def _say_reading(self, g: nv.Gallery | None = None) -> None:
+        now = [x for x in self.galleries if x.url in self.reading]
+        if not now:
+            return
+        g = g if g is not None and g.url in self.reading else now[-1]
+        more = f" and {len(now) - 1} more" if len(now) > 1 else ""
+        self.status.setText(f"{self.done:,} of {self.todo:,} done — reading {g.date} {g.event} ({g.outlet}){more}")
+
     def _finished(self, g: nv.Gallery, out: nv.Outcome) -> None:
+        self.reading.discard(g.url)
+        self._say_reading()
         self.results[g.url] = out
         self.done += 1
         self.bar.setValue(self.done)
@@ -463,6 +591,7 @@ class NebraskaVolleyballWindow(QMainWindow):
 
     def _end(self) -> None:
         self.running = self.stopping = False
+        self.reading.clear()
         self.bar.hide()
         self.side.hide()
         failed = self._failed()
@@ -475,118 +604,44 @@ class NebraskaVolleyballWindow(QMainWindow):
         self._buttons()
         self.finished.emit(self.folder, list(self.written))
 
-    # -- the browser, for the run
+    # -- the browsers, for the run (up to BROWSERS at once — one per gallery being read)
 
     def _asked(self, ask: _Ask) -> None:
         self.asks.append(ask)
-        if self.cur is None:
-            self._next_ask()
+        self._dispatch()
 
-    def _next_ask(self) -> None:
-        self.cur = None
-        self.poll.stop()
-        while self.asks and self.cur is None:
-            ask = self.asks.popleft()
-            if self.view is None or self.closed:
-                self._answer(ask, None)
-                continue
-            self.cur = ask
-            self.t0 = time.monotonic()
-            if ask.kind == "page":
-                self.side.show()
-                self.seen, self.same, self.answers, self.checking = None, 0, [], False
-                self.view.load(QUrl(ask.url))
-                self.poll.start()
-            else:
-                self.item = None
-                self.view.page().download(QUrl(ask.url), os.path.join(self.tmp, f"d{time.monotonic_ns()}"))
-                self.poll.start()
+    def _dispatch(self) -> None:
+        for slot in self.slots:
+            if not self.asks:
+                break
+            if slot.cur is None:
+                slot.take(self.asks.popleft())
+        self._side_shown()
 
-    def _answer(self, ask: _Ask, result) -> None:
-        ask.result = result
-        ask.done.set()
-        if ask is self.cur:
-            self._next_ask()
-
-    def _poll(self) -> None:
-        ask = self.cur
-        if ask is None:
-            self.poll.stop()
-            return
-        spent = time.monotonic() - self.t0
-        if ask.kind == "data":
-            if spent > DATA_S:
-                if self.item is not None:
-                    self.item.cancel()
-                self._answer(ask, (None, "the browser's download didn't finish"))
-            return
-        page = self.view.page()
-        page.runJavaScript(fanfix.DRAIN_JS, 0, lambda r, a=ask: self._drained(a, r))
-        page.runJavaScript(PROBE_JS, 0, lambda r, a=ask: self._probed(a, r))
-
-    def _drained(self, ask: _Ask, raw) -> None:
-        if ask is not self.cur or not raw:
-            return
-        try:
-            self.answers += [a for a in json.loads(raw) if isinstance(a, dict)]
-        except ValueError:
-            pass
-
-    def _probed(self, ask: _Ask, raw) -> None:
-        if ask is not self.cur:
-            return
-        try:
-            p = json.loads(raw) if raw else {}
-        except ValueError:
-            p = {}
-        spent = time.monotonic() - self.t0
-        self.checking = bool(CHECK.search(f"{p.get('t', '')} {p.get('x', '')}")) and int(p.get("n") or 0) < 8
-        if self.checking:
-            self.side_note.setText("This site is asking to check the browser. Answer it here — the download waits "
-                                   f"({max(0, int(CHECK_S - spent))} s).")
-            if spent > CHECK_S:
-                self._answer(ask, ("", [], "the site's browser check wasn't answered"))
-            return
-        self.side_note.setText("This site is read in a browser. If it shows a check, answer it here — the download waits.")
-        now = (p.get("h"), p.get("n"), len(self.answers), p.get("r"))
-        self.same = self.same + 1 if now == self.seen and p.get("r") == "complete" else 0
-        self.seen = now
-        self.view.page().runJavaScript(SCROLL_JS, 0, lambda _r: None)
-        if (self.same >= SETTLE_POLLS and spent > 4) or spent > PAGE_S + (CHECK_S if self.checking else 0):
-            self.view.page().runJavaScript("document.documentElement.outerHTML", 0,
-                                           lambda html, a=ask: self._answer(a, (html or "", list(self.answers), "")) if a is self.cur else None)
+    def _side_shown(self) -> None:
+        busy = [sl for sl in self.slots if sl.cur is not None and sl.cur.kind == "page"]
+        for sl in self.slots:
+            sl.view.setVisible(sl in busy)
+        checking = [sl for sl in busy if sl.checking]
+        if checking:
+            left = max(0, int(CHECK_S - (time.monotonic() - checking[0].t0)))
+            self.side_note.setText(f"A site is asking to check the browser — answer it in the panel{'s' if len(checking) > 1 else ''} "
+                                   f"below; the download waits ({left} s).")
+        else:
+            n = len(busy)
+            self.side_note.setText(f"Reading {n} galler{'y' if n == 1 else 'ies'} in the browser. If a site shows a "
+                                   "check, answer it here — the download waits.")
+        self.side.setVisible(bool(busy))
 
     def _download_asked(self, item) -> None:
-        ask = self.cur
-        if ask is None or ask.kind != "data" or self.item is not None:
+        """The profile's downloads: each goes to the slot whose page asked for it, else the one waiting for one."""
+        page = item.page() if hasattr(item, "page") else None
+        slot = next((sl for sl in self.slots if page is not None and sl.view.page() is page), None) or \
+            next((sl for sl in self.slots if sl.cur is not None and sl.cur.kind == "data" and sl.item is None), None)
+        if slot is None or slot.cur is None or slot.cur.kind != "data" or slot.item is not None:
             item.cancel()                              # nothing here asked for it
             return
-        self.item = item
-        path = os.path.join(self.tmp, f"d{time.monotonic_ns()}")
-        item.setDownloadDirectory(os.path.dirname(path))
-        item.setDownloadFileName(os.path.basename(path))
-        item.isFinishedChanged.connect(lambda a=ask, i=item, p=path: self._downloaded(a, i, p))
-        item.accept()
-
-    def _downloaded(self, ask: _Ask, item, path: str) -> None:
-        if not item.isFinished() or ask.done.is_set():
-            return
-        data, why = None, ""
-        if item.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
-            try:
-                with open(path, "rb") as f:
-                    data = f.read()
-            except OSError as e:
-                why = str(e)
-            if data is not None and CHECK.search(data[:2000].decode("utf-8", "replace")) and b"<html" in data[:4000].lower():
-                data, why = None, "the site sent its check page instead"
-        else:
-            why = item.interruptReasonString() or "the browser's download failed"
-        try:
-            os.remove(path)
-        except OSError:
-            pass
-        self._answer(ask, (data, why))
+        slot.download(item)
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt override
         if self.running and not self.stopping:
@@ -596,11 +651,13 @@ class NebraskaVolleyballWindow(QMainWindow):
                 event.ignore()
                 return
         self.closed = self.stopping = True
-        self.poll.stop()
-        for ask in [self.cur, *self.asks]:
-            if ask is not None:
-                ask.done.set()
-        self.cur = None
+        for slot in self.slots:
+            slot.poll.stop()
+            if slot.cur is not None:
+                slot.cur.done.set()
+            slot.cur = None
+        for ask in self.asks:
+            ask.done.set()
         self.asks.clear()
         if self.written:
             self.finished.emit(self.folder, list(self.written))

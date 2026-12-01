@@ -1463,6 +1463,13 @@ the right-click menu and in the Photos menu (⇧⌘X too), for everything select
 deleted — it's a tag, so you can go through them later (sidebar ▸ Tags ▸ to-delete) and delete them then. The
 iPhone app sees the tag too.
 
+### One-key tags in the viewer
+
+In the viewer, **A** tags the photo or video on show **andi**, **B** tags it **bergen** and **H** tags it
+**harper**; press the key again to take that tag off. The viewer says what it did, the Info panel follows, ⌘Z in the
+main window takes it back, and the tags reach the iPhone like any other. (In Clean Up, H is still that screen's
+Favorite.) The keys and their tags are `QUICK_TAGS` at the top of `media_viewer.py`.
+
 ### Download from Google Drive — files and whole folders, with their dates (`gdrive_window.py`, `gdrive.py`)
 
 Right-click a folder ▸ **Download ▸ Download from Google Drive…** (or the Download menu in the menu bar). What you
@@ -1531,7 +1538,11 @@ File ▸ Download ▸ **Download Nebraska Volleyball Photos…** (also in a fold
 - **Safe to run again**: photos already in the folder are skipped (the folder keeps a hidden record), nothing is
   overwritten, and **Try Failed Again** goes back to galleries that couldn't be read or lost photos. **Download
   Selected** does just the galleries you highlight; **Open Gallery Page** opens one in your browser.
-- **The browser panel** appears on the right only for sites that need a real browser (some school sites build
+- **Three galleries at a time**: galleries are read and downloaded three at once (four photos at a time each), so
+  galleries from different sites go side by side. One site is still never asked faster than before — its pages
+  stay spaced out however many of its galleries are under way.
+- **The browser panel** appears on the right only for sites that need a real browser — up to three browsers,
+  stacked, one for each gallery that needs one (some school sites build
   their galleries by script or refuse anything else). If a site shows a "verify you're human" check, answer it
   there — the download waits. Some pages (subscriber-only galleries, links the list could only see, photo
   stores) may stay unread; they're listed with the reason.

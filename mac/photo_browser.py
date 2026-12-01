@@ -7135,6 +7135,7 @@ class Pane(QWidget):
             save_frame=frame_export.save_frame, labels_of=lambda p: tag_store().labels(p, fresh=False),
             set_label=lambda p, label, on: self.set_label([p], label, on), remove_objects=self.remove_objects,
             set_to_delete=lambda p, on: self.set_to_delete([p], on, quiet=True),
+            set_tag=lambda p, tag, on: self.set_tag([p], tag, on),
             age_of=self._age_of,
             set_cover=self.cover_from_viewer, gif_cover=self.gif_cover, edit_photo=self.edit_photo,
             edit_with_ai=self.ai_edit, shown=self._follow_viewer, live_motion=live_motion_of,
@@ -9489,6 +9490,30 @@ class Pane(QWidget):
     def _all_to_delete(paths: list[str]) -> bool:
         return bool(paths) and all(any(t.casefold() == TO_DELETE_TAG for t in tag_store().tags(p, fresh=False))
                                    for p in paths)
+
+    def set_tag(self, paths: list[str], tag: str, on: bool) -> int:
+        """One tag on (or off) the items — the viewer's A / B / H keys. Quiet (the viewer says it); ⌘Z takes it back."""
+        items = [p for p in paths if shared_tags.taggable(p)
+                 and any(t.casefold() == tag.casefold() for t in tag_store().tags(p, fresh=False)) != on]
+        if not items:
+            return 0
+        try:
+            n = tag_store().add(items, [tag]) if on else tag_store().remove(items, [tag])
+        except OSError as e:
+            QMessageBox.warning(self.window(), "Tags", f"Couldn't save the tag: {e}")
+            return 0
+        tags_changed()
+        self.grid.viewport().update()
+        self.list.viewport().update()
+
+        def undo() -> str:
+            (tag_store().remove if on else tag_store().add)(items, [tag])
+            tags_changed()
+            return f"“{tag}” {'taken off' if on else 'put back on'} again."
+        win = self.window()
+        if isinstance(win, MainWindow):
+            win.undo.push(f"Tag “{tag}”" if on else f"Untag “{tag}”", undo)
+        return n
 
     def set_to_delete(self, paths: list[str], on: bool, quiet: bool = False) -> int:
         """To Delete (beside Favorite; ⇧⌘X): the "to-delete" tag on the items, or off — so they can be gone through

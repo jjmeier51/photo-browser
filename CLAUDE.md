@@ -570,6 +570,8 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   duplicated the file behind the viewer and ⌘Z would have undone something in the main window; any new ⌘ key in
   the viewer goes through `_shortcuts` so it's claimed too (§6bd-2)
   (`TO_DELETE_TAG`, `Pane.set_to_delete`, undoable; red bin mark on tiles) — nothing is deleted by it. §7.4h.
+  **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
+  `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
 - **Set Dates from File Names / Restore Capture Dates (Mac, Nov 16)** — right-click ▸ Dates ▸ … / Photos menu
   (`mac/name_dates.py`, `mac/name_dates_window.py`): the date in a name (`name_2026_11_16_<id>`, camera names,
   `metadata_edit.date_from_name`; no time = noon) becomes the file's created + modified date (`clone_drive.set_dates`)
@@ -635,7 +637,9 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   gallery's caption (`keep_caption`, then `simpcity.apply_date`). Requests say who they are (`HEAD`) — never a
   browser's name; a site that refuses is read in the window's browser panel, where **the person** answers any
   check. Record `.nebraska-volleyball.json` (photo → file; galleries read whole). Sidearm sites' real data has not
-  been seen. §7.4k.
+  been seen. §7.4k. **Three galleries at once** (`GALLERIES`, `Run.run`'s pool; pacing stays per host across all of
+  them — never per worker), an `ExifPool` (one session per worker), `Record.saving`; the window's **up to three
+  browsers** are `_Slot`s fed from one queue (`_dispatch`), downloads matched to the slot by their page — §7.4k-2.
 - **WeAreHairy in Photo Browser for Mac** (Mac only) — right-click a folder ▸ Download ▸ Download from WeAreHairy…
   (`mac/wearehairy_downloader.py`, `mac/wearehairy.py`): a model's photo sets and movies from the person's own
   membership. **A browser they sign in to themselves; every file by that browser's own download** (the Fanfix rules:

@@ -5321,6 +5321,34 @@ links, photo stores behind a CAPTCHA) may stay unread — they're listed in the 
 archive; for the newspapers and SI it's tried and falls back to the widest listed size. A single archive photo
 page reaches the rest of its set only through the Volleyball listing and the file-name day.
 
+## 7.4k-2 Nebraska Volleyball: three galleries at once, up to three browsers (Dec 1, 2026)
+
+**Asked for:** "Roughly 240 of the Nebraska Volleyball galleries have been downloaded. Update the Mac app
+functionality to download multiple galleries in parallel - opening up up to 3 browsers in parallel if needed - to
+speed up downloads."
+
+**The engine** (`nebraska_volleyball.Run.run`): galleries go to a pool of `GALLERIES` (3) workers, started in the
+list's order; each still fetches its photos `LANES` (4) at a time. Nothing about how a *site* is asked changed:
+`_pace` is per host and shared by every worker, so three galleries from one site wait their turn at its pages
+(`PAGE_GAP`) and photos (`PHOTO_GAP`) — the speed comes from different sites side by side and from photos,
+captions and dates being done in parallel. What had to be made safe for that: the ExifTool side is a
+`simpcity.ExifPool` of one session per worker (a single session made the galleries take turns writing dates and
+captions), the archive's listing is walked once under a lock (`archive_lock`), and record saves are one at a time
+(`Record.saving` — galleries finishing together otherwise raced on the `.bak` and the write).
+
+**The browsers** (`nebraska_volleyball_window._Slot`): the window now has `BROWSERS` (3) slots, each a
+`QWebEngineView` on the shared profile with its own ask, timer and state; asks from the workers queue and go to the
+first free slot (`_dispatch`). A slot's view is shown only while it reads a page (an unseen page is a background
+tab — slowed timers), stacked in a vertical splitter in the right-hand panel; the note above them says how many are
+reading and, when a site shows its check, which needs answering. A browser download goes to the slot whose page
+asked for it (`QWebEngineDownloadRequest.page()`), else the slot waiting for one. The status line reads "N of M done
+— reading … and 2 more". The page probe no longer throws on a page with no document yet.
+
+Tested offscreen against pretend sites: nine galleries (six plain with slow photos, three that answer only a
+browser and build their gallery by script) — all 33 photos, 12 photos in flight at once (one gallery's limit is 4),
+three browsers reading at once, the record whole with every photo and gallery, about 8 s instead of the serial ~15;
+the earlier window test passes unchanged. Not run against the real sites.
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It

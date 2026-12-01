@@ -80,7 +80,9 @@ ARCHIVE = "ucommphotos.unl.edu"
 HEAD = {"User-Agent": f"{app_identity.APP_NAME.replace(' ', '')}/1.0 (personal photo downloader)", "Accept": "*/*"}
 PAGE_GAP = 2.5        # seconds between pages of one site, from each request's start
 PHOTO_GAP = 0.2       # … and between photo requests to one host
-LANES = 4             # photos fetched at once
+LANES = 4             # photos fetched at once, per gallery
+GALLERIES = 3         # galleries read and downloaded at once (each paced per site, so one site is never asked faster)
+BROWSERS = 3          # the window's browsers — one per gallery being read, for the sites that need one
 SMALL = 420           # a picture whose long side is under this is a thumbnail, not a gallery photo
 LOW_DISK = 600 << 20
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".tif", ".tiff")
@@ -613,6 +615,7 @@ class Record:
         self.doc.setdefault("galleries", {})
         self.dirty = False
         self.lock = threading.Lock()
+        self.saving = threading.Lock()
 
     def file_of(self, key: str) -> str:
         """The file a photo was saved as, if it's still there."""
@@ -634,14 +637,15 @@ class Record:
             self.dirty = True
 
     def save(self) -> None:
-        with self.lock:
-            if not self.dirty:
-                return
-            data = json.dumps(self.doc, indent=1, ensure_ascii=False).encode("utf-8")
-            self.dirty = False
-        sc.make_folder(self.folder)
-        net_fetch.keep_backup(self.path)
-        sc.write_file(self.path, data)
+        with self.saving:                                   # galleries finish at the same time: one write at a time
+            with self.lock:
+                if not self.dirty:
+                    return
+                data = json.dumps(self.doc, indent=1, ensure_ascii=False).encode("utf-8")
+                self.dirty = False
+            sc.make_folder(self.folder)
+            net_fetch.keep_backup(self.path)
+            sc.write_file(self.path, data)
 
 
 # ----------------------------------------------------------------------------- captions
@@ -744,8 +748,12 @@ class Run:
         self.last: dict[str, float] = {}
         self.lock = threading.Lock()
         self.archive_index: list[tuple[str, str]] | None = None
+        self.archive_lock = threading.Lock()              # the archive's listing is walked once, by whoever's first
+        self.parallel = max(1, GALLERIES)
         path = sc.find_exiftool()
-        self.tool = sc.ExifSession(path) if path else None
+        # one ExifTool per gallery at work: dates and captions are written for every photo, and a single session
+        # would make three galleries take turns there
+        self.tool = sc.ExifPool(path, size=self.parallel) if path else None
         self.tmp = tempfile.mkdtemp(prefix="nebraska-volleyball-")
         self.saved_at = time.monotonic()
 
@@ -860,8 +868,9 @@ class Run:
             pages, day = [], shoot_day(title)
             listing = str(self.list_doc.get("archive_listing") or "")
             if day and listing:                       # the rest of its set: the same day in the Volleyball listing
-                if self.archive_index is None:
-                    self.archive_index = self._archive_pages(listing)
+                with self.archive_lock:
+                    if self.archive_index is None:
+                        self.archive_index = self._archive_pages(listing)
                 pages = [u for u, t in self.archive_index if shoot_day(t) == day and u != g.url]
             photos = [first] if first else []
         else:
@@ -999,16 +1008,23 @@ class Run:
         self.record.save()
         return out
 
-    def run(self, galleries: list[Gallery]) -> None:
+    def _one(self, g: Gallery) -> None:
+        if self.stop():
+            return
         try:
-            for g in galleries:
-                if self.stop():
-                    break
-                try:
-                    out = self.gallery(g)
-                except Exception as e:                      # one gallery's trouble mustn't end the run
-                    out = Outcome(why=f"{type(e).__name__}: {e}")
-                self.on("finished", g=g, outcome=out)
+            out = self.gallery(g)
+        except Exception as e:                              # one gallery's trouble mustn't end the run
+            out = Outcome(why=f"{type(e).__name__}: {e}")
+        self.on("finished", g=g, outcome=out)
+
+    def run(self, galleries: list[Gallery]) -> None:
+        """Every gallery, `parallel` at a time, in the list's order of starting. Each site is still paced as one
+        (`_pace` is per host, across all of them), so three galleries from one site go no faster at its pages —
+        the gain is galleries from different sites at once, and their photos and metadata in parallel."""
+        try:
+            with ThreadPoolExecutor(self.parallel, thread_name_prefix="nebraska-gallery") as pool:
+                for f in [pool.submit(self._one, g) for g in galleries]:
+                    f.result()
         finally:
             self.close()
 
