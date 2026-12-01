@@ -168,6 +168,9 @@ app before any app is asked — send them inside a folder, or use the app's "Add
 
 ## The app (`photo_browser.py`)
 
+**It opens on your Extreme SSD**: when the drive named “Extreme SSD” is plugged in, the app starts at its top
+instead of the last folder you had open (Go ▸ Drives ▸ **Open on Extreme SSD at Launch** turns that off).
+
 Looks and works like Finder: a sidebar (Favorites, Locations with an eject button for the SSD, and
 your Tags) and **one window** of files, with icon view (photo and video thumbnails, with a size slider up
 to 320 px and a spacing slider that packs the tiles edge to edge for more per row), list view or
@@ -511,6 +514,10 @@ Covers are **shared with Photo Browser on the iPhone**: they're kept on the driv
 `.Photo Browser Metadata` folder), so a cover chosen here is the folder's cover in the app and the covers
 set in the app show here. When both have chosen one, the later choice wins. (The app picks a random photo
 for every folder that has no cover; those show here too, and any cover you choose replaces one.)
+
+**HDR videos** (an iPhone's, or any HLG / PQ video) are turned into standard range for the GIF — reference
+white near white, the bright parts graded above it rather than blown out, colours kept — with any ffmpeg.
+A GIF cover made from an HDR video before December 1, 2026 came out pale and washed out: make it again.
 
 **A cover can move.** Right-click a video ▸ **Create GIF Cover…** (also in the Video menu, and in the viewer's
 ⋯ — where it opens on the moment the video is at): a looping preview, a **Start** slider (← → nudge a tenth of

@@ -214,7 +214,12 @@ actions the app makes no network calls.
   frame** (§6bi): `Framing(cx, cy, zoom)` — the same arithmetic in `gif_cover.py` and `GIFCover.swift` — chosen in
   the editor (Mac: drag the lit square, zoom by slider / wheel / pinch, "As a thumbnail" and "As a highlight
   bubble" previews cut from the playing frame; iPhone: pinch and drag inside the square, Tile / Bubble switch) and
-  cut from the video's own pixels before shrinking; Mac's Save GIF… stays the whole frame.
+  cut from the video's own pixels before shrinking; Mac's Save GIF… stays the whole frame. **HDR → standard range
+  by ffmpeg is `mac/hdr_lut.py`** (a 3D LUT through `scale` + `lut3d`, in every ffmpeg — never `zscale`, which needs
+  zimg and without it let HDR through unmapped and pale); `frame_export._ffmpeg_filters` uses it (§6bk).
+  **The app opens on the "Extreme SSD" when it's plugged in** (`launch_drive`, Go ▸ Drives ▸ Open on Extreme SSD at
+  Launch). **Anything under `mac/` read at run time needs an `--add-data` line in `build_app.sh`** — the built app
+  has only what's listed (the Nebraska list wasn't, and the command silently did nothing).
   **Folder covers** (`mac/folder_covers.py` ↔ `FolderCovers.swift`): chosen cover, else first photo inside; shared
   through the drive's `.Photo Browser Metadata/folder-covers.json` + `covers/` (later `at` wins; `""` = removed,
   `at` 0 = automatic); the iPhone stamps chosen covers (`coverStamps`, `noteCoverChosen`) and merges in

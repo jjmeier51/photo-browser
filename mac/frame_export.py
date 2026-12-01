@@ -126,37 +126,26 @@ def usable_folder(parent: Path, name: str) -> Path:
 
 # ----------------------------------------------------------------------------- ffmpeg pieces
 
-def _is_hdr(video: str) -> bool:
-    ff = video_tools.ffmpeg()
-    if not ff:
-        return False
-    probe = ff.replace("ffmpeg", "ffprobe")
-    try:
-        r = subprocess.run([probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
-                            "-of", "json", video], capture_output=True, text=True, timeout=60)
-        streams = json.loads(r.stdout or "{}").get("streams") or [{}]
-        return str(streams[0].get("color_transfer") or "") in ("arib-std-b67", "smpte2084")
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-
-
-def _has_zscale() -> bool:
-    ff = video_tools.ffmpeg()
-    if not ff:
-        return False
-    try:
-        r = subprocess.run([ff, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30)
-        return " zscale " in r.stdout and " tonemap " in r.stdout
-    except (OSError, subprocess.SubprocessError):
-        return False
-
-
-TONEMAP = ("zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
-           "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+def _hdr_kind(video: str) -> str:
+    """"pq", "hlg" or "" — how the video's light is encoded (hdr_lut.kind_of)."""
+    import hdr_lut
+    return hdr_lut.kind_of(video, video_tools.ffmpeg())
 
 
 def _ffmpeg_filters(video: str, standard_range: bool) -> list[str]:
-    return [TONEMAP] if standard_range and _is_hdr(video) and _has_zscale() else []
+    """Standard range from an HDR video by ffmpeg — through `hdr_lut`'s 3D LUT, which every ffmpeg can apply
+    (`zscale` + `tonemap` needs one built with zimg, and without it the HDR signal went through unmapped: flat and
+    pale). Ends in 8-bit RGB. Nothing for a standard-range video, or when HDR is wanted."""
+    if not standard_range:
+        return []
+    kind = _hdr_kind(video)
+    if not kind:
+        return []
+    import hdr_lut
+    try:
+        return hdr_lut.filters(kind)
+    except (OSError, ValueError):
+        return []
 
 
 def engine_note() -> str:

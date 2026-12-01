@@ -2495,6 +2495,46 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bk. Mac: HDR videos make proper GIF covers; the app opens on the Extreme SSD; the Nebraska window opens from the built app (Dec 1, 2026)
+
+**Asked for:** "Update the highlight folder thumbnails' GIFs to properly support HDR videos on the Mac app. Right now
+the GIFs from HDR videos look super washed out and over exposed. Also, if the "Extreme SSD" drive is plugged in,
+that should be the default view/screen that the Mac app goes to when it is opened up." — and, while that was under
+way: "when I click on "Download Nebraska Volleyball Photos.." in the Mac app nothing happens".
+
+**HDR → GIF** (`mac/hdr_lut.py`; `frame_export._ffmpeg_filters` now uses it, so GIF covers, the GIF editor's
+preview, Save Frame's and Export All Frames' ffmpeg way all change together). Before: the tone map was `zscale` +
+`tonemap=hable`, used **only when ffmpeg had zimg** — Homebrew's isn't always built with it, and then the HDR signal
+went through unmapped: BT.2020 colours read as BT.709 and the HLG/PQ curve as ordinary gamma, flat, grey and pale.
+Where zscale was there, measured on a synthetic HLG clip, reference white (signal 0.75) came out 159 of 255 and the
+top of the range crushed together. Now a 3D LUT made here, applied by `scale` (BT.2020 YUV → full-range RGB, 16-bit)
++ `lut3d` — both in every ffmpeg: PQ EOTF or HLG inverse OETF + BT.2100 OOTF (1000-nit display) → nits; BT.2020 →
+BT.709 with out-of-gamut colours pulled toward their own grey; tone mapping on each pixel's largest channel (hue and
+saturation kept): unchanged below 55% of reference white (203 nits), a Reinhard shoulder that makes 1000 nits
+exactly white above it; the sRGB curve. Measured on the same clip: HLG greys 0 / .25 / .5 / .6 / .75 / .85 / 1.0 →
+1 / 60 / 138 / 172 / **233** / 246 / 255; a PQ clip's reference white 236. 65³ points, one file per kind, written
+once to Application Support/…/luts (`VERSION` in the name). HDR is found by ffprobe beside ffmpeg (the old code
+built its path by replacing "ffmpeg" everywhere in ffmpeg's path), else on the PATH, else from `ffmpeg -i`'s stream
+line. Standard-range videos get no filter at all. **Covers made earlier stay as they were: make them again.**
+
+**Opens on the Extreme SSD** (`photo_browser.launch_drive`, `LAUNCH_DRIVE`): at launch, when `/Volumes/Extreme SSD`
+(or a renumbered "Extreme SSD 1") is there, the main pane opens at its top instead of the last folder; `--from`
+still wins. Go ▸ Drives ▸ **Open on Extreme SSD at Launch** (setting `launch/drive`, on by default) turns it off;
+`launch/driveName` would name another drive.
+
+**"Download Nebraska Volleyball Photos…" did nothing** in the built app: `build_app.sh` (PyInstaller) packs only the
+data files it's told about, and `nebraska_volleyball_galleries.json` wasn't one — the window's `load_list` failed
+inside a menu command, where an exception is printed to a console nobody sees. Now the list is added to the bundle,
+looked for in `_MEIPASS` too (`nebraska_volleyball._list_file`), and `open_nebraska_volleyball` shows any failure in
+a warning. Two Swift helpers missing the same way were added: `gainmap_helper.swift` (HDR gain maps kept through
+Mac edits fell back to the plain save in the built app) and `stitch_helper.swift`. **Anything new under `mac/` that
+a module reads at run time must get an `--add-data` line in `build_app.sh`.**
+
+Tested: the HDR clips above (and the ffmpeg-only HDR detection, and an SDR clip left alone); the launch drive
+(found, opened on, turned off, renumbered, absent) and the Nebraska error and normal paths offscreen; the earlier
+GIF tests still pass. **Not tested:** a real iPhone HDR (Dolby Vision 8.4 / HLG) video on a Mac, and the app built
+with `build_app.sh` (PyInstaller isn't run here).
+
 ## 6bj. Mac: thumbnails arrive softly, pinch to resize, hover on tiles (Dec 1, 2026)
 
 **Asked for:** "Research UI/UX improvements to modernize the Mac app and enhance its UI/UX, look & feel,

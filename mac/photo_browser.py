@@ -118,6 +118,25 @@ except Exception:  # noqa: BLE001 - optional
 
 IS_MAC = sys.platform == "darwin"
 VOLUMES = Path(os.environ.get("PHOTO_BROWSER_VOLUMES", "/Volumes"))
+LAUNCH_DRIVE = "Extreme SSD"      # the library's drive: when it's plugged in, the app opens on it
+
+
+def launch_drive(settings=None) -> str:
+    """The folder the app opens on: the top of the "Extreme SSD" drive when it's plugged in ("" when it isn't, or
+    Go ▸ Drives ▸ Open on Extreme SSD at Launch is off). macOS names a second disk of the same name "Extreme SSD 1",
+    so that's taken too — the plain name first."""
+    settings = settings or app_identity.settings()
+    if str(settings.value("launch/drive", "true")) != "true":
+        return ""
+    name = str(settings.value("launch/driveName", "") or LAUNCH_DRIVE)
+    try:
+        found = sorted(p for p in VOLUMES.iterdir()
+                       if p.name == name or re.fullmatch(re.escape(name) + r" \d+", p.name))
+    except OSError:
+        return ""
+    found = [p for p in found if p.is_dir()]
+    found.sort(key=lambda p: (p.name != name, p.name))
+    return str(found[0]) if found else ""
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".tif", ".tiff", ".bmp", ".webp", ".avif",
              ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v", ".avi", ".mkv", ".webm", ".3gp", ".mts", ".m2ts", ".wmv"}
@@ -1033,6 +1052,14 @@ def open_nebraska_volleyball(near: str | None = None, parent: QWidget | None = N
     (nebraska_volleyball_galleries.json — Nebraska Athletics' own, opponents', the university archive, media
     albums) gone through, and each photo put at its highest resolution into the one `Nebraska Volleyball` folder —
     at the top of the drive `near` is on — tagged "volleyball" (nebraska_volleyball_window.py)."""
+    try:
+        _open_nebraska_volleyball(near, parent)
+    except Exception as e:  # noqa: BLE001 — a menu command that fails must say so, not do nothing
+        QMessageBox.warning(parent, "Nebraska Volleyball Photos",
+                            f"The window couldn't be opened: {type(e).__name__}: {e}")
+
+
+def _open_nebraska_volleyball(near: str | None, parent: QWidget | None) -> None:
     import nebraska_volleyball as nv
     import nebraska_volleyball_window
     for w in _NEBRASKA_WINDOWS:
@@ -10659,8 +10686,8 @@ class MainWindow(QMainWindow):
         tag_events().scores.connect(lambda: [pane.on_scores_changed() for pane in (self.src, self.dst)])
 
         home = str(Path.home())
-        start_src = start_from or app_identity.current_url(self.settings.value("From/location")) \
-            or str(Path.home() / "Downloads")
+        start_src = start_from or launch_drive(self.settings) \
+            or app_identity.current_url(self.settings.value("From/location")) or str(Path.home() / "Downloads")
         self.src.go(start_src if os.path.isdir(start_src) else home)
         self._start_to = start_to
         self.set_active(self.src)

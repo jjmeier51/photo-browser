@@ -407,6 +407,14 @@ def install(win, sf) -> None:
             a.setEnabled(False)
         for vol in vols:
             drives.addAction(vol.name, lambda vol=vol: pane().go(str(vol)))
+        drives.addSeparator()
+        on = str(win.settings.value("launch/drive", "true")) == "true"
+        a = drives.addAction(f"Open on {sf.LAUNCH_DRIVE} at Launch",
+                             lambda: win.settings.setValue("launch/drive", "false" if on else "true"))
+        a.setCheckable(True)
+        a.setChecked(on)
+        a.setToolTip(f"When “{sf.LAUNCH_DRIVE}” is plugged in, the app opens on it — not on the last folder")
+    drives.setToolTipsVisible(True)
     drives.aboutToShow.connect(fill_drives)
 
     # -- Photos: the tools

@@ -43,6 +43,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -61,7 +62,16 @@ import social
 FOLDER_NAME = "Nebraska Volleyball"
 TAG = "volleyball"
 RECORD = ".nebraska-volleyball.json"
-LIST = Path(__file__).with_name("nebraska_volleyball_galleries.json")
+def _list_file() -> Path:
+    """The gallery list: beside this file, or in the built app's Resources (`build_app.sh` adds it there)."""
+    here = Path(__file__).resolve().parent
+    for base in (Path(getattr(sys, "_MEIPASS", here)), here):
+        if (base / "nebraska_volleyball_galleries.json").is_file():
+            return base / "nebraska_volleyball_galleries.json"
+    return here / "nebraska_volleyball_galleries.json"
+
+
+LIST = _list_file()
 GROUPS = [("nebraska", "Nebraska Athletics — huskers.com"), ("opponent", "Opponents' official galleries"),
           ("archive", "University photo archive"), ("media", "Newspapers and other media")]
 ARCHIVE = "ucommphotos.unl.edu"
@@ -116,8 +126,8 @@ def host_of(url: str) -> str:
     return h[4:] if h.startswith("www.") else h
 
 
-def load_list(path: str | os.PathLike = LIST) -> tuple[list[Gallery], dict]:
-    with open(path, encoding="utf-8") as f:
+def load_list(path: str | os.PathLike | None = None) -> tuple[list[Gallery], dict]:
+    with open(path or _list_file(), encoding="utf-8") as f:
         doc = json.load(f)
     keep = Gallery.__dataclass_fields__
     return [Gallery(**{k: v for k, v in g.items() if k in keep}) for g in doc.get("galleries", [])], doc
