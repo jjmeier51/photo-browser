@@ -2495,6 +2495,37 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bl. Mac: filter by Year, like the iPhone — `YearPass`, `PaneModel.year`, `year:` in search (Dec 1, 2026)
+
+**Asked for:** "Allow the user to filter by year in the Mac app, similar to the iOS app."
+
+**The iPhone's rule, kept** (`FolderView.filtered`, `year(of:)`, `folderYears`): a file's year is its capture date
+(EXIF / the movie's own), else its modified date; with a year chosen the folder shows that year's files and the
+folders that hold anything from it, a folder not yet looked through stays until it's known, and the choice is the
+folder view's (it stays as you move about). The years offered are counted, newest first.
+
+**Mac** (`photo_browser.py`): Filter ▸ **Year** sits after Format (the iPhone's chip order: Type, Format, Sort, Year).
+- `year_of_file` = `taken_of` (the facts cache "taken", by path + modified time — the same reading Age uses, so
+  a folder counted for one is quick for the other) → its year.
+- `YearPass` (worker threads, four reads at once, capped at 250,000 files): the folder's own files first, then
+  each folder inside it, whole; sends ({year: count under the folder}, {path → a file's year, or a folder's
+  frozenset once its whole tree is read}, files looked at) every 0.4 s. Every file's year is sent, not only the
+  folder's own — a search's results under the folder are filtered by the same years.
+- `PaneModel.year` / `years` / `add_years`: the listing filter — a folder hidden only once its set is known and
+  lacks the year; a file not read yet goes by its file date until it is (keys NFC, as `bubbled`).
+- `Pane.year_filter`, `_count_years` (started by opening the menu, setting a year, or opening another folder with
+  a year set — `location_changed` → `_years_follow`; a run for another folder is stopped; recounted after 20 s),
+  `_fill_year_menu` (All Years, "Counting years… N looked at", each year with its count, then **All of N in
+  Subfolders Too** → `search_here("year:N")`), the chip ("2024"), `filter_summary` ("taken in 2024"),
+  `any_filter`, `clear_filters`, the menu title.
+- Search: `year:` / `taken:` (`year_ranges`: "2024", "2020-2023", "2019,2021", ">=2020", "<2015"; `-year:`),
+  matched per file by `_matches_year`; like `age:`, never a folder. `date:` is unchanged (the file's modified date).
+
+Tested offscreen (`t_year.py`): a file dated only inside it and one dated only by its file, counts with
+subfolders, newest first, each year's listing (a folder kept for a photo two levels down), the year kept into a
+folder, the chip, the deep list, `year:` parsing; the Age, Show and chip tests still pass (the Age test's funnel
+order now has Year). Not run on a Mac or a real library.
+
 ## 6bk. Mac: HDR videos make proper GIF covers; the app opens on the Extreme SSD; the Nebraska window opens from the built app (Dec 1, 2026)
 
 **Asked for:** "Update the highlight folder thumbnails' GIFs to properly support HDR videos on the Mac app. Right now

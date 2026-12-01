@@ -926,6 +926,13 @@ iPhone too, and one you set on the iPhone is shown that way here.
     folder the status line counts down what's left ("reading 1,204 more…") and matches appear as they're found.
     WebM and MKV videos need ffmpeg installed to be sized; a file whose size can't be read isn't shown by these
     filters.
+  - **Year** (the iPhone's): opening it counts the year every file under the folder was taken — the date inside
+    the photo or video, else its file date — the folders inside included, newest first: **2024 (312)**,
+    **2023 (118)**… Choose one and the folder shows that year's files and the folders holding anything from it
+    (a folder still being looked through stays until it's known); it stays set as you go from folder to folder,
+    and its chip (**2024 ✕**) takes it off. **All of 2024 in Subfolders Too** lists every one of that year's files
+    under the folder. In the search field: `year:2024`, `year:2020-2023`, `year:>=2021` (`date:` goes by the
+    file's modified date; `year:` by when it was taken).
   - **Age**: on a folder with a birthday set (right-click a folder ▸ Set Birthday…) — on it, above it or inside
     it. Opening it counts how old the person was in every photo and video under the folder, the folders inside
     included, and lists **Age 18 (42)**, **Age 19 (117)**…; choose one to see just those, as a list (**All

@@ -2649,6 +2649,113 @@ class AgePass(QObject):
             pass
 
 
+def year_of_file(path: str, mtime: float | None = None) -> int | None:
+    """The year a photo or video was taken — the date inside it, else its file date (`taken_of`; the iPhone's
+    `year(of:)`); any other file's, by its date. None when the file can't be read at all."""
+    when = taken_of(path, mtime)
+    if not when:
+        return None
+    try:
+        return datetime.datetime.fromtimestamp(when).year
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _nfc(path: str) -> str:
+    return path if path.isascii() else unicodedata.normalize("NFC", path)
+
+
+class YearPass(QObject):
+    """Filter ▸ Year's count, on worker threads: the year of every file under a folder — the folder's own files
+    first, then each folder inside it, whole. `progress` / `finished` carry ({year: how many, subfolders
+    included}, {path: a file's year, or the set of years a folder inside holds}, files looked at); a folder's set
+    is sent once its whole tree has been looked at, so until then it stays in the listing (as on the iPhone)."""
+    progress = Signal(object, object, int)
+    finished = Signal(object, object, int)
+    CAP = 250_000
+
+    def __init__(self, folder: str) -> None:
+        super().__init__()
+        self.folder = folder
+        self.stop = threading.Event()
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, name="years", daemon=True).start()
+
+    def _run(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        counts: dict[int, int] = {}
+        delta: dict[str, object] = {}
+        looked = 0
+        said = time.monotonic()
+
+        def note(paths: list[str], pool) -> set[int]:
+            nonlocal looked
+            got = set()
+            for path, year in zip(paths, pool.map(year_of_file, paths)):
+                looked += 1
+                if year is not None:
+                    counts[year] = counts.get(year, 0) + 1
+                    got.add(year)
+                    delta[_nfc(path)] = year          # (every file: a search's results under here are filtered too)
+            return got
+
+        try:
+            with ThreadPoolExecutor(max_workers=4, thread_name_prefix="year") as pool:
+                entries = sorted(os.scandir(self.folder), key=lambda e: e.name.lower())
+                files = [e.path for e in entries if not e.name.startswith(".") and e.is_file()]
+                note(files, pool)
+                self._emit(self.progress, counts, delta, looked)
+                delta = {}
+                for sub in (e.path for e in entries if not e.name.startswith(".") and e.is_dir(follow_symlinks=False)):
+                    years: set[int] = set()
+                    for directory, dirs, names in os.walk(sub):
+                        if self.stop.is_set() or looked >= self.CAP:
+                            break
+                        dirs[:] = [d for d in dirs if not d.startswith(".")]
+                        years |= note([os.path.join(directory, f) for f in names if not f.startswith(".")], pool)
+                        if time.monotonic() - said > 0.4:
+                            said = time.monotonic()
+                            self._emit(self.progress, counts, delta, looked)
+                            delta = {}
+                    if self.stop.is_set() or looked >= self.CAP:
+                        break
+                    delta[_nfc(sub)] = frozenset(years)
+        except Exception:  # noqa: BLE001 — a folder that can't be walked just has no years
+            pass
+        try:
+            import facts_store
+            facts_store.default().flush()
+        except Exception:  # noqa: BLE001
+            pass
+        self._emit(self.finished, counts, delta, looked)
+
+    @staticmethod
+    def _emit(signal, counts: dict, delta: dict, looked: int) -> None:
+        try:
+            signal.emit(dict(counts), dict(delta), looked)
+        except RuntimeError:                         # the pane closed meanwhile
+            pass
+
+
+def year_ranges(text: str) -> list[tuple[int, int]] | None:
+    """`year:` in a search → inclusive (from, to) ranges: "2024", "2020-2023", "2019,2021", ">=2020", "<2015".
+    None when it isn't one."""
+    out = []
+    for part in text.replace(" ", "").split(","):
+        m = re.fullmatch(r"(\d{4})(?:-|–|\.\.)(\d{4})", part)
+        if m:
+            lo, hi = int(m.group(1)), int(m.group(2))
+            out.append((min(lo, hi), max(lo, hi)))
+            continue
+        m = re.fullmatch(r"(>=|<=|>|<)?(\d{4})", part)
+        if not m:
+            return None
+        op, n = m.group(1) or "", int(m.group(2))
+        out.append({"": (n, n), ">=": (n, 9999), ">": (n + 1, 9999), "<=": (0, n), "<": (0, n - 1)}[op])
+    return out or None
+
+
 def age_ranges(text: str) -> list[tuple[int, int]] | None:
     """`age:` in a search → inclusive (from, to) ranges: "27", "20-25", "18,21", ">=30", "<10". None when it
     isn't one."""
@@ -3523,6 +3630,8 @@ class Query:
         self.located: bool | None = None                       # is:located / -is:located
         self.ages: list[tuple[int, int]] = []                  # age:27 / age:20-25 — by the folder's birthday
         self.not_ages: list[tuple[int, int]] = []
+        self.years: list[tuple[int, int]] = []                 # year:2024 / year:2020-2023 — when it was taken
+        self.not_years: list[tuple[int, int]] = []
         self.who: list[tuple[str, bool]] = []                  # (a person's name, folded; not)
         self._place_words: set[str] | None = None              # of `words`: those some place's name contains
         self._people_paths: dict[str, set[str]] | None = None  # word or name → the photos that person is in
@@ -3568,6 +3677,12 @@ class Query:
                     self.unclear.append(f"{key}:{value}")
                 else:
                     (self.not_ages if neg else self.ages).extend(spans)
+            elif key in ("year", "taken"):
+                spans = year_ranges(low)
+                if spans is None:
+                    self.unclear.append(f"{key}:{value}")
+                else:
+                    (self.not_years if neg else self.years).extend(spans)
             elif key == "kind":
                 if low in KIND_EXT and neg:
                     self.not_exts |= set(KIND_EXT[low])
@@ -3627,7 +3742,16 @@ class Query:
     def empty(self) -> bool:
         return not (self.words or self.without or self.tags or self.without_tags or self.states or self.inside
                     or self.dates or self.exts or self.kind or self.size or self.where or self.near or self.not_near or self.who
-                    or self.not_exts or self.not_inside or self.located is not None or self.ages or self.not_ages)
+                    or self.not_exts or self.not_inside or self.located is not None or self.ages or self.not_ages
+                    or self.years or self.not_years)
+
+    def _matches_year(self, path: str) -> bool:
+        """The `year:` part, for a file: the year it was taken (the date inside it, else its file date)."""
+        year = year_of_file(path)
+        if year is None:
+            return not self.years
+        inside = lambda spans: any(lo <= year <= hi for lo, hi in spans)               # noqa: E731
+        return (not self.years or inside(self.years)) and not inside(self.not_years)
 
     def _matches_age(self, path: str) -> bool:
         """The `age:` part, for a file: its Age by the birthday on a folder above it (its date read if it never
@@ -3719,12 +3843,13 @@ class Query:
     def wants_folders(self) -> bool:
         """A search by name finds folders too; one by extension, kind, size or date is about files."""
         return bool(self.words or self.tags or self.states) and not (self.exts or self.kind or self.size or self.dates
-                                                                     or self.ages)
+                                                                     or self.ages or self.years)
 
     def needs_tags(self) -> bool:
         """Whether a file's tags or labels have to be looked at (they live in the drive's tag file, by path)."""
         return bool(self.tags or self.without_tags or self.states or self._words_in_tags()
                     or self.by_place() or self.who or self._words_in_places() or self.ages or self.not_ages
+                    or self.years or self.not_years
                     or any(w in self._people() for w in self.words))      # (…or where it was taken, or who's in it)
 
     def _words_in_tags(self) -> set[str]:
@@ -3776,6 +3901,12 @@ class Query:
         missing = [w for w in self.words if not search_query.has(w, named)]
         if any(search_query.has(w, named) for w in self.without):
             return False
+        if self.years or self.not_years:                   # (a year is a file's: a folder isn't found by one)
+            if path is None or os.path.isdir(path):
+                if self.years:
+                    return False
+            elif not self._matches_year(path):
+                return False
         if self.ages or self.not_ages:                     # (an Age is a photo's or a video's: never a folder's)
             if path is None or os.path.isdir(path):
                 if self.ages:
@@ -4554,6 +4685,8 @@ class PaneModel(QSortFilterProxyModel):
         self.place: str | None = None                # a Location label ("" = no location), None = any
         self.label_of: Callable[[str, int, int], str | None] | None = None   # (path, mtime, size) → label
         self.labelled = ""                           # "favorite" / "tagged" / "untagged": only those items (LABEL_FILTERS)
+        self.year: int | None = None                 # Filter ▸ Year: files taken that year, folders holding any
+        self.years: dict[str, object] = {}           # path (NFC) → a file's year / a folder's frozenset (YearPass)
         self.folder_favs = ""                        # "show": only favorite folders; "hide": none of them (files stay)
         self.name_sizes = False                      # "Ireland (2.1 GB)": a folder's size after its name
         self.video_res = ""                          # VIDEO_RES_FILTERS / IMAGE_RES_FILTERS keys, and HDR only
@@ -4579,6 +4712,19 @@ class PaneModel(QSortFilterProxyModel):
     def set_kind_filters(self, type_filter: str, format_exts: frozenset[str], place: str | None) -> None:
         self.type_filter, self.format_exts, self.place = type_filter, format_exts, place
         self.invalidateFilter()
+
+    def set_year(self, year: int | None) -> None:
+        if year != self.year:
+            self.year = year
+            self.invalidateFilter()
+
+    def add_years(self, found: dict, fresh: bool = False) -> None:
+        """What YearPass learnt of the listing (`fresh`: of another folder — what was known goes)."""
+        if fresh:
+            self.years = {}
+        self.years.update(found)
+        if self.year is not None and (found or fresh):
+            self.invalidateFilter()
 
     def set_folder_favs(self, mode: str) -> None:
         if mode != self.folder_favs:
@@ -4630,7 +4776,7 @@ class PaneModel(QSortFilterProxyModel):
 
     def filtering(self) -> bool:
         return bool(self.size_filter is not None or self.type_filter or self.format_exts or self.place is not None
-                    or self.by_spec() or self.folder_favs or self.labelled)
+                    or self.by_spec() or self.folder_favs or self.labelled or self.year is not None)
 
     def filterAcceptsRow(self, row: int, parent: QModelIndex) -> bool:  # noqa: N802
         if self.hide_motion and LIVE is not None and LIVE.any():
@@ -4692,6 +4838,16 @@ class PaneModel(QSortFilterProxyModel):
                         return False
             elif self.label_of is None or self.label_of(path, mtime, size) != self.place:
                 return False
+        if self.year is not None:                    # the iPhone's Year: files of that year, folders holding any
+            got = self.years.get(_nfc(src.filePath(idx)))
+            if is_dir:
+                if isinstance(got, frozenset) and self.year not in got:
+                    return False                     # (a folder not looked through yet stays, as on the iPhone)
+            else:
+                if not isinstance(got, int):         # not read yet: its file date — corrected as YearPass reads it
+                    got = src.lastModified(idx).date().year()
+                if got != self.year:
+                    return False
         if self.size_filter is None:
             return True
         lo, hi = self.size_filter
@@ -4998,6 +5154,13 @@ class Pane(QWidget):
         self._ages_for = ""                         # the folder `_age_counts` is of
         self._ages_at = 0.0
         self.label_filter_key = ""                  # "favorite" / "tagged" / "untagged": only those items
+        self.year_filter: int | None = None         # Filter ▸ Year (stays as you move from folder to folder)
+        self._year_run: YearPass | None = None      # the count of a folder's years, while it runs
+        self._year_counts: dict[int, int] = {}
+        self._year_looked = 0
+        self._years_for = ""                        # the folder `_year_counts` (and the model's years) are of
+        self._years_at = 0.0
+        self.location_changed.connect(self._years_follow)
         # The iPhone's Type, Format and Location filters (`_filter_menu`). Type, Format and size stay as you move
         # from folder to folder; a Location is the listing's own, so it's cleared when you leave.
         self.type_filter_key = ""
@@ -5398,6 +5561,9 @@ class Pane(QWidget):
         self.type_menu, self.type_actions = self._choice_menu(menu, TYPE_FILTERS, self.set_type_filter)
         self.format_menu, self.format_actions = self._choice_menu(
             menu, [(k, label) for k, label, _exts in FORMAT_FILTERS], self.set_format_filter)
+        self.year_menu = menu.addMenu("Year: All")
+        self.year_menu.setToolTipsVisible(True)
+        self.year_menu.aboutToShow.connect(self._year_menu_opened)
         self.video_res_menu, self.video_res_actions = self._choice_menu(menu, VIDEO_RES_FILTERS, self.set_video_res)
         self.image_res_menu, self.image_res_actions = self._choice_menu(menu, IMAGE_RES_FILTERS, self.set_image_res)
         for key, tip in (("4k", "Videos 3840 pixels or more on their long side"),
@@ -5562,6 +5728,91 @@ class Pane(QWidget):
             self.go(folder, record=False)
         self.search_here(f"age:{int(age)}")
 
+    # -- the iPhone's Year filter: what was taken in a year (the date inside the file, else its file date)
+    def _years_folder(self) -> str:
+        folder = self.folder if self.is_virtual else self.location
+        return folder if folder and os.path.isdir(folder) else ""
+
+    def _count_years(self) -> None:
+        """Start (or start again) the count of this folder's years — when the Year menu opens or a year is set,
+        and when a year is set and another folder is opened."""
+        folder = self._years_folder()
+        if not folder:
+            return
+        if self._year_run is not None:
+            if self._year_run.folder == folder:
+                return
+            self._year_run.stop.set()
+        elif self._years_for == folder and time.monotonic() - self._years_at < 20:
+            return
+        run = YearPass(folder)
+        run.progress.connect(lambda c, d, n, r=run: self._years_in(r, c, d, n, False))
+        run.finished.connect(lambda c, d, n, r=run: self._years_in(r, c, d, n, True))
+        fresh = self._years_for != folder
+        self._year_run, self._year_counts, self._year_looked = run, {}, 0
+        self._years_for = folder
+        if fresh:
+            self.model.add_years({}, fresh=True)
+        run.start()
+
+    def _years_in(self, run: "YearPass", counts: dict, found: dict, looked: int, done: bool) -> None:
+        if self._year_run is not run:
+            return
+        self._year_counts, self._year_looked = counts, looked
+        self.model.add_years(found)
+        if done:
+            self._year_run, self._years_at = None, time.monotonic()
+        if self.year_menu.isVisible():
+            self._fill_year_menu()
+        if self.year_filter is not None:
+            self._status_soon.start()
+
+    def _year_menu_opened(self) -> None:
+        self._count_years()
+        self._fill_year_menu()
+
+    def _fill_year_menu(self) -> None:
+        menu = self.year_menu
+        menu.clear()
+        folder = self._years_folder()
+        every = menu.addAction("All Years", lambda: self.set_year_filter(None))
+        every.setCheckable(True)
+        every.setChecked(self.year_filter is None)
+        menu.addSeparator()
+        counts = self._year_counts if self._years_for == folder else {}
+        note = ("Open a folder to filter by year" if not folder else
+                f"Counting years… {self._year_looked:,} looked at" if self._year_run is not None else
+                "" if counts else "Nothing here has a date")
+        if note:
+            menu.addAction(note).setEnabled(False)
+        years = sorted(set(counts) | ({self.year_filter} if self.year_filter is not None else set()), reverse=True)
+        for year in years:
+            n = counts.get(year)
+            a = menu.addAction(f"{year}  ({n:,})" if n else str(year), lambda y=year: self.set_year_filter(y))
+            a.setCheckable(True)
+            a.setChecked(self.year_filter == year)
+            a.setToolTip(f"What was taken in {year} — here, and the folders holding anything from then "
+                         f"({n or 0:,} in “{os.path.basename(folder) or folder}” and the folders inside it)")
+        if self.year_filter is not None and not self.is_virtual:
+            menu.addSeparator()
+            deep = menu.addAction(f"All of {self.year_filter} in Subfolders Too",
+                                  lambda y=self.year_filter: self.search_here(f"year:{y}"))
+            deep.setToolTip(f"Every file taken in {self.year_filter} in this folder and the folders inside it, as one "
+                            "list")
+
+    def set_year_filter(self, year: int | None) -> None:
+        """Filter ▸ Year (the iPhone's): files taken that year — the date inside them, else their file date — and
+        the folders holding anything from it; a folder still being looked through stays until it's known."""
+        self.year_filter = int(year) if year is not None else None
+        if self.year_filter is not None:
+            self._count_years()
+        self._filters_changed()
+
+    def _years_follow(self, _path: str = "") -> None:
+        """Another folder opened with a year set: its years are counted (the filter stays, as Type does)."""
+        if self.year_filter is not None:
+            self._count_years()
+
     def set_label_filter(self, key: str) -> None:
         """Filter ▸ Show: Favorites, Tagged or Not Tagged — only those items of the listing (or of a search's
         results), files and folders alike. What's in the folders inside isn't looked at: that's "… in Subfolders
@@ -5634,13 +5885,15 @@ class Pane(QWidget):
         self.folder_fav_key = ""
         self.label_filter_key = ""
         self.place_filter = None
+        self.year_filter = None
         if self.size_filter_key:
             self.set_size_filter("")
         self._filters_changed()
 
     def any_filter(self) -> bool:
         return bool(self.type_filter_key or self.format_filter_key or self.place_filter is not None
-                    or self.size_filter_key or self.res_filtering() or self.folder_fav_key or self.label_filter_key)
+                    or self.size_filter_key or self.res_filtering() or self.folder_fav_key or self.label_filter_key
+                    or self.year_filter is not None)
 
     def active_filters(self) -> list[tuple[str, Callable[[], None]]]:
         """Every filter in force as (what it's called on its chip, how to take it off), in the funnel's order."""
@@ -5655,6 +5908,8 @@ class Pane(QWidget):
         if self.format_filter_key:
             out.append((next(label for k, label, _e in FORMAT_FILTERS if k == self.format_filter_key),
                         lambda: self.set_format_filter("")))
+        if self.year_filter is not None:
+            out.append((str(self.year_filter), lambda: self.set_year_filter(None)))
         if self.video_res_key:
             out.append((dict(VIDEO_RES_FILTERS)[self.video_res_key] + " videos", lambda: self.set_video_res("")))
         if self.image_res_key:
@@ -5775,6 +6030,8 @@ class Pane(QWidget):
             parts.append(dict(TYPE_FILTERS)[self.type_filter_key].lower())
         if self.format_filter_key:
             parts.append(next(label for k, label, _e in FORMAT_FILTERS if k == self.format_filter_key))
+        if self.year_filter is not None:
+            parts.append(f"taken in {self.year_filter}")
         if self.video_res_key:
             parts.append(dict(VIDEO_RES_FILTERS)[self.video_res_key] + " videos")
         if self.image_res_key:
@@ -5798,6 +6055,7 @@ class Pane(QWidget):
             self.model.set_res_filters(self.video_res_key, self.image_res_key, self.hdr_only)
             self.model.set_folder_favs(self.folder_fav_key)
             self.model.set_labelled(self.label_filter_key)
+            self.model.set_year(self.year_filter)
         if not hasattr(self, "type_menu"):
             return
         self.folder_fav_actions[self.folder_fav_key].setChecked(True)
@@ -5817,11 +6075,12 @@ class Pane(QWidget):
         place = "All" if self.place_filter is None else (place_filter_name(self.place_filter) or "No Location")
         self.place_menu.setTitle(f"Location: {place}")
         self.age_menu.setTitle(f"Age: {self.age_shown() or 'All'}")
+        self.year_menu.setTitle(f"Year: {self.year_filter if self.year_filter is not None else 'All'}")
         self.size_menu.setTitle(f"Size: {dict(SIZE_FILTERS)[self.size_filter_key]}")
         on = self.any_filter()
         self.clear_filters_act.setEnabled(on)
         self.filter_btn.setToolTip(f"Showing: {self.filter_summary()} — click to change" if on else
-                                   "Filter — favorites, tagged, type, format, resolution, HDR, age, location, size")
+                                   "Filter — favorites, tagged, type, format, year, resolution, HDR, age, location, size")
         self.filter_btn.setIcon(glyph("funnel", THEME.accent if on else THEME.secondary, 16))
         self._update_chips()
         self._status_soon.start()

@@ -348,6 +348,10 @@ actions the app makes no network calls.
   `media_info.spec` (header reads; ffprobe for WebM/MKV; None = unknown, never "Low-Res"), read off the window's
   thread and kept by `specs()` (`_Facts(kind="spec", lookup_off_thread=True)`, keyed path + modified time); the
   listing catches up on a timer (`Pane._specs_in`). Nothing is read until one of them is chosen.
+  **Year** is in the funnel too (§6bl) — the iPhone's: `YearPass` counts every file's year under the folder
+  (`year_of_file` = `taken_of`'s year), the listing shows that year's files and the folders holding any
+  (`PaneModel.year` / `years`; unknown folders stay, unread files go by their file date); kept across folders
+  (`_years_follow`); "in Subfolders Too" = the search `year:N` (`year_ranges`, `_matches_year`).
   **Age** is in the funnel too (§6be) — the iPhone's: opening it counts the ages under the folder, subfolders
   included (`AgePass`, off the window's thread), and choosing one runs the scoped search `age:N` (`Query.ages`;
   also typed: `age:20-25`, `age:>=30`). `age_of_file` = folder birthday → `taken_of` (the date inside, else the
