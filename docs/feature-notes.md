@@ -5150,6 +5150,95 @@ means to see which it was if it still does.
 Tested on the pretend signed-in page: the press arrives as a trusted click; and with the pretend site made to
 build the zip, name it in its answer and never navigate — the stall — the set still comes down.
 
+### 7.4k Nebraska Volleyball photos in Photo Browser for Mac — `mac/nebraska_volleyball.py`, `mac/nebraska_volleyball_window.py`, `mac/nebraska_volleyball_galleries.json` (Dec 1, 2026)
+
+**What was asked.** One button that goes through every Nebraska volleyball photo gallery named in a research
+report (January 2023 – November 2026) and puts every photo, at its highest resolution, into a single
+`Nebraska Volleyball` folder — tagged "volleyball", EXIF and dates kept, a missing date taken from the gallery or
+the match, captions kept or set.
+
+**The list is data.** `nebraska_volleyball_galleries.json` holds the report's 440 galleries (table rows only — the
+report's prose also names look-alike football and soccer galleries, which are not in it): `url`, `date` (the match
+or event), `event`, `outlet`, `group` (`nebraska` 104 · `opponent` 52 · `archive` 12 · `media` 272), `status`
+(`confirmed` / `index` / `seen` / `dead`) and the photo `count` where the report gives one (209 galleries, 7,736
+photos). 27 are `dead` and are skipped unless "Try links the list calls dead" is on. Adding a gallery is adding a
+line. The file also names Nebraska's own gallery feeds (`feeds`) and the archive's Volleyball listing
+(`archive_listing`).
+
+**Command.** File ▸ Download ▸ **Download Nebraska Volleyball Photos…** and a folder's right-click ▸ Download ▸
+(`open_nebraska_volleyball`). The folder is `Nebraska Volleyball` at the top of the drive the command was run on
+(`nv.home` — or the folder itself when run inside one of that name; **Change…** picks another, remembered in
+`nebraska/folder`). One window at a time.
+
+**Reading a gallery — by what the page is, never by one site's markup** (`read_page`; every reader was checked
+against a real public page of its kind):
+
+| Kind of site | How its photos are found |
+|---|---|
+| huskers.com and the school sites on the same platform (Stanford, Northwestern, Penn State, Iowa, Missouri, Texas A&M…) | The page's data names its gallery (`website-api/galleries/<slug>/images`); that address on the same site returns the photos 24 to a page with `caption`, and each photo's `url` is a resizer address whose last part is the base64 of **the original's address** (`imgproxy_source`). A recap with a slider has its photos in `__NUXT_DATA__` (`revive` → `embedded_photos`, the article's content blocks only — the same data holds every sport's banner). |
+| Hail Varsity (WordPress) | schema.org `ImageGallery` in the page: `contentUrl` + `caption` per photo (`ld_photos`). |
+| The newspapers (BLOX: Daily Nebraskan, World-Herald, Journal Star, student papers) and Sports Illustrated | One `<figure>` per photo with its `<figcaption>` (`figure_photos`). Where three or more figures have captions, the ones without are related-story tiles and are left out (a World-Herald page had 53 photos and 30 tiles). |
+| The university archive (ucommphotos.unl.edu) | A tag page lists its photos; a single photo's page stands for its set, found by walking the archive's Volleyball listing for files shot the same day (the archive names files `YYMMDD_…` — `shoot_day`). Each photo's own page gives the file and the full caption (the grid's `alt` is cut off). |
+| Sidearm school sites (Creighton, Ohio State, Michigan, Minnesota…) and anything else built by script or refusing a plain request | Read in the window's browser (below): what the page shows plus the data it was sent (`answer_photos`: any record with a picture's address, the caption beside it; fewer than three in one answer is page furniture). |
+
+`read_page` takes the first way that finds a gallery's worth (three or more), else the one that found most.
+
+**Highest resolution** (`Bag`, `bare`, `Run.fetch`). Every address a photo is offered at is kept under one identity.
+Tried first: the original the address itself points to — the resizer's source, an upload path with its transform
+segments dropped, a Drupal style's file, WordPress's `-300x200` suffix or a `?resize=`/`?width=` query left off —
+then the widest size the page lists. What comes back is opened and measured (`measure`, Pillow `verify`); if the
+"original" is narrower than a size the page listed, that one is fetched too and the larger kept. Pictures under
+420 px on their long side are thumbnails and are left out (and remembered, so they aren't asked for again).
+**Nothing is re-encoded** — on huskers.com the resizer's 1980-px copy has its metadata stripped, while the
+original it names is the photographer's file with camera, capture time and caption inside, so the original is
+both the largest and the only one with its EXIF.
+
+**Dates and captions** — keep, else fill in. `keep_caption`: a caption the file carries (IPTC Caption-Abstract,
+EXIF ImageDescription, XMP description) is left alone; otherwise the gallery's caption for that photo is written
+to those tags (ExifTool, `-E` so line breaks survive; IPTC only for JPEG/TIFF). Then `simpcity.apply_date`: the
+file's own capture date is kept; otherwise the match date from the list (noon), else the gallery's publishing
+date, is written; file dates follow. Without ExifTool nothing can be written into a file — the window says so and
+only file dates are set.
+
+**Names and the record.** `<date> <event> - <outlet> NNN.ext` (`Gallery.stem`), numbered in gallery order, so the
+one folder sorts by match and then by source. `.nebraska-volleyball.json` in the folder maps each photo's identity
+to its file and marks galleries read to the end; a rerun fetches only what's new, a gallery with a failed photo
+is read again, and `social.place` never overwrites. Saved every 60 s and after each gallery (`.bak` kept).
+
+**Manners.** Requests say who they are (`HEAD`: the app's name, "personal photo downloader") — never a browser's
+name. Pages of one site are 2.5 s apart from each request's start, 429/5xx back off (`net_fetch`), photos four at
+a time. A site that refuses a plain request (`REFUSED`) is remembered for the run (`Run.walled`) and read in the
+browser from then on.
+
+**The browser** (`_Browser` / `_Ask`, the window's right-hand panel — shown only while a site needs it). `page`:
+the address loaded in a persistent-profile `QWebEngineView`, scrolled to its end until nothing changes for three
+looks, then the rendered page and what `fanfix.HOOK_JS` kept are handed to the same `read_page`. `data`: one
+address by the browser's own download (`QWebEnginePage.download`) — photos and gallery data a walled site won't
+give a plain request. A site's check ("verify you are human", `CHECK`) is **the person's to answer** in that
+panel; the run waits up to four minutes and then reports the gallery as unread. Nothing is answered or skipped in
+code.
+
+**Newer than the list** (`newer`, on by default): Nebraska's gallery feeds are asked for volleyball galleries
+published after the list's `read` date — the NCAA Tournament, next season — and those are added to the run
+(dated by the day in Lincoln they went up).
+
+**Tested.** The readers against saved real pages of each kind (16/16 and 24/24 photos from the site data, 11 from
+a recap, 40 from Hail Varsity, 17 and 53 from two newspapers, 60 from SI, the archive's grids and photo page). A
+real run of three photos each from huskers.com, Hail Varsity and the archive: originals came down with their own
+capture times and captions, a second run fetched nothing. The window end to end against two pretend sites — one
+plain (missing date and caption written, own ones kept, a smaller "original" replaced by the widest listed, a
+404 photo reported), one that answers only a browser and builds its gallery by script (read and downloaded
+through the panel) — plus rerun, Download Selected, tags, the record.
+
+**Not tested / known limits.** No full run was made — only those nine real photos. The Sidearm sites answered
+this sandbox with their bot check, so their real gallery data has **not been seen**: that reader is generic and
+may need fitting after a first try. On3 answered 403 and the Journal Star 429 to a plain request; they go to the
+browser panel, where a check may need answering, and some galleries (subscriber-only pages, the 39 "seen only"
+links, photo stores behind a CAPTCHA) may stay unread — they're listed in the window with the reason and
+**Open Gallery Page**. Dropping a resize query to get an original is verified for huskers-style sites and the
+archive; for the newspapers and SI it's tried and falls back to the widest listed size. A single archive photo
+page reaches the rest of its set only through the Volleyball listing and the file-name day.
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It

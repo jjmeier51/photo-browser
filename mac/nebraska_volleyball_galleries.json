@@ -1,0 +1,3740 @@
+{
+ "about": "Nebraska volleyball photo galleries, January 2023 – November 2026: Nebraska Athletics' own, opponents' official ones, the university photo archive and media albums. Dates are the match or event dates.",
+ "read": "2026-11-30",
+ "archive_listing": "https://ucommphotos.unl.edu/index.php/taxonomy/term/8476?page=0",
+ "feeds": [
+  "https://api.huskers.com/website-api/articles?filter%5Btype%5D=gallery&filter%5Bsports.id%5D=16&per_page=100&include=orderedSports&sort=-published_at&page=1",
+  "https://api.huskers.com/website-api/articles?filter%5Btype%5D=gallery&filter%5Bsports.id%5D=2&per_page=100&include=orderedSports&sort=-published_at&page=1"
+ ],
+ "galleries": [
+  {
+   "url": "https://huskers.com/news/2023/02/23/beach-vb-vs-park",
+   "date": "2023-02-23",
+   "event": "Beach vs Park",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 50
+  },
+  {
+   "url": "https://huskers.com/news/2023/02/23/beach-vb-vs-wayne-st",
+   "date": "2023-02-23",
+   "event": "Beach vs Wayne State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 42
+  },
+  {
+   "url": "https://huskers.com/news/2023/02/23/vb-day-in-nebraska-press-conference",
+   "date": "2023-02-23",
+   "event": "Volleyball Day in Nebraska press conference",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 110
+  },
+  {
+   "url": "https://huskers.com/news/2023/02/28/beach-vb-vs-ok-wesleyan",
+   "date": "2023-02-28",
+   "event": "Beach vs Oklahoma Wesleyan",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 75
+  },
+  {
+   "url": "https://huskers.com/news/2023/02/28/beach-vb-vs-ottawa",
+   "date": "2023-02-28",
+   "event": "Beach vs Ottawa",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 55
+  },
+  {
+   "url": "https://huskers.com/news/2023/08/19/vb-red-vs-white-scrimmage-photos",
+   "date": "2023-08-19",
+   "event": "Red-White Scrimmage",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 26
+  },
+  {
+   "url": "https://huskers.com/news/2023/08/26/vb-vs-utah-state-photos",
+   "date": "2023-08-25",
+   "event": "Utah State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 16
+  },
+  {
+   "url": "https://huskers.com/news/2023/08/26/vb-vs-lipscomb-photos",
+   "date": "2023-08-26",
+   "event": "Lipscomb",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 26
+  },
+  {
+   "url": "https://huskers.com/news/2023/08/28/vb-vs-smu-photos",
+   "date": "2023-08-27",
+   "event": "SMU",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 19
+  },
+  {
+   "url": "https://huskers.com/news/2023/08/30/volleyball-day-in-nebraska",
+   "date": "2023-08-30",
+   "event": "Omaha, Volleyball Day in Nebraska",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 37
+  },
+  {
+   "url": "https://huskers.com/news/2023/09/06/vb-vs-creighton-photos",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 47
+  },
+  {
+   "url": "https://huskers.com/news/2023/09/09/vb-vs-long-beach-state-090923",
+   "date": "2023-09-09",
+   "event": "Long Beach State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 37
+  },
+  {
+   "url": "https://huskers.com/news/2023/09/12/huskers-vb-at-stanford",
+   "date": "2023-09-12",
+   "event": "at Stanford",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://huskers.com/news/2023/09/17/vb-vs-kentucky-photos",
+   "date": "2023-09-17",
+   "event": "Kentucky",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 44
+  },
+  {
+   "url": "https://huskers.com/news/2023/09/22/vb-vs-ohio-state-0922",
+   "date": "2023-09-22",
+   "event": "Ohio State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 27
+  },
+  {
+   "url": "https://huskers.com/news/2023/09/24/vb-vs-minnesota-23",
+   "date": "2023-09-24",
+   "event": "Minnesota",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 32
+  },
+  {
+   "url": "https://huskers.com/news/2023/10/13/vb-vs-michigan-state-photos",
+   "date": "2023-10-13",
+   "event": "Michigan State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 73
+  },
+  {
+   "url": "https://huskers.com/news/2023/10/14/vb-vs-penn-state-photos",
+   "date": "2023-10-14",
+   "event": "Penn State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 43
+  },
+  {
+   "url": "https://huskers.com/news/2023/10/21/vb-vs-wisconsin-photos",
+   "date": "2023-10-21",
+   "event": "Wisconsin",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 104
+  },
+  {
+   "url": "https://huskers.com/news/2023/10/27/vb-vs-maryland-photo",
+   "date": "2023-10-27",
+   "event": "Maryland",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 26
+  },
+  {
+   "url": "https://huskers.com/news/2023/10/28/vb-vs-rutgers-gallery",
+   "date": "2023-10-28",
+   "event": "Rutgers",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 20
+  },
+  {
+   "url": "https://huskers.com/news/2023/11/08/vb-vs-northwestern-photos",
+   "date": "2023-11-08",
+   "event": "Northwestern",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 83
+  },
+  {
+   "url": "https://huskers.com/news/2023/11/12/vb-vs-illinois-photos",
+   "date": "2023-11-12",
+   "event": "Illinois",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 32
+  },
+  {
+   "url": "https://huskers.com/news/2023/11/17/vb-vs-michigan-photo",
+   "date": "2023-11-17",
+   "event": "Michigan",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 47
+  },
+  {
+   "url": "https://huskers.com/news/2023/12/01/vb-ncaa-rd1-vs-liu-photos",
+   "date": "2023-12-01",
+   "event": "LIU, NCAA first round",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 75
+  },
+  {
+   "url": "https://huskers.com/news/2023/12/02/vb-ncaa-rd-2-vs-missouri-photos",
+   "date": "2023-12-02",
+   "event": "Missouri, NCAA second round",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 102
+  },
+  {
+   "url": "https://huskers.com/news/2023/12/07/vb-ncaa-rd-3-vs-georgia-tech-photos",
+   "date": "2023-12-07",
+   "event": "Georgia Tech, NCAA regional semifinal",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 90
+  },
+  {
+   "url": "https://huskers.com/news/2023/12/09/vb-ncaa-rd-4-vs-arkansas-photos",
+   "date": "2023-12-09",
+   "event": "Arkansas, NCAA regional final",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 119
+  },
+  {
+   "url": "https://huskers.com/news/2023/12/14/vb-ncaa-semi-final-vs-pitt-photos",
+   "date": "2023-12-14",
+   "event": "Pittsburgh, NCAA semifinal",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 104
+  },
+  {
+   "url": "https://huskers.com/news/2023/12/17/vb-ncaa-championship-vs-texas-photos",
+   "date": "2023-12-17",
+   "event": "Texas, NCAA championship",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 57
+  },
+  {
+   "url": "https://huskers.com/news/2024/02/23/sand-volleyball-vs-mckendree",
+   "date": "2024-02-23",
+   "event": "Beach vs McKendree",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 59
+  },
+  {
+   "url": "https://huskers.com/news/2024/02/23/sand-volleyball-vs-park",
+   "date": "2024-02-23",
+   "event": "Beach vs Park",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 42
+  },
+  {
+   "url": "https://huskers.com/news/2024/02/26/beach-vb-vs-ottawa-photos",
+   "date": "2024-02-26",
+   "event": "Beach vs Ottawa",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 73
+  },
+  {
+   "url": "https://huskers.com/news/2024/02/26/beach-vb-vs-wayne-state-photos",
+   "date": "2024-02-26",
+   "event": "Beach vs Wayne State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 36
+  },
+  {
+   "url": "https://huskers.com/news/2024/02/27/beach-vb-vs-southwest-baptist-photos",
+   "date": "2024-02-27",
+   "event": "Beach vs Southwest Baptist",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 49
+  },
+  {
+   "url": "https://huskers.com/news/2024/05/04/spring-game-vb-vs-denver-photos",
+   "date": "2024-05-04",
+   "event": "Denver, spring match",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 49
+  },
+  {
+   "url": "https://huskers.com/news/2024/08/24/vb-fan-day-photos",
+   "date": "2024-08-24",
+   "event": "Fan Day",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 33
+  },
+  {
+   "url": "https://huskers.com/news/2024/08/24/vb-vs-redwhite-scrimmage-photos",
+   "date": "2024-08-24",
+   "event": "Red-White Scrimmage",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 51
+  },
+  {
+   "url": "https://huskers.com/news/2024/08/30/volleyball-vs-texas-aandm-corpus-christi",
+   "date": "2024-08-30",
+   "event": "Texas A&M-Corpus Christi",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 35
+  },
+  {
+   "url": "https://huskers.com/news/2024/08/31/vb-vs-tcu",
+   "date": "2024-08-31",
+   "event": "TCU",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 27
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/05/vb-vs-the-citadel-photos",
+   "date": "2024-09-05",
+   "event": "The Citadel",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 46
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/07/vb-vs-montana-state-photos",
+   "date": "2024-09-07",
+   "event": "Montana State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 55
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/10/vb-vs-creighton-2024-photos",
+   "date": "2024-09-10",
+   "event": "Creighton",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 80
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/13/vb-vs-arizona-state-photos",
+   "date": "2024-09-13",
+   "event": "Arizona State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 73
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/14/vb-vs-wichita-state-photos",
+   "date": "2024-09-14",
+   "event": "Wichita State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 51
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/18/vb-vs-stanford-photos",
+   "date": "2024-09-18",
+   "event": "Stanford",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 77
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/27/volleyball-vs-ucla-photos",
+   "date": "2024-09-27",
+   "event": "UCLA",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 36
+  },
+  {
+   "url": "https://huskers.com/news/2024/09/29/volleyball-vs-usc-photos",
+   "date": "2024-09-29",
+   "event": "USC",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 38
+  },
+  {
+   "url": "https://huskers.com/news/2024/10/06/vb-vs-iowa-photos",
+   "date": "2024-10-06",
+   "event": "Iowa",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 40
+  },
+  {
+   "url": "https://huskers.com/news/2024/10/11/volleyball-vs-purdue-photos",
+   "date": "2024-10-11",
+   "event": "Purdue",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 52
+  },
+  {
+   "url": "https://huskers.com/news/2024/10/12/vb-vs-rutgers-photos",
+   "date": "2024-10-12",
+   "event": "Rutgers",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 43
+  },
+  {
+   "url": "https://huskers.com/news/2024/10/25/vb-vs-illinois-home-photos",
+   "date": "2024-10-25",
+   "event": "Illinois",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 26
+  },
+  {
+   "url": "https://huskers.com/news/2024/10/26/vb-vs-michigan-photos",
+   "date": "2024-10-26",
+   "event": "Michigan",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 27
+  },
+  {
+   "url": "https://huskers.com/news/2024/11/14/vb-vs-minnesota-photos",
+   "date": "2024-11-14",
+   "event": "Minnesota",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 53
+  },
+  {
+   "url": "https://huskers.com/news/2024/11/16/vb-vs-indiana-photos",
+   "date": "2024-11-16",
+   "event": "Indiana",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 39
+  },
+  {
+   "url": "https://huskers.com/news/2024/11/23/vb-vs-wisconsin-photo",
+   "date": "2024-11-23",
+   "event": "Wisconsin, Senior Night",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 97
+  },
+  {
+   "url": "https://huskers.com/news/2024/12/06/vb-ncaa-rd-1-vs-florida-aandm-photos",
+   "date": "2024-12-06",
+   "event": "Florida A&M, NCAA first round",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 67
+  },
+  {
+   "url": "https://huskers.com/news/2024/12/07/vb-ncaa-rd-2-vs-miami-photos",
+   "date": "2024-12-07",
+   "event": "Miami, NCAA second round",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 61
+  },
+  {
+   "url": "https://huskers.com/news/2024/12/13/vb-ncaa-rd-3-vs-dayton-photos",
+   "date": "2024-12-13",
+   "event": "Dayton, NCAA regional semifinal",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 52
+  },
+  {
+   "url": "https://huskers.com/news/2024/12/15/vb-ncaa-rd-4-vs-wisconsin-photos",
+   "date": "2024-12-15",
+   "event": "Wisconsin, NCAA regional final",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 92
+  },
+  {
+   "url": "https://huskers.com/news/2024/12/18/vb-ncaa-semifinals-practice-photos",
+   "date": "2024-12-18",
+   "event": "NCAA semifinals practice",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 24
+  },
+  {
+   "url": "https://huskers.com/news/2024/12/19/vb-ncaa-semifinal-vs-penn-state-photos",
+   "date": "2024-12-19",
+   "event": "Penn State, NCAA semifinal",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 34
+  },
+  {
+   "url": "https://huskers.com/news/2025/02/06/nebraska-head-coach-dani-busboom-kelly-returns-photos",
+   "date": "2025-02-06",
+   "event": "Dani Busboom Kelly welcome event",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 57
+  },
+  {
+   "url": "https://huskers.com/news/2025/02/28/beach-volleyball-vswayne-state",
+   "date": "2025-02-28",
+   "event": "Beach vs Wayne State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 19
+  },
+  {
+   "url": "https://huskers.com/news/2025/02/28/photo-beach-vb-vs-mckenderee",
+   "date": "2025-02-28",
+   "event": "Beach vs McKendree",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 49
+  },
+  {
+   "url": "https://huskers.com/news/2025/03/10/beach-volleyball-vs-southwest-baptist",
+   "date": "2025-03-10",
+   "event": "Beach vs Southwest Baptist",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 22
+  },
+  {
+   "url": "https://huskers.com/news/2025/04/26/husker-games-vb-vs-kansas-photos",
+   "date": "2025-04-26",
+   "event": "Kansas, Husker Games spring match",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 46
+  },
+  {
+   "url": "https://huskers.com/news/2025/08/17/vb-alumni-match-photos",
+   "date": "2025-08-16",
+   "event": "Alumni Match",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 53
+  },
+  {
+   "url": "https://huskers.com/news/2025/08/22/vb-vs-pitt-avca-first-serve-photos",
+   "date": "2025-08-22",
+   "event": "Pittsburgh, AVCA First Serve",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 38
+  },
+  {
+   "url": "https://huskers.com/news/2025/08/24/vb-vs-stanford-avca-first-serve-photos",
+   "date": "2025-08-24",
+   "event": "Stanford, AVCA First Serve",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 70
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/05/vb-vs-wright-photo",
+   "date": "2025-09-05",
+   "event": "Wright State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 18
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/12/volleyball-vs-utah-photos",
+   "date": "2025-09-12",
+   "event": "Utah",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 29
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/13/vb-vs-grand-canyon-photo",
+   "date": "2025-09-13",
+   "event": "Grand Canyon",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 12
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/16/vb-at-creighton-photos",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 33
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/18/john-cook-statue-dedication-photos",
+   "date": "2025-09-18",
+   "event": "John Cook statue dedication",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 42
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/20/vb-vs-arizona-photos",
+   "date": "2025-09-20",
+   "event": "Arizona",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 21
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/24/vb-vs-michigan-2025-photos",
+   "date": "2025-09-24",
+   "event": "Michigan",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 49
+  },
+  {
+   "url": "https://huskers.com/news/2025/09/27/vb-vs-maryland-photos",
+   "date": "2025-09-27",
+   "event": "Maryland",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 19
+  },
+  {
+   "url": "https://huskers.com/news/2025/10/10/volleyball-vs-washington-photos",
+   "date": "2025-10-10",
+   "event": "Washington",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 31
+  },
+  {
+   "url": "https://huskers.com/news/2025/10/24/vb-vs-northwestern-photo",
+   "date": "2025-10-24",
+   "event": "Northwestern",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 72
+  },
+  {
+   "url": "https://huskers.com/news/2025/11/02/vb-vs-oregon-photo",
+   "date": "2025-11-02",
+   "event": "Oregon",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 39
+  },
+  {
+   "url": "https://huskers.com/news/2025/11/20/vb-vs-iowa-photo",
+   "date": "2025-11-20",
+   "event": "Iowa",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 61
+  },
+  {
+   "url": "https://huskers.com/news/2025/11/28/vb-vs-penn-state-photo",
+   "date": "2025-11-28",
+   "event": "Penn State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 25
+  },
+  {
+   "url": "https://huskers.com/news/2025/11/29/vb-vs-ohio-state-2025-photo",
+   "date": "2025-11-29",
+   "event": "Ohio State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 35
+  },
+  {
+   "url": "https://huskers.com/news/2025/12/05/vb-ncaa-rd1-vs-long-island-2025-photos",
+   "date": "2025-12-05",
+   "event": "LIU, NCAA first round",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 44
+  },
+  {
+   "url": "https://huskers.com/news/2025/12/06/ncaa-vb-rd-2-vs-kansas-state-photos",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 24
+  },
+  {
+   "url": "https://huskers.com/news/2025/12/12/ncaa-vb-rd-3-vs-kansas-photos",
+   "date": "2025-12-12",
+   "event": "Kansas, NCAA regional semifinal",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 66
+  },
+  {
+   "url": "https://huskers.com/news/2025/12/14/vb-ncaa-rd-4-vs-texas-aandm-photos",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 37
+  },
+  {
+   "url": "https://huskers.com/news/2026/02/27/beach-vb-vs-wayne-st-2026-photos",
+   "date": "2026-02-27",
+   "event": "Beach vs Wayne State",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 29
+  },
+  {
+   "url": "https://huskers.com/news/2026/08/16/volleyball-red-vs-white-2026-photos",
+   "date": "2026-08-16",
+   "event": "Red-White Scrimmage",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 51
+  },
+  {
+   "url": "https://huskers.com/news/2026/08/29/photos-vb-vs-unlv",
+   "date": "2026-08-29",
+   "event": "UNLV",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 16
+  },
+  {
+   "url": "https://huskers.com/news/2026/08/30/photos-vb-vs-texas",
+   "date": "2026-08-30",
+   "event": "Texas",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 33
+  },
+  {
+   "url": "https://huskers.com/news/2026/09/10/vb-vs-new-mexico-2026-photos",
+   "date": "2026-09-10",
+   "event": "New Mexico",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 43
+  },
+  {
+   "url": "https://huskers.com/news/2026/09/11/vb-vs-baylor-2026-photos",
+   "date": "2026-09-11",
+   "event": "Baylor",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 29
+  },
+  {
+   "url": "https://huskers.com/news/2026/09/12/vb-vs-georgia-tech-2026-photos",
+   "date": "2026-09-12",
+   "event": "Georgia Tech",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 11
+  },
+  {
+   "url": "https://huskers.com/news/2026/09/16/vb-vs-creighton-2026-photos",
+   "date": "2026-09-16",
+   "event": "Creighton",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 35
+  },
+  {
+   "url": "https://huskers.com/news/2026/09/18/vb-vs-north-carolina-2026-photos",
+   "date": "2026-09-18",
+   "event": "North Carolina",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 31
+  },
+  {
+   "url": "https://huskers.com/news/2026/09/20/volleyball-vs-fgcu-photos",
+   "date": "2026-09-20",
+   "event": "FGCU",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 23
+  },
+  {
+   "url": "https://huskers.com/news/2026/10/10/vb-vs-wisconsin-2026-photos",
+   "date": "2026-10-10",
+   "event": "Wisconsin",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 23
+  },
+  {
+   "url": "https://huskers.com/news/2026/10/22/vb-vs-ucla-2026-photos",
+   "date": "2026-10-22",
+   "event": "UCLA",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 68
+  },
+  {
+   "url": "https://huskers.com/news/2026/10/24/volleyball-vs-usc-photo",
+   "date": "2026-10-24",
+   "event": "USC",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 40
+  },
+  {
+   "url": "https://huskers.com/news/2026/11/12/vb-vs-illinois-2026-photos",
+   "date": "2026-11-12",
+   "event": "Illinois",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 26
+  },
+  {
+   "url": "https://huskers.com/news/2026/11/14/volleyball-vs-iowa-senior-night-photos",
+   "date": "2026-11-14",
+   "event": "Iowa, Senior Night",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 60
+  },
+  {
+   "url": "https://huskers.com/news/2026/11/17/vb-vs-minnesota-2026-photos",
+   "date": "2026-11-17",
+   "event": "Minnesota",
+   "outlet": "Huskers",
+   "group": "nebraska",
+   "status": "confirmed",
+   "count": 49
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-at-nebraska-part-1/4326",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-at-nebraska-part-2/4327",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-at-nebraska/4325",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-vs-nebraska-part-3/4328",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gostanford.com/news/2023/09/12/stanford-vs-nebraska",
+   "date": "2023-09-12",
+   "event": "at Stanford",
+   "outlet": "gostanford.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 68
+  },
+  {
+   "url": "https://ohiostatebuckeyes.com/galleries/womens-volleyball/ohio-state-vs-nebraska/2796",
+   "date": "2023-09-22",
+   "event": "Ohio State",
+   "outlet": "ohiostatebuckeyes.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://iuhoosiers.com/galleries/womens-volleyball/vb-vs-nebraska/8432",
+   "date": "2023-09-30",
+   "event": "at Indiana",
+   "outlet": "iuhoosiers.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://mgoblue.com/galleries/womens-volleyball/volleyball-vs-nebraska/7205",
+   "date": "2023-10-07",
+   "event": "at Michigan",
+   "outlet": "mgoblue.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gopsusports.com/news/2023/10/14/womens-volleyball-at-no-2-nebraska",
+   "date": "2023-10-14",
+   "event": "Penn State",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 33
+  },
+  {
+   "url": "https://nusports.com/news/2023/10/18/volleyball-vs-2-nebraska",
+   "date": "2023-10-18",
+   "event": "at Northwestern",
+   "outlet": "nusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 61
+  },
+  {
+   "url": "http://gopsusports.com/galleries/?gallery=6139",
+   "date": "2023-11-03",
+   "event": "at Penn State",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "dead"
+  },
+  {
+   "url": "https://nusports.com/news/2023/11/08/volleyball-vs-1-nebraska",
+   "date": "2023-11-08",
+   "event": "Northwestern",
+   "outlet": "nusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 56
+  },
+  {
+   "url": "https://fightingillini.com/galleries/womens-volleyball/volleyball-at-nebraska/11022",
+   "date": "2023-11-12",
+   "event": "Illinois",
+   "outlet": "fightingillini.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hawkeyesports.com/news/2023/11/19/photos-iowa-volleyball-vs-nebraska-3",
+   "date": "2023-11-19",
+   "event": "at Iowa",
+   "outlet": "hawkeyesports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 30
+  },
+  {
+   "url": "https://gophersports.com/galleries/womens-volleyball/volleyball-vs-nebraska/6773",
+   "date": "2023-11-25",
+   "event": "at Minnesota",
+   "outlet": "gophersports.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://mutigers.com/news/2023/12/04/vb-vs-nebraska",
+   "date": "2023-12-02",
+   "event": "Missouri, NCAA second round",
+   "outlet": "mutigers.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 114
+  },
+  {
+   "url": "https://ramblinwreck.com/news/2023/12/07/jackets-fall-in-ncaa-regional-semifinals",
+   "date": "2023-12-07",
+   "event": "Georgia Tech, NCAA regional semifinal",
+   "outlet": "ramblinwreck.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://pittsburghpanthers.com/galleries/womens-volleyball/pitt-vs-nebraska-ncaa-semifinal/8074",
+   "date": "2023-12-14",
+   "event": "Pittsburgh, NCAA semifinal",
+   "outlet": "pittsburghpanthers.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://ukathletics.com/news/2024/08/28/kentucky-nebraska-volleyball-photo-gallery-2/",
+   "date": "2024-08-27",
+   "event": "Kentucky",
+   "outlet": "ukathletics.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 103
+  },
+  {
+   "url": "https://smumustangs.com/galleries/womens-volleyball/volleyball-vs-nebraska-9-3-24/3932",
+   "date": "2024-09-03",
+   "event": "at SMU",
+   "outlet": "smumustangs.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-at-nebraska/4527",
+   "date": "2024-09-10",
+   "event": "Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://fightingillini.com/galleries/womens-volleyball/volleyball-vs-nebraska-stuff-huff/11255",
+   "date": "2024-10-03",
+   "event": "at Illinois",
+   "outlet": "fightingillini.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://ohiostatebuckeyes.com/galleries/womens-volleyball/ohio-state-vs-nebraska/3206",
+   "date": "2024-10-19",
+   "event": "at Ohio State",
+   "outlet": "ohiostatebuckeyes.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://goducks.com/galleries/womens-volleyball/vb-12-oregon-hosts-2-nebraska/2426",
+   "date": "2024-11-07",
+   "event": "at Oregon",
+   "outlet": "goducks.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gohuskies.com/galleries/womens-volleyball/vb-washington-hosts-no-2-nebraska/6243",
+   "date": "2024-11-09",
+   "event": "at Washington",
+   "outlet": "gohuskies.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gophersports.com/galleries/womens-volleyball/volleyball-vs-nebraska/7006",
+   "date": "2024-11-14",
+   "event": "Minnesota",
+   "outlet": "gophersports.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gopsusports.com/news/2024/11/29/womens-volleyball-vs-nebraska-112924",
+   "date": "2024-11-29",
+   "event": "at Penn State",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 83
+  },
+  {
+   "url": "https://gopsusports.com/news/2024/11/29/womens-volleyball-vs-nebraska-112924-gallery-2",
+   "date": "2024-11-29",
+   "event": "at Penn State",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 121
+  },
+  {
+   "url": "https://umterps.com/galleries/womens-volleyball/volleyball-vs-2-nebraska/7698",
+   "date": "2024-11-30",
+   "event": "at Maryland",
+   "outlet": "umterps.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gopsusports.com/news/2024/12/19/womens-volleyball-vs-nebraska-in-ncaa-semifinal-121924",
+   "date": "2024-12-19",
+   "event": "Penn State, NCAA semifinal",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 55
+  },
+  {
+   "url": "https://pittsburghpanthers.com/galleries/womens-volleyball/pitt-vs-nebraska/8498",
+   "date": "2025-08-22",
+   "event": "Pittsburgh, AVCA First Serve",
+   "outlet": "pittsburghpanthers.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-vs-nebraska/4693",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gopsusports.com/news/2025/10/03/womens-volleyball-vs-nebraska-10325",
+   "date": "2025-10-03",
+   "event": "at Penn State",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 38
+  },
+  {
+   "url": "https://scarletknights.com/galleries/womens-volleyball/volleyball-vs-no-1-nebraska/5256",
+   "date": "2025-10-04",
+   "event": "at Rutgers",
+   "outlet": "scarletknights.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://mgoblue.com/galleries/womens-volleyball/volleyball-vs-nebraska/9002",
+   "date": "2025-10-19",
+   "event": "at Michigan",
+   "outlet": "mgoblue.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://nusports.com/news/2025/10/24/womens-volleyball-at-nebraska",
+   "date": "2025-10-24",
+   "event": "Northwestern",
+   "outlet": "nusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 17
+  },
+  {
+   "url": "https://gophersports.com/galleries/womens-volleyball/volleyball-vs-nebraska/7251",
+   "date": "2025-11-08",
+   "event": "at Minnesota",
+   "outlet": "gophersports.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.kstatesports.com/galleries/womens-volleyball/kstatevb-vs-nebraska-ncaa-tournament/4726",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "kstatesports.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://12thman.com/news/2025/12/14/volleyball-vs-nebraska-1214",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "12thman.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 25
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/nebraska-at-creighton-volleyball/4841",
+   "date": "2026-04-17",
+   "event": "at Creighton, spring exhibition",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://depaulbluedemons.com/galleries/womens-volleyball/volleyball-vs-nebraska-wintrust-9-4/1440",
+   "date": "2026-09-04",
+   "event": "at DePaul",
+   "outlet": "depaulbluedemons.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://golobos.com/news/2026/09/10/lobos-fall-in-straight-sets-at-no-1-nebraska",
+   "date": "2026-09-10",
+   "event": "New Mexico",
+   "outlet": "golobos.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://ramblinwreck.com/news/2026/09/12/ameritas-players-challenge-concludes-with-loss-to-no-1-nebraska",
+   "date": "2026-09-12",
+   "event": "Georgia Tech",
+   "outlet": "ramblinwreck.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gocreighton.com/galleries/womens-volleyball/volleyball-at-nebraska/4895",
+   "date": "2026-09-16",
+   "event": "Creighton",
+   "outlet": "gocreighton.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://goheels.com/galleries/womens-volleyball/vb-v-nebraska-9-18-26/10420",
+   "date": "2026-09-18",
+   "event": "North Carolina",
+   "outlet": "goheels.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://fgcuathletics.com/galleries?gallery=1344",
+   "date": "2026-09-20",
+   "event": "FGCU",
+   "outlet": "fgcuathletics.com",
+   "group": "opponent",
+   "status": "seen"
+  },
+  {
+   "url": "https://gopsusports.com/news/2026/10/01/womens-volleyball-vs-nebraska-92026",
+   "date": "2026-10-01",
+   "event": "at Penn State",
+   "outlet": "gopsusports.com",
+   "group": "opponent",
+   "status": "confirmed",
+   "count": 95
+  },
+  {
+   "url": "https://umterps.com/galleries/womens-volleyball/maryland-volleyball-vs-1-nebraska/8544",
+   "date": "2026-10-03",
+   "event": "at Maryland",
+   "outlet": "umterps.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://iuhoosiers.com/galleries/womens-volleyball/volleyball-vs-nebraska/8979",
+   "date": "2026-10-08",
+   "event": "at Indiana",
+   "outlet": "iuhoosiers.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://mgoblue.com/galleries/womens-volleyball/volleyball-vs-nebraska/9377",
+   "date": "2026-10-30",
+   "event": "at Michigan",
+   "outlet": "mgoblue.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://goducks.com/galleries/womens-volleyball/oregon-volleyball-vs-nebraska-11-7-26/2871",
+   "date": "2026-11-07",
+   "event": "at Oregon",
+   "outlet": "goducks.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://gohuskies.com/galleries/womens-volleyball/vb-washington-vs-nebraska/6572",
+   "date": "2026-11-08",
+   "event": "at Washington",
+   "outlet": "gohuskies.com",
+   "group": "opponent",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/tags/volleyball-day",
+   "date": "2023-08-29",
+   "event": "Volleyball Day in Nebraska vs Omaha",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 34
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/19680",
+   "date": "2023-09-22",
+   "event": "Fan and mascot set on the date of the Ohio State match",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 11
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/22998",
+   "date": "2024-10-25",
+   "event": "Illinois",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 11
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/23206",
+   "date": "2024-11-14",
+   "event": "Minnesota",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 6
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/23356",
+   "date": "2024-12-06",
+   "event": "Florida A&M, NCAA first round",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 5
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/23361",
+   "date": "2024-12-07",
+   "event": "Miami, NCAA second round",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/23442",
+   "date": "2024-12-15",
+   "event": "Wisconsin, NCAA regional final",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 3
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/26657",
+   "date": "2025-09-20",
+   "event": "Arizona",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 10
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/tags/350th-sellout",
+   "date": "2025-11-20",
+   "event": "Iowa",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 12
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/28077",
+   "date": "2025-12-05",
+   "event": "LIU, NCAA first round",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 6
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/28085",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 9
+  },
+  {
+   "url": "https://ucommphotos.unl.edu/index.php/media/28147",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "UNL Archive",
+   "group": "archive",
+   "status": "confirmed",
+   "count": 13
+  },
+  {
+   "url": "https://nebraska.rivals.com/news/sights-sounds-nebraska-spring-match-vs-wichita-state",
+   "date": "2023-04-29",
+   "event": "Wichita State, spring exhibition",
+   "outlet": "Rivals",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/nebraska-volleyball-2023-fan-day-photo-gallery/",
+   "date": "2023-08-19",
+   "event": "Red-White Scrimmage",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/amarillo-mullen-gallery-reds-prevail-in-nebraska-volleyball-scrimmage",
+   "date": "2023-08-19",
+   "event": "Red-White Scrimmage",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/amarillo-mullen-gallery-husker-volleyball-cruises-in-2023-opener",
+   "date": "2023-08-25",
+   "event": "Utah State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/multimedia/gallery-volleyball-day/collection_0c52933c-47b3-11ee-b7aa-ff7d40102c3a.html",
+   "date": "2023-08-30",
+   "event": "Omaha, Volleyball Day in Nebraska",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 50
+  },
+  {
+   "url": "https://www.klkntv.com/photos-over-90000-husker-fans-gather-for-volleyball-day-in-nebraska/",
+   "date": "2023-08-30",
+   "event": "Omaha, Volleyball Day in Nebraska",
+   "outlet": "klkntv.com",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-nebraska-practice-in-memorial-stadium-before-volleyball-day-in-nebraska/",
+   "date": "2023-08-30",
+   "event": "Nebraska practice in Memorial Stadium before Volleyball Day in Nebraska",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-record-breaking-volleyball-day-in-nebraska-in-memorial-stadium/",
+   "date": "2023-08-30",
+   "event": "Omaha, Volleyball Day in Nebraska",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-volleyball-day-in-nebraska",
+   "date": "2023-08-30",
+   "event": "Omaha, Volleyball Day in Nebraska",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/college/creighton/photos-nebraska-volleyball-hosts-creighton/collection_7eb05570-4cf6-11ee-adce-fbca71966216.html",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/amarillo-mullen-gallery-nebraska-volleyballs-win-over-creighton",
+   "date": "2023-09-06",
+   "event": "Creighton",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-vs-kentucky-volleyball",
+   "date": "2023-09-17",
+   "event": "Kentucky",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/nebraska-vb-vs-ohio-state-09-22-23/",
+   "date": "2023-09-22",
+   "event": "Ohio State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-sweeps-ohio-state",
+   "date": "2023-09-22",
+   "event": "Ohio State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-vs-minnesota",
+   "date": "2023-09-24",
+   "event": "Minnesota",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://www.purdueexponent.org/gallery/9-29-23-no-2-nebraska-3-no-17-purdue-2/collection_aafa802a-5f38-11ee-bf8e-d75673c543c9.html",
+   "date": "2023-09-29",
+   "event": "at Purdue",
+   "outlet": "purdueexponent.org",
+   "group": "media",
+   "status": "index",
+   "count": 20
+  },
+  {
+   "url": "https://statenews.com/multimedia/volleyball-vs-nebraska-10062023",
+   "date": "2023-10-06",
+   "event": "at Michigan State",
+   "outlet": "statenews.com",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-michigan-state/collection_54c39678-6a38-11ee-b6cb-038bf1fbac9b.html",
+   "date": "2023-10-13",
+   "event": "Michigan State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-beats-spartans-in-four-sets",
+   "date": "2023-10-13",
+   "event": "Michigan State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-penn-state-photos-10-14-23/",
+   "date": "2023-10-14",
+   "event": "Penn State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nittany-lions-volleyball-swept-in-lincoln",
+   "date": "2023-10-14",
+   "event": "Penn State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://dailynorthwestern.com/2023/10/22/uncategorized/captured-northwestern-womens-volleyball-falls-to-nebraska-in-three-sets/",
+   "date": "2023-10-18",
+   "event": "at Northwestern",
+   "outlet": "dailynorthwestern.com",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-wisconsin-photos-10-21-23/",
+   "date": "2023-10-21",
+   "event": "Wisconsin",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-wisconsin/collection_ef1713e4-707d-11ee-be00-c3b5ef34061e.html",
+   "date": "2023-10-21",
+   "event": "Wisconsin",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 33
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-downs-wisconsin",
+   "date": "2023-10-21",
+   "event": "Wisconsin",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/multimedia/gallery-nebraska-volleyball-vs-maryland/collection_947f76f6-7546-11ee-aa3f-2f9c08ce76f3.html",
+   "date": "2023-10-27",
+   "event": "Maryland",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 25
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-northwestern/collection_24f413f6-7ea0-11ee-b455-b753b1e07e7d.html",
+   "date": "2023-11-08",
+   "event": "Northwestern",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 47
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-downs-northwestern-in-four-sets",
+   "date": "2023-11-08",
+   "event": "Northwestern",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-illinois-photos-11-12-2023/",
+   "date": "2023-11-12",
+   "event": "Illinois",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-illinois/collection_e81b56e8-8272-11ee-9408-77678af0cf9e.html",
+   "date": "2023-11-12",
+   "event": "Illinois",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 31
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-3-illinois-1",
+   "date": "2023-11-12",
+   "event": "Illinois",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-michigan-photos-11-17-2023/",
+   "date": "2023-11-17",
+   "event": "Michigan",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-michigan/collection_edccdb00-85da-11ee-bb19-2f28ee775dd2.html",
+   "date": "2023-11-17",
+   "event": "Michigan",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-husker-volleyball-sweeps-michigan",
+   "date": "2023-11-17",
+   "event": "Michigan",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://dailyiowan.com/2023/11/19/photos-iowa-volleyball-vs-nebraska/",
+   "date": "2023-11-19",
+   "event": "at Iowa",
+   "outlet": "dailyiowan.com",
+   "group": "media",
+   "status": "confirmed",
+   "count": 20
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/huskers-volleyball-ncaa-1st-round-vs-liu-photos-12-01-23/",
+   "date": "2023-12-01",
+   "event": "LIU, NCAA first round",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-ncaa-nebraska-volleyball-playoffs-round-one/collection_3307b450-90d1-11ee-afb3-230e3dcce9aa.html",
+   "date": "2023-12-01",
+   "event": "LIU, NCAA first round",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-sweeps-long-island",
+   "date": "2023-12-01",
+   "event": "LIU, NCAA first round",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/huskers-volleyball-ncaa-tournament-2nd-round-vs-missouri-photos-12-02-23/",
+   "date": "2023-12-02",
+   "event": "Missouri, NCAA second round",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-ncaa-nebraska-volleyball-playoffs-second-round/collection_d4759b38-9197-11ee-b8cc-5362218d027a.html",
+   "date": "2023-12-02",
+   "event": "Missouri, NCAA second round",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 29
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-husker-volleyball-rolls-into-sweet-16",
+   "date": "2023-12-02",
+   "event": "Missouri, NCAA second round",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-3rd-round-ncaa-tournament-vs-georgia-tech-photos-12-07-23/",
+   "date": "2023-12-07",
+   "event": "Georgia Tech, NCAA regional semifinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-ncaa-nebraska-volleyball-regional-semifinal/collection_59599b1e-9540-11ee-899f-9b34f2f0ee76.html",
+   "date": "2023-12-07",
+   "event": "Georgia Tech, NCAA regional semifinal",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 38
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-4th-round-ncaa-tournament-vs-arkansas-photos-12-09-23/",
+   "date": "2023-12-09",
+   "event": "Arkansas, NCAA regional final",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-ncaa-nebraska-volleyball-regional-final/collection_d96954be-970e-11ee-b00b-0b66fac0341d.html",
+   "date": "2023-12-09",
+   "event": "Arkansas, NCAA regional final",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 32
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-3-razorbacks-1-nebraska-arkansas-volleyball",
+   "date": "2023-12-09",
+   "event": "Arkansas, NCAA regional final",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-ncaa-final-four-open-practice-photos-12-13-23/",
+   "date": "2023-12-13",
+   "event": "Nebraska Volleyball NCAA Final Four Open Practice Photos – 12/13/23",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-nebraska-volleyballs-open-practice-before-final-four",
+   "date": "2023-12-13",
+   "event": "Nebraska volleyball's open practice before Final Four",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-ncaa-final-four-vs-pitt-photos-12-14-23/",
+   "date": "2023-12-14",
+   "event": "Pittsburgh, NCAA semifinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-nebraska-takes-on-pittsburgh-in-ncaa-volleyball-tournament-final-four/collection_66db93da-9aba-11ee-9ab4-37bf90d7d0e5.html",
+   "date": "2023-12-14",
+   "event": "Pittsburgh, NCAA semifinal",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-ncaa-nebraska-volleyball-semifinals/collection_144ababc-9b0d-11ee-9f8d-c7887d8ee92e.html",
+   "date": "2023-12-14",
+   "event": "Pittsburgh, NCAA semifinal",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "confirmed",
+   "count": 30
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-final-four-fan-experience/collection_b29de306-9ae0-11ee-8321-cbe2c99db5f9.html",
+   "date": "2023-12-14",
+   "event": "Nebraska Volleyball Final Four Fan Experience",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/husker-volleyball-ncaa-national-championship-vs-texas-photos-12-17-23/",
+   "date": "2023-12-17",
+   "event": "Texas, NCAA championship",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-ncaa-nebraska-volleyball-championship/collection_81c7bc56-9d39-11ee-97f3-d31e9527f568.html",
+   "date": "2023-12-17",
+   "event": "Texas, NCAA championship",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 25
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-championship-fan-experience/collection_dca5f4b2-9d11-11ee-8939-efbba2a384f5.html",
+   "date": "2023-12-17",
+   "event": "Nebraska Volleyball Championship Fan Experience",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-womens-beach-volleyball-first-outdoor-match/collection_dffde440-d5a5-11ee-9689-dbfa3eaa93c3.html",
+   "date": "2024-02-27",
+   "event": "Nebraska Women's Beach Volleyball First Outdoor Match",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index"
+  },
+  {
+   "url": "https://kearneyhub.com/gallery/photos-nebraska-volleyball-sweep-the-denver-pioneers-in-kearney/collection_932ac83e-0a77-11ef-9736-97d1de20ff78.html",
+   "date": "2024-05-04",
+   "event": "Denver, spring match",
+   "outlet": "Kearney Hub",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-nebraska-volleyball-spring-match-vs-denver/collection_7d428d6c-0a41-11ef-964a-97e174169b0e.html",
+   "date": "2024-05-04",
+   "event": "Denver, spring match",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-red-and-white-match-photos-08-24-2024/",
+   "date": "2024-08-24",
+   "event": "Fan Day and Red-White Scrimmage",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/photos-nebraska-volleyball-ushers-in-season-with-annual-red-white-scrimmage/collection_7c9fd98b-4897-5c60-9024-3eb5f44b93b8.html",
+   "date": "2024-08-24",
+   "event": "Fan Day and Red-White Scrimmage",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-2024-nebraska-volleyballs-red-white-scrimmage/collection_1c1f78aa-6190-11ef-86c8-5f343766bede.html",
+   "date": "2024-08-24",
+   "event": "Fan Day and Red-White Scrimmage",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-2024-nebraska-volleyball-fan-day/",
+   "date": "2024-08-24",
+   "event": "Fan Day and Red-White Scrimmage",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://kykernel.com/103856/sports/photos-kentucky-volleyball-vs-nebraska/",
+   "date": "2024-08-27",
+   "event": "Kentucky",
+   "outlet": "kykernel.com",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-texas-am-cc-08-30-2024/",
+   "date": "2024-08-30",
+   "event": "Texas A&M-Corpus Christi",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-opens-home-season-with-a-sweep-01j6k857fr93",
+   "date": "2024-08-30",
+   "event": "Texas A&M-Corpus Christi",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-the-citadel-photos-09-05-2024/",
+   "date": "2024-09-05",
+   "event": "The Citadel",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-creighton-photos-09-10-2024/",
+   "date": "2024-09-10",
+   "event": "Creighton",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-creighton/collection_f4360006-6ff0-11ef-87f9-9fdf444cd323.html",
+   "date": "2024-09-10",
+   "event": "Creighton",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 19
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-arizona-state-photos-09-13-2024/",
+   "date": "2024-09-13",
+   "event": "Arizona State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-nebraska-volleyball-hosts-arizona-state/collection_e9b3ecec-7135-11ef-8c70-7f8747da1b85.html",
+   "date": "2024-09-13",
+   "event": "Arizona State",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-asu/collection_92137a74-7244-11ef-9b77-7ff0b4074800.html",
+   "date": "2024-09-13",
+   "event": "Arizona State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 16
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-wichita-state-photos/",
+   "date": "2024-09-14",
+   "event": "Wichita State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-wichita-state/collection_00ea32bc-72e5-11ef-8832-9fab71ab3fa0.html",
+   "date": "2024-09-14",
+   "event": "Wichita State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 20
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-stanford-photos-09-18-2024/",
+   "date": "2024-09-18",
+   "event": "Stanford",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/multimedia/gallery-nebraska-volleyball-vs-stanford/collection_676a89e2-7637-11ef-8cb3-1ffdb61f3bc8.html",
+   "date": "2024-09-18",
+   "event": "Stanford",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 19
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-ucla-photos-09-27-2024/",
+   "date": "2024-09-27",
+   "event": "UCLA",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/photos-nebraska-volleyball-opens-big-ten-play-against-ucla-sept-27/collection_219893dc-7d2b-11ef-9989-8b6b4cbf108b.html",
+   "date": "2024-09-27",
+   "event": "UCLA",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-usc-photos-09-29-2024/",
+   "date": "2024-09-29",
+   "event": "USC",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-usc/collection_197ef32c-7ee7-11ef-9b31-43a24729b1ef.html",
+   "date": "2024-09-29",
+   "event": "USC",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 21
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-iowa-photos-10-06-2024/",
+   "date": "2024-10-06",
+   "event": "Iowa",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-iowa/collection_565c3a54-843a-11ef-8861-5b88ea6a2730.html",
+   "date": "2024-10-06",
+   "event": "Iowa",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 19
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-v-purdue-photos-10-11-2024/",
+   "date": "2024-10-11",
+   "event": "Purdue",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-purdue/collection_0fd4e08c-8858-11ef-8faa-c30fb4bd48f6.html",
+   "date": "2024-10-11",
+   "event": "Purdue",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 20
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-rutgers-photos-10-12-2024/",
+   "date": "2024-10-12",
+   "event": "Rutgers",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/photos-nebraska-volleyball-hosts-rutgers-oct-12/collection_c8ce63dc-88e0-11ef-8264-3bd621ca303b.html",
+   "date": "2024-10-12",
+   "event": "Rutgers",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-illinois/collection_497fcd6c-935a-11ef-b734-e360b7b40fa0.html",
+   "date": "2024-10-25",
+   "event": "Illinois",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 23
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-michigan/collection_1591f322-9409-11ef-b354-c302c235a60d.html",
+   "date": "2024-10-26",
+   "event": "Michigan",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 16
+  },
+  {
+   "url": "https://dailyemerald.com/155046/multimedia/photos-the-university-of-nebraska-lincoln-cornhuskers-volleyball-defeat-the-university-of-oregon-ducks-3-0/",
+   "date": "2024-11-07",
+   "event": "at Oregon",
+   "outlet": "dailyemerald.com",
+   "group": "media",
+   "status": "confirmed",
+   "count": 21
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-minnesota-11-14-2024/",
+   "date": "2024-11-14",
+   "event": "Minnesota",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-minnesota/collection_367fad2e-a30c-11ef-971f-d7d2b2be14a9.html",
+   "date": "2024-11-14",
+   "event": "Minnesota",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 19
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-indiana-photos-11-16-2024/",
+   "date": "2024-11-16",
+   "event": "Indiana",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-indiana/collection_6859ec9c-a49c-11ef-bece-973ff1aa6944.html",
+   "date": "2024-11-16",
+   "event": "Indiana",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 20
+  },
+  {
+   "url": "https://dailyiowan.com/2024/11/21/photos-iowa-volleyball-vs-nebraska-2/",
+   "date": "2024-11-20",
+   "event": "at Iowa",
+   "outlet": "dailyiowan.com",
+   "group": "media",
+   "status": "confirmed",
+   "count": 18
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-wisconsin-photos-11-25-2024/",
+   "date": "2024-11-23",
+   "event": "Wisconsin, Senior Night",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-nebraska-volleyball-hosts-wisconsin/collection_d8201b88-a914-11ef-ae0c-5f7a66a4bde6.html",
+   "date": "2024-11-23",
+   "event": "Wisconsin, Senior Night",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-wisconsin/collection_66468330-aa18-11ef-baee-9bf83b28a409.html",
+   "date": "2024-11-23",
+   "event": "Wisconsin, Senior Night",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 18
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/ncaa-first-round-nebraska-v-florida-am-12-06-2024/",
+   "date": "2024-12-06",
+   "event": "Florida A&M, NCAA first round",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-florida-a-m/collection_6e294b1c-b44c-11ef-b50b-c36e65171236.html",
+   "date": "2024-12-06",
+   "event": "Florida A&M, NCAA first round",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 14
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/ncaa-volleyball-second-round-nebraska-v-miami-12-07-2024/",
+   "date": "2024-12-07",
+   "event": "Miami, NCAA second round",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-miami/collection_5c99a388-b514-11ef-b623-f339353f0588.html",
+   "date": "2024-12-07",
+   "event": "Miami, NCAA second round",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 16
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/volleyball-regionals-nebraska-v-dayton-photos-12-13-2024/",
+   "date": "2024-12-13",
+   "event": "Dayton, NCAA regional semifinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-dayton/collection_45c1f158-b9e0-11ef-8ef8-fb2eee101311.html",
+   "date": "2024-12-13",
+   "event": "Dayton, NCAA regional semifinal",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 15
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-volleyball-advances-to-the-elite-eight-01jf1xazt9mj",
+   "date": "2024-12-13",
+   "event": "Dayton, NCAA regional semifinal",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/volleyball-regionals-nebraska-v-wisconsin-photos-12-15-2024/",
+   "date": "2024-12-15",
+   "event": "Wisconsin, NCAA regional final",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-nebraska-volleyball-takes-on-wisconsin-in-the-ncaa-tournament/collection_34d0b978-bb17-11ef-910f-733a3be821b5.html",
+   "date": "2024-12-15",
+   "event": "Wisconsin, NCAA regional final",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-wisconsin/collection_36b996c6-bb33-11ef-92fe-b7941f3c5c0d.html",
+   "date": "2024-12-15",
+   "event": "Wisconsin, NCAA regional final",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 21
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-punch-their-ticket-to-the-final-four-in-louisville-01jf65bsk72x",
+   "date": "2024-12-15",
+   "event": "Wisconsin, NCAA regional final",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/ncaa-volleyball-championships-practice-day-photos-12-18-2024/",
+   "date": "2024-12-18",
+   "event": "NCAA semifinals practice day",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/photos-a-look-inside-nebraska-volleyballs-final-four-practice-dec-18/collection_8701282a-bd67-11ef-a510-f78efc8f0f96.html",
+   "date": "2024-12-18",
+   "event": "NCAA semifinals practice day",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-semifinal-practice/collection_42cc4dcc-bd87-11ef-b36e-b36a31c0c0f5.html",
+   "date": "2024-12-18",
+   "event": "NCAA semifinals practice day",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 8
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/ncaa-semi-finals-nebraska-v-penn-st-photos-12-19-2024/",
+   "date": "2024-12-19",
+   "event": "Penn State, NCAA semifinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/photos-nebraska-vs-penn-state-in-final-four-volleyball-match-dec-19/collection_5ab0c244-bdd5-11ef-b0df-77bf984c5efe.html",
+   "date": "2024-12-19",
+   "event": "Penn State, NCAA semifinal",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-penn-state/collection_9adc6c20-be7e-11ef-b6af-cb50cb5bc5dc.html",
+   "date": "2024-12-19",
+   "event": "Penn State, NCAA semifinal",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 19
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/john-cook-through-the-years/collection_bc43dcd6-df53-11ef-a529-f30daef733fd.html",
+   "date": "2025-01-30",
+   "event": "John Cook: Through the years",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/john-cook-photos-2-5-2025/",
+   "date": "2025-02-05",
+   "event": "John Cook Photos / 2/5/2025",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/dani-busboom-kelly-welcome-celebration-photos-2-6-2025/",
+   "date": "2025-02-07",
+   "event": "Dani Busboom-Kelly Welcome Celebration Photos / 2/6/2025",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-beach-volleyball-vs-ottawa-photos-03-04-2025/",
+   "date": "2025-03-05",
+   "event": "Nebraska Beach Volleyball vs. Ottawa Photos / 03/04/2025",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-kansas-photos-04-06-2025/",
+   "date": "2025-04-26",
+   "event": "Kansas, Husker Games spring match",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://nebraska.rivals.com/news/nebraska-volleyball-photos-from-spring-match-vs-kansas",
+   "date": "2025-04-26",
+   "event": "Kansas, Husker Games spring match",
+   "outlet": "Rivals",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery-nebraska-volleyball-vs-kansas/collection_f53ee41d-f468-48c3-981f-34f1380b7271.html",
+   "date": "2025-04-26",
+   "event": "Kansas, Husker Games spring match",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 14
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-husker-volleyball-wins-four-sets-over-kansas-in-spring-exhibition-01jstgyq36q7",
+   "date": "2025-04-26",
+   "event": "Kansas, Husker Games spring match",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-spring-volleyball-match-vs-south-dakota-state-05-03-2025/",
+   "date": "2025-05-03",
+   "event": "South Dakota State, spring match",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/collection_efcec659-dadb-4b88-a022-29327dfcc781.html",
+   "date": "2025-05-03",
+   "event": "South Dakota State, spring match",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_a0e18d51-65b3-477e-8827-2bdfc27e24f0.html",
+   "date": "2025-05-03",
+   "event": "South Dakota State, spring match",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-nebraska-volleyball-practice-no-1/",
+   "date": "2025-07-31",
+   "event": "Nebraska Volleyball Practice No. 1",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/nebraska-volleyball-red-white-match-photo-08-09-2025/",
+   "date": "2025-08-09",
+   "event": "Red-White Scrimmage with Fan Day",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-nebraska-volleyball-fan-day-2025/",
+   "date": "2025-08-09",
+   "event": "Red-White Scrimmage with Fan Day",
+   "outlet": "On3",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/red-tops-white-in-nebraska-volleyball-scrimmage-stats-concessions-prices-photos-cornhuskers-big-ten",
+   "date": "2025-08-09",
+   "event": "Red-White Scrimmage with Fan Day",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-alumni-volleyball-match-photos-08-16-2025/",
+   "date": "2025-08-16",
+   "event": "Alumni Match",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-2025-volleyball-squad-takes-win-in-alumni-match-01k2twjqnr90",
+   "date": "2025-08-16",
+   "event": "Alumni Match",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-pittsburgh-photos-08-22-2025/",
+   "date": "2025-08-22",
+   "event": "Pittsburgh, AVCA First Serve",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-take-game-one-of-avca-first-serve-in-front-of-a-sold-out-pba-crowd",
+   "date": "2025-08-22",
+   "event": "Pittsburgh, AVCA First Serve",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-stanford-photos-08-24-2025/",
+   "date": "2025-08-24",
+   "event": "Stanford, AVCA First Serve",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/football/collection_d19a4a2f-0d12-408d-8841-d218db789563.html",
+   "date": "2025-08-24",
+   "event": "Stanford, AVCA First Serve",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://lipscombmedia.com/?p=34995",
+   "date": "2025-08-29",
+   "event": "at Lipscomb",
+   "outlet": "lipscombmedia.com",
+   "group": "media",
+   "status": "confirmed",
+   "count": 17
+  },
+  {
+   "url": "https://kykernel.com/116862/sports/photos-no-1-nebraska-wins-3-2-over-no-7-uk-volleyball/",
+   "date": "2025-08-31",
+   "event": "Kentucky",
+   "outlet": "kykernel.com",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-wright-state-photos-09-06-2025/",
+   "date": "2025-09-05",
+   "event": "Wright State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/collection_c3a4db36-ea28-4529-a34c-7af0edb04890.html",
+   "date": "2025-09-05",
+   "event": "Wright State",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_f8fdec30-22f9-46ff-9158-8e6e32bf990b.html",
+   "date": "2025-09-05",
+   "event": "Wright State",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-wright-state/collection_dfad7c9f-8f0b-4998-b400-23f5023fc893.html",
+   "date": "2025-09-05",
+   "event": "Wright State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "confirmed",
+   "count": 10
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-sweep-wright-state-in-return-to-devaney-01k4ee8dzghx",
+   "date": "2025-09-05",
+   "event": "Wright State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-california-photos-09-07-2025/",
+   "date": "2025-09-07",
+   "event": "California",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_3e031c0e-aff3-4f2d-84f2-656cba8dcfe7.html",
+   "date": "2025-09-07",
+   "event": "California",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery-nebraska-volleyball-vs-california/collection_667882df-8063-4df0-a1a0-d9a705c1d4d0.html",
+   "date": "2025-09-07",
+   "event": "California",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 10
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-utah-photos-09-12-2025/",
+   "date": "2025-09-12",
+   "event": "Utah",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery-nebraska-volleyball-vs-utah/collection_f4b1a7d6-e482-4487-bb33-773ab608a868.html",
+   "date": "2025-09-12",
+   "event": "Utah",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 11
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-grand-canyon-photos-09-13-2025/",
+   "date": "2025-09-13",
+   "event": "Grand Canyon",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-grand-canyon/collection_8af9af3e-9537-4c62-875d-635ba2756c3d.html",
+   "date": "2025-09-13",
+   "event": "Grand Canyon",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 11
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-sweep-lopes-with-atypical-starting-lineup-01k535evk5b8",
+   "date": "2025-09-13",
+   "event": "Grand Canyon",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-creighton-photos-09-16-2025/",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/collection_9877134d-a6ad-4ede-9c11-fe494c2236ea.html",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_24dcefbc-a5dd-417f-ae9f-d4d384c1f9e9.html",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.centralnebraskatoday.com/2025/09/16/nebraska-at-creighton-photo-gallery/",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "Central Nebraska Today",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-creighton/collection_7510e30b-628a-442b-ac04-ad31f06fe1fd.html",
+   "date": "2025-09-16",
+   "event": "at Creighton",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 11
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/john-cook-statue-dedication-photos-09-18-2025/",
+   "date": "2025-09-19",
+   "event": "John Cook Statue Dedication Photos / 09/18/2025",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery-nebraska-volleyball-vs-arizona/collection_2cb05b08-50d5-4a6f-bc47-f64d39277920.html",
+   "date": "2025-09-20",
+   "event": "Arizona",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 10
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-michigan-photos-september-24-2025/",
+   "date": "2025-09-24",
+   "event": "Michigan",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-open-big-ten-play-with-sweep-over-michigan-01k5z84b9cw1",
+   "date": "2025-09-24",
+   "event": "Michigan",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-maryland-photos-september-27-2025/",
+   "date": "2025-09-27",
+   "event": "Maryland",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-middles-dominate-in-sweep-over-maryland-01k66khwqrv2",
+   "date": "2025-09-27",
+   "event": "Maryland",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-washington-photos-october-10-2025/",
+   "date": "2025-10-10",
+   "event": "Washington",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-volleyball-vs-washington/collection_a3935aec-1bf9-47c7-8ece-61d3224ecd34.html",
+   "date": "2025-10-10",
+   "event": "Washington",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-sweep-huskies-to-remain-undefeated-01k78pgt8eqa",
+   "date": "2025-10-10",
+   "event": "Washington",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://www.purdueexponent.org/multimedia/volleyball-purdue-loss-holloway/collection_e28d6867-77a6-4a16-89c8-63d5eb949709.html",
+   "date": "2025-10-12",
+   "event": "at Purdue",
+   "outlet": "purdueexponent.org",
+   "group": "media",
+   "status": "index",
+   "count": 16
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-northwestern-photos-october-24-2025/",
+   "date": "2025-10-24",
+   "event": "Northwestern",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-northwestern/collection_00714de1-24dd-480d-9278-e79d3fb8e49f.html",
+   "date": "2025-10-24",
+   "event": "Northwestern",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 27
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-nab-10th-straight-sweep-in-annual-pink-out-game-01k8chp8p181",
+   "date": "2025-10-24",
+   "event": "Northwestern",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-michigan-state-photos-october-25-2025/",
+   "date": "2025-10-25",
+   "event": "Michigan State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-michigan-state/collection_9006b3e7-5958-4fc8-b1ec-9cca9f0aad77.html",
+   "date": "2025-10-25",
+   "event": "Michigan State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 23
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-now-20-0-with-sweep-over-michigan-state-01k8f5g3vf9s",
+   "date": "2025-10-25",
+   "event": "Michigan State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "dead"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery-nebraska-volleyball-vs-oregon/collection_18aebf53-5e8d-4a4b-9d71-42cf03dd323b.html",
+   "date": "2025-11-02",
+   "event": "Oregon",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 33
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-vs-illinois-photos-november-6-2026/",
+   "date": "2025-11-06",
+   "event": "Illinois",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/collection_79ce58f9-efb1-4c44-b9d5-edcfbccc78ff.html",
+   "date": "2025-11-06",
+   "event": "Illinois",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-illinois/collection_8f865d2e-41e4-467e-82f1-05843e671daf.html",
+   "date": "2025-11-06",
+   "event": "Illinois",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 15
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-move-to-23-0-after-sweep-of-illinois-01k9e6vfqjhv",
+   "date": "2025-11-06",
+   "event": "Illinois",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-iowa-photos/",
+   "date": "2025-11-20",
+   "event": "Iowa",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery-volleyball-vs-iowa-hawkeyes/collection_f8ba4b33-cb6d-4291-9345-1c40b2c05225.html",
+   "date": "2025-11-20",
+   "event": "Iowa",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 10
+  },
+  {
+   "url": "https://www.idsnews.com/article/2025/11/photos-iu-volleyball-falls-to-nebraska",
+   "date": "2025-11-22",
+   "event": "at Indiana",
+   "outlet": "Indiana Daily Student",
+   "group": "media",
+   "status": "confirmed",
+   "count": 9
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-penn-state-hail-varsity/",
+   "date": "2025-11-28",
+   "event": "Penn State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-penn-state/collection_e7806c98-2a2c-4f63-9e34-ccd8905af1a6.html",
+   "date": "2025-11-28",
+   "event": "Penn State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 12
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-sweep-penn-state-in-blackout-at-the-bob-01kb6p68bsqy",
+   "date": "2025-11-28",
+   "event": "Penn State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-ohio-state-on-senior-night-hail-varsity/",
+   "date": "2025-11-29",
+   "event": "Ohio State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-ohio-state/collection_abd49db4-c0db-443f-b829-1db3956312a7.html",
+   "date": "2025-11-29",
+   "event": "Ohio State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 10
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-complete-perfect-30-0-season-01kb9j01cyse",
+   "date": "2025-11-29",
+   "event": "Ohio State",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-long-island-photos/",
+   "date": "2025-12-05",
+   "event": "LIU, NCAA first round",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-liu/collection_b1a8ef10-b6f4-4da2-a306-71ff2f702402.html",
+   "date": "2025-12-05",
+   "event": "LIU, NCAA first round",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 23
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-breeze-past-long-island-advance-to-round-two-of-ncaa-tournament-01kbrwc1w19z",
+   "date": "2025-12-05",
+   "event": "LIU, NCAA first round",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-kansas-state-to-move-on-to-regionals-photos/",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/collection_34a54592-f5b6-452a-b578-0f4b17a3c647.html",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://journalstar.com/sports/huskers/volleyball/collection_f6f3b0ca-3551-4198-a4a2-12cfaaa72e25.html",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_a7355eaf-ba86-4922-9c8b-5128837bc2c5.html",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-kansas-state/collection_9aaad726-56e1-45b7-959d-49c901ad177a.html",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 22
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-advance-to-sweet-16-in-ncaa-tournament-01kbvckfdaep",
+   "date": "2025-12-06",
+   "event": "Kansas State, NCAA second round",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-blast-past-kansas-in-sweet-sixteen-photos/",
+   "date": "2025-12-12",
+   "event": "Kansas, NCAA regional semifinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-kansas/collection_b51a21c9-85e3-48e3-ad6c-6a0427e71536.html",
+   "date": "2025-12-12",
+   "event": "Kansas, NCAA regional semifinal",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 32
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-nebraska-makes-easy-work-of-no-16-kansas-in-regional-semifinal-01kcb309ngzx",
+   "date": "2025-12-12",
+   "event": "Kansas, NCAA regional semifinal",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraskas-season-ends-with-texas-am-photos/",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_c0c47980-628f-48a9-8688-d32b310d4462.html",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-texas-a-m/collection_592d2919-9a07-4f04-a254-bd3d13769cdd.html",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-season-ends-in-regional-final-01kcfnx6vma8",
+   "date": "2025-12-14",
+   "event": "Texas A&M, NCAA regional final",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-ottawa-in-beach-volleyball-5-0-photo-gallery/",
+   "date": "2026-02-24",
+   "event": "Nebraska Sweeps Ottawa in Beach Volleyball 5-0 / Photo Gallery",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-beach-volleyball-takes-the-win-against-wayne-state-hail-varsity/",
+   "date": "2026-02-28",
+   "event": "Nebraska Beach Volleyball Takes the Win Against Wayne State / Hail Varsity",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-iowa-state-photos-hail-varsity/",
+   "date": "2026-04-11",
+   "event": "Iowa State, spring exhibition",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-iowa-state/collection_75d45e8d-cf58-4902-885b-4412bd47dd25.html",
+   "date": "2026-04-11",
+   "event": "Iowa State, spring exhibition",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 16
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-plays-creighton-in-spring-match-photo-gallery/",
+   "date": "2026-04-17",
+   "event": "at Creighton, spring exhibition",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-creighton/collection_03ae17e8-e650-46e8-845a-8c207861307a.html",
+   "date": "2026-04-17",
+   "event": "at Creighton, spring exhibition",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 29
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-northern-colorado-in-spring-match-in-chadron-photo-gallery/",
+   "date": "2026-04-25",
+   "event": "Northern Colorado, spring exhibition",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://rapidcityjournal.com/news/community/chadron/sports/article_14e0c660-b7c3-534a-a680-f7ef1d6f052d.html",
+   "date": "2026-04-25",
+   "event": "Northern Colorado, spring exhibition",
+   "outlet": "rapidcityjournal.com",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-red-white-game-photos-hail-varsity/",
+   "date": "2026-08-16",
+   "event": "Red-White Scrimmage",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-red-team-gets-advantage-over-white-in-nebraska-volleyball-s-annual-red-white-scrimmage-01m06s1f0h1c",
+   "date": "2026-08-16",
+   "event": "Red-White Scrimmage",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-unlv-at-the-player-era-showcase/",
+   "date": "2026-08-29",
+   "event": "UNLV",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-texas-in-the-players-era-showcase/",
+   "date": "2026-08-30",
+   "event": "Texas",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-sweeps-south-dakota-state-photos/",
+   "date": "2026-09-02",
+   "event": "at South Dakota State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-south-dakota-state/collection_4602e8ff-b661-480d-abfe-ecba5e29edf3.html",
+   "date": "2026-09-02",
+   "event": "at South Dakota State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-sweeps-depaul-photo-gallery/",
+   "date": "2026-09-04",
+   "event": "at DePaul",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-vs-missouri-play-stopped-from-condensation-on-court-photos/",
+   "date": "2026-09-06",
+   "event": "Missouri at Wrigley Field",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_050f3555-513e-4bf9-b5a5-152519380b4e.html",
+   "date": "2026-09-06",
+   "event": "Missouri at Wrigley Field",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/crews-are-putting-the-finishing-touches-on-devaney-a-head-of-first-home-match-photo-gallery/",
+   "date": "2026-09-09",
+   "event": "Crews Are Putting the Finishing Touches On Devaney A Head Of First Home Match / Photo Gallery",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-new-mexico-photo-gallery/",
+   "date": "2026-09-10",
+   "event": "New Mexico",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-new-mexico/collection_11bb04ca-b940-4e37-b91f-20d117987065.html",
+   "date": "2026-09-10",
+   "event": "New Mexico",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-sweeps-no-20-baylor-photo-gallery/",
+   "date": "2026-09-11",
+   "event": "Baylor",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-baylor/collection_ff216ae4-1675-4f50-a060-a35d7731cc48.html",
+   "date": "2026-09-11",
+   "event": "Baylor",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 26
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-swats-georgia-tech-3-1-photo-gallery/",
+   "date": "2026-09-12",
+   "event": "Georgia Tech",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-georgia-tech/collection_822a5f35-2518-43fe-b592-1156bf8e0867.html",
+   "date": "2026-09-12",
+   "event": "Georgia Tech",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 27
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-sweeps-no-20-creighton-photo-gallery/",
+   "date": "2026-09-16",
+   "event": "Creighton",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-creighton/collection_125e02d9-ba31-4b01-908d-fa503ead6ed6.html",
+   "date": "2026-09-16",
+   "event": "Creighton",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 32
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-beats-no-25-north-carolina-4-1-photo-gallery/",
+   "date": "2026-09-18",
+   "event": "North Carolina",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-north-carolina/collection_ed5589c2-7e82-42aa-9f8a-29dd21e66ff8.html",
+   "date": "2026-09-18",
+   "event": "North Carolina",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 32
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-beats-fgcu-4-1-photo-gallery/",
+   "date": "2026-09-20",
+   "event": "FGCU",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-fgcu/collection_701d1789-3d19-458e-8baf-630f16eeadd8.html",
+   "date": "2026-09-20",
+   "event": "FGCU",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-sweeps-missouri-in-rescheduled-wrigley-match-photo-gallery/",
+   "date": "2026-09-23",
+   "event": "Missouri, rescheduled",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-missouri/collection_7936d296-8e20-4b76-b7ba-19dfa6b9212e.html",
+   "date": "2026-09-23",
+   "event": "Missouri, rescheduled",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 25
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-husker-volleyball-sweeps-mizzou-in-wrigley-make-up-match-01m38hh5648a",
+   "date": "2026-09-23",
+   "event": "Missouri, rescheduled",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-rutgers/collection_1e8df990-9496-4a0c-9229-65ef776c611b.html",
+   "date": "2026-09-25",
+   "event": "Rutgers",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "confirmed",
+   "count": 17
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-ohio-state-photo-gallery/",
+   "date": "2026-09-26",
+   "event": "Ohio State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-ohio-state/collection_566979ce-bb1c-41f1-9b1e-eb56f574d032.html",
+   "date": "2026-09-26",
+   "event": "Ohio State",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 28
+  },
+  {
+   "url": "https://onwardstate.com/2026/10/05/photo-story-penn-state-womens-volleyball-takes-on-nebraska-and-iowa/",
+   "date": "2026-10-01",
+   "event": "at Penn State",
+   "outlet": "onwardstate.com",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.idsnews.com/article/2026/10/indiana-volleyball-nebraska-iu-tatum-big-ten",
+   "date": "2026-10-08",
+   "event": "at Indiana",
+   "outlet": "Indiana Daily Student",
+   "group": "media",
+   "status": "confirmed",
+   "count": 12
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-sweeps-no-7-wisconsin-photo-gallery/",
+   "date": "2026-10-10",
+   "event": "Wisconsin",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-wisconsin/collection_95fb1bc5-e01b-4b75-8da3-be681cd1c3ad.html",
+   "date": "2026-10-10",
+   "event": "Wisconsin",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 46
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-murray-dominates-as-the-huskers-sweep-wisconsin-01m4mbpe4r1g",
+   "date": "2026-10-10",
+   "event": "Wisconsin",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/no-1-nebraska-beats-no-13-purdue-3-1-photo-gallery/",
+   "date": "2026-10-17",
+   "event": "Purdue",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/multimedia/gallery-nebraska-volleyball-vs-purdue/collection_c87452ff-3838-4f43-9247-b491e837cd0f.html",
+   "date": "2026-10-17",
+   "event": "Purdue",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 49
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-volleyball-sweeps-ucla-photo-gallery/",
+   "date": "2026-10-22",
+   "event": "UCLA",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-ucla/collection_3834e0c5-d916-43b4-a978-8afd145e0bdf.html",
+   "date": "2026-10-22",
+   "event": "UCLA",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 24
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-volleyball-sweeps-usc-for-the-pink-match-photo-gallery/",
+   "date": "2026-10-24",
+   "event": "USC",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-usc/collection_90fdd7aa-3004-4d3f-ae47-aff83853b94f.html",
+   "date": "2026-10-24",
+   "event": "USC",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 30
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-beats-michigan-3-1-photo-gallery-2/",
+   "date": "2026-10-30",
+   "event": "at Michigan",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-takes-down-michigan-state-3-1-photo-gallery/",
+   "date": "2026-10-31",
+   "event": "at Michigan State",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://dailyemerald.com/194425/photo/photos-the-no-1-ranked-nebraska-cornhuskers-volleyball-defeat-no-12-ranked-oregon-ducks-in-straight-sets/",
+   "date": "2026-11-07",
+   "event": "at Oregon",
+   "outlet": "dailyemerald.com",
+   "group": "media",
+   "status": "confirmed",
+   "count": 35
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-volleyball-sweeps-no-25-illinois-photo-gallery/",
+   "date": "2026-11-12",
+   "event": "Illinois",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-illinois/collection_df35c7da-bcdb-4421-9252-4ccc5a431a60.html",
+   "date": "2026-11-12",
+   "event": "Illinois",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 40
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-volleyball-sweeps-iowa-on-senior-night-photo-gallery/",
+   "date": "2026-11-14",
+   "event": "Iowa, Senior Night",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/multimedia/gallery-nebraska-volleyball-senior-night-ceremony/collection_32428121-122f-40b1-b9b6-ab1680d535ae.html",
+   "date": "2026-11-14",
+   "event": "Iowa, Senior Night",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 18
+  },
+  {
+   "url": "https://www.dailynebraskan.com/multimedia/gallery-nebraska-volleyball-vs-iowa/collection_b484a03e-5044-410a-9145-cc88290d6f5d.html",
+   "date": "2026-11-14",
+   "event": "Iowa, Senior Night",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 49
+  },
+  {
+   "url": "https://www.si.com/college/nebraska/volleyball/gallery-huskers-make-quick-work-of-hawkeyes-on-senior-night-01m7emq6z43h",
+   "date": "2026-11-14",
+   "event": "Iowa, Senior Night",
+   "outlet": "SI",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/no-1-nebraska-volleyball-beats-minnesota-4-1-photo-gallery/",
+   "date": "2026-11-17",
+   "event": "Minnesota",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.dailynebraskan.com/gallery/gallery-nebraska-volleyball-vs-minnesota/collection_6183aaa1-cf69-4587-9e97-a44c61ab6107.html",
+   "date": "2026-11-17",
+   "event": "Minnesota",
+   "outlet": "Daily Nebraskan",
+   "group": "media",
+   "status": "index",
+   "count": 34
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-indiana-at-big-ten-photo-gallery/",
+   "date": "2026-11-22",
+   "event": "Indiana, Big Ten Tournament quarterfinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.idsnews.com/article/2026/11/indiana-volleyball-nebraska-big-ten-tournament-photos",
+   "date": "2026-11-22",
+   "event": "Indiana, Big Ten Tournament quarterfinal",
+   "outlet": "idsnews.com",
+   "group": "media",
+   "status": "confirmed",
+   "count": 11
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-rolls-past-purdue-3-1-photo-gallery/",
+   "date": "2026-11-24",
+   "event": "Purdue, Big Ten Tournament semifinal",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://www.purdueexponent.org/multimedia/purdue-volleyball-big-ten-tournament-nebraska-volleyball/collection_d4393e49-bc98-40ba-9342-f35103717820.html",
+   "date": "2026-11-24",
+   "event": "Purdue, Big Ten Tournament semifinal",
+   "outlet": "purdueexponent.org",
+   "group": "media",
+   "status": "index",
+   "count": 16
+  },
+  {
+   "url": "https://hurrdatsports.com/hailvarsity/volleyball/photos/nebraska-volleyball-sweeps-wisconsin-in-big-ten-championship-final-photo-gallery/",
+   "date": "2026-11-25",
+   "event": "Wisconsin, Big Ten Tournament final",
+   "outlet": "Hail Varsity",
+   "group": "media",
+   "status": "confirmed"
+  },
+  {
+   "url": "https://journalstar.com/image_8a04fbe0-ce0a-4a2a-be7f-c3ca3b84bb3a.html",
+   "date": "",
+   "event": "A single image page captioned \"The Nebraska Cornhuskers celebrate Wednesday, Nov. 25, 2026, after winning the Big Ten Volleyball Tournament championship game\"",
+   "outlet": "Journal Star",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://nebraska.tv/sports/big-red-rundown/gallery/huskers-bounce-back-with-quick-work-of-shockers",
+   "date": "",
+   "event": "Article pages in gallery form, for example \"Huskers bounce back with quick work of Shockers\"",
+   "outlet": "NTV",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/collection_22bf5c1b-3da6-572c-8a81-83c054a14c7f.html",
+   "date": "",
+   "event": "Nebraska volleyball hosts Purdue",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_6c1f6df8-9b33-4bdb-835b-a4136c343335.html",
+   "date": "",
+   "event": "Nebraska volleyball hosts Penn State",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_74ee0862-671e-49fd-99e5-a8f72279b995.html",
+   "date": "",
+   "event": "Nebraska volleyball hosts Illinois",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_8a88e6e9-41af-45e5-80d9-b6a65dacac91.html",
+   "date": "",
+   "event": "Nebraska volleyball hosts Minnesota",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/collection_f9019422-6ae2-4c3b-ad19-9da17bdfc2fe.html",
+   "date": "",
+   "event": "Nebraska volleyball hosts Michigan",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://omaha.com/sports/huskers/volleyball/photos-our-favorite-photos-from-the-2023-nebraska-volleyball-season/collection_b408feb2-ac31-11ee-9729-4f1aac1babc9.html",
+   "date": "",
+   "event": "Our favorite photos from the 2023 Nebraska volleyball season",
+   "outlet": "World-Herald",
+   "group": "media",
+   "status": "seen"
+  },
+  {
+   "url": "https://www.on3.com/teams/nebraska-cornhuskers/news/photo-gallery-nebraska-volleyball-2024-dream-team-camp/",
+   "date": "",
+   "event": "Nebraska Volleyball 2024 Dream Team Camp",
+   "outlet": "On3",
+   "group": "media",
+   "status": "seen"
+  }
+ ]
+}

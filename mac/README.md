@@ -297,7 +297,7 @@ Everything Photo Browser for Mac does is in its menus, acting on the pane you're
   Duplicates…, **Edit Photo… ⌘E**, **Paste Edits…**, **Make Collage…**, then
   the tools in groups: **Adjust ▸** (Crop, Rotate, Convert WebP to JPEG), **Retouch ▸** (AI Upscale 2×, Erase
   Area, Remove Watermark, Remove Objects), **Video ▸** (**Stitch Videos**, Export All Frames, Upscale Video), **CapCut ▸**, **AI ▸** (Edit / Create with AI, Astria.ai Browser, Make AI Model, AI Models),
-  **Download ▸** (SimpCity, Instagram, Facebook, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net).
+  **Download ▸** (SimpCity, Instagram, Facebook, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net, Nebraska Volleyball Photos).
 - **Window** — Minimize, Zoom, Bring All to Front, and every viewer and tool window that's open. A click on the
   app's Dock icon does the same as Bring All to Front: every window — Edit with AI, viewers, downloaders —
   comes in front of other apps' windows.
@@ -1498,6 +1498,33 @@ folder, and Drive gives less about its dates that way).
 
 This is different from the iPhone app, which shows Drive in a browser inside the app. On the Mac, Google's own
 sign-in in your own browser is the supported way, so that's what's used.
+
+### Download every Nebraska Volleyball photo (`nebraska_volleyball_window.py`, `nebraska_volleyball.py`)
+
+File ▸ Download ▸ **Download Nebraska Volleyball Photos…** (also in a folder's right-click ▸ Download ▸).
+
+- **What it goes through**: the 440 galleries listed in `nebraska_volleyball_galleries.json` — Nebraska Athletics'
+  own (huskers.com, indoor and beach), opponents' official galleries, the university photo archive, and
+  newspapers' and other media albums, January 2023 to November 2026. Tick the groups you want; **Download** does
+  the rest, in date order. **Look for galleries newer than the list** also asks Nebraska's site for anything
+  published since.
+- **Where the photos go**: one folder, `Nebraska Volleyball`, at the top of the drive you ran it from
+  (**Change…** picks another). Files are named `2023-08-25 Utah State - Huskers 001.jpg`, so the folder sorts by
+  match, and every photo is tagged **volleyball**.
+- **Highest resolution**: the original file where the site's address leads to one (on Nebraska's site that's the
+  photographer's file), otherwise the largest size the page offers. Nothing is re-saved or shrunk.
+- **Dates and captions**: a photo's own capture date and caption are kept. Where a photo has none, the date of
+  the match (or the gallery's date) and the gallery's caption for it are written in — this needs ExifTool
+  (`brew install exiftool`); without it the window says so.
+- **Safe to run again**: photos already in the folder are skipped (the folder keeps a hidden record), nothing is
+  overwritten, and **Try Failed Again** goes back to galleries that couldn't be read or lost photos. **Download
+  Selected** does just the galleries you highlight; **Open Gallery Page** opens one in your browser.
+- **The browser panel** appears on the right only for sites that need a real browser (some school sites build
+  their galleries by script or refuse anything else). If a site shows a "verify you're human" check, answer it
+  there — the download waits. Some pages (subscriber-only galleries, links the list could only see, photo
+  stores) may stay unread; they're listed with the reason.
+- Everything in the list is a lot of photos — tens of gigabytes. Start with Nebraska's own group if space is
+  tight.
 
 ### Download a model's sets and movies from WeAreHairy (`wearehairy_downloader.py`, `wearehairy.py`)
 

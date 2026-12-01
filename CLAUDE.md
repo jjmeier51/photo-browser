@@ -612,6 +612,21 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   (`Shop.sold_view`); SOLD band, Show For sale / Sold filter, tagged "sold". **Upscaling is a choice**
   (`mac/upscale_methods.py`: each AI model of the installed upscaler, or Clean / Sharp / Soft; 2–4×; texture kept;
   Preview… side by side) — `social.Options.method/factor/texture`. Never run against depop.com. §7.4g, §7.4g-2, §7.4g-3.
+- **Nebraska Volleyball photos in Photo Browser for Mac** (Mac only) — File ▸ Download ▸ / a folder's Download ▸
+  **Download Nebraska Volleyball Photos…** (`mac/nebraska_volleyball.py`, `mac/nebraska_volleyball_window.py`): every
+  gallery on **the list that ships as data** (`mac/nebraska_volleyball_galleries.json`: 440 galleries 2023–2026 in
+  four groups — Nebraska's own, opponents', the university archive, media; add a gallery by adding a line) gone
+  through, each photo into the one `Nebraska Volleyball` folder at the top of the drive (`nv.home`), tagged
+  "volleyball", named `<date> <event> - <outlet> NNN`. **Pages are read by what they are** (`read_page`: the
+  huskers-style site's own gallery data, schema.org gallery data, one `<figure>` per photo, the archive's grids,
+  else the data a script-built page was sent) — don't add a reader for one site's markup. **Highest resolution =
+  the original the address names first** (`bare`: a resizer's base64 source, transforms / size suffix / resize query
+  dropped), then the widest listed, measured (`Run.fetch`); never re-encoded. **Keep, else fill in**: a file's own
+  capture date and caption stay; a missing one is written — match date from the list, else the gallery's; the
+  gallery's caption (`keep_caption`, then `simpcity.apply_date`). Requests say who they are (`HEAD`) — never a
+  browser's name; a site that refuses is read in the window's browser panel, where **the person** answers any
+  check. Record `.nebraska-volleyball.json` (photo → file; galleries read whole). Sidearm sites' real data has not
+  been seen. §7.4k.
 - **WeAreHairy in Photo Browser for Mac** (Mac only) — right-click a folder ▸ Download ▸ Download from WeAreHairy…
   (`mac/wearehairy_downloader.py`, `mac/wearehairy.py`): a model's photo sets and movies from the person's own
   membership. **A browser they sign in to themselves; every file by that browser's own download** (the Fanfix rules:

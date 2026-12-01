@@ -588,6 +588,10 @@ def install(win, sf) -> None:
     dl.addSeparator()
     act(dl, "Browse taylorpictures.net…", lambda: pane().open_taylor(folder_target()), None, None,
         "Albums go to “Taylor Swift” at the top of the drive, wherever you are")
+    act(dl, "Download Nebraska Volleyball Photos…",
+        lambda: sf.open_nebraska_volleyball(folder_target() or pane().location, win), None, None,
+        "Every Nebraska volleyball gallery on the app's list, 2023–2026 — each photo at its highest resolution "
+        "into “Nebraska Volleyball” at the top of the drive, tagged “volleyball”")
 
     # -- Window
     w = each("Window")

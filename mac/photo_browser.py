@@ -1025,6 +1025,35 @@ def open_wearehairy(folder: str, parent: QWidget | None = None) -> None:
     win.show()
 
 
+_NEBRASKA_WINDOWS: list = []
+
+
+def open_nebraska_volleyball(near: str | None = None, parent: QWidget | None = None) -> None:
+    """Download ▸ "Download Nebraska Volleyball Photos…": every gallery on the list that ships with the app
+    (nebraska_volleyball_galleries.json — Nebraska Athletics' own, opponents', the university archive, media
+    albums) gone through, and each photo put at its highest resolution into the one `Nebraska Volleyball` folder —
+    at the top of the drive `near` is on — tagged "volleyball" (nebraska_volleyball_window.py)."""
+    import nebraska_volleyball as nv
+    import nebraska_volleyball_window
+    for w in _NEBRASKA_WINDOWS:
+        w.raise_()
+        w.activateWindow()
+        return
+    settings = app_identity.settings()
+    folder = nv.home(near, str(settings.value("nebraska/folder") or ""))
+    if not folder:
+        QMessageBox.information(parent, "Nebraska Volleyball Photos",
+                                "Open the drive (or a folder) the photos should go to first — they're kept in "
+                                f"“{nv.FOLDER_NAME}” at the top of it.")
+        return
+    win = nebraska_volleyball_window.NebraskaVolleyballWindow(folder, tags=tag_store())
+    win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    win.finished.connect(lambda _dest, files: files and (tags_changed(), sizer().clear()))
+    win.destroyed.connect(lambda _=None, w=win: _NEBRASKA_WINDOWS.remove(w) if w in _NEBRASKA_WINDOWS else None)
+    _NEBRASKA_WINDOWS.append(win)
+    win.show()
+
+
 _GDRIVE_WINDOWS: list = []
 
 
@@ -8660,6 +8689,8 @@ class Pane(QWidget):
         dl.addAction("Download from Google Drive…", lambda: open_gdrive(folder, self.window()))
         dl.addSeparator()
         dl.addAction("Browse taylorpictures.net…", lambda: self.open_taylor(folder))   # (→ the drive's Taylor Swift)
+        dl.addAction("Download Nebraska Volleyball Photos…",                           # (→ its Nebraska Volleyball)
+                     lambda: open_nebraska_volleyball(folder, self.window()))
         ai = menu.addMenu("AI")
         ai.addAction("Create with AI…", lambda: self.ai_create(folder))
         ai.addAction("Astria.ai Browser…", lambda: self.astria_browser(folder))
