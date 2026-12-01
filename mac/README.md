@@ -372,7 +372,12 @@ M4V can be edited; GIF, WebM, AVI and MKV can't hold these tags and are left out
 ### Thumbnails
 
 Each photo and video is rendered once, at one size (512 px), and that one thumbnail is drawn at
-whatever icon size the slider is on — so resizing is instant, nothing re-renders. Thumbnails are kept
+whatever icon size the slider is on — so resizing is instant, nothing re-renders. **Pinch** on the
+trackpad, or hold ⌘ and scroll, to make them bigger or smaller right where you're looking (⌘+ / ⌘− and the
+slider still work). While a thumbnail is on its way its tile shows a quiet square in its place, and the
+picture fades in when it arrives — no file icons that turn into photos, nothing jumping (with Reduce Motion
+on in System Settings ▸ Accessibility it simply appears). The tile under the pointer is softly highlighted.
+Thumbnails are kept
 on disk in `~/Library/Caches/PhotoBrowser/MacThumbs/` (keyed by path and date, so an edited
 file gets a fresh one) and come straight back on the next launch. Opening a folder renders what's on
 screen first and then the rest of the listing in the background, so scrolling finds them ready.

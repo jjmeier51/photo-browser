@@ -195,6 +195,10 @@ actions the app makes no network calls.
   right-click menu is the folder's whole menu (`_bubble_menu` → `_item_menu`, with `Pane._acting_on` standing in
   for the selection). Bubbles are a size up at the drive's top (`Listing.top`, `highlight_strip.HOME`) and play
   GIF covers (the delegate passes its tile to `folder_picture`).
+  **Thumbnails arrive softly** (§6bj): a tile waiting for its thumbnail draws `draw_placeholder` (the file icon
+  only when `Thumbnails.failed`), the picture fades in over `Thumbnails.FADE` (`opacity`; repaints through the
+  `fading` signal, never `ready`; off with Reduce Motion — `reduce_motion()`); pinch / ⌘-scroll on the grid
+  move the size slider (`Pane.zoom_gesture`, `resize_thumbnails`); the icon view's pointer tile is hovered.
   **Export All Frames warms the cache as it goes** (`export_all(on_frames=)` → `Thumbnails.warm`, own 2-thread pool,
   disk only; the window says "Thumbnails ready.") — §6aq-2.
   Photo Browser for Mac's **true grid**: the Photo Grid (⌘3) and icon view at minimum spacing (`Pane.tight()`, View ▸ Tight

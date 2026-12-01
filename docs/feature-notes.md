@@ -2495,6 +2495,48 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bj. Mac: thumbnails arrive softly, pinch to resize, hover on tiles (Dec 1, 2026)
+
+**Asked for:** "Research UI/UX improvements to modernize the Mac app and enhance its UI/UX, look & feel,
+usability and performance."
+
+**What the research said.** Two threads. (1) Perceived speed in an image grid comes from reserving each
+picture's place and showing a quiet stand-in until it loads — the dominant-colour / placeholder technique
+(WordPress's performance team, Drupal's Color Thief module, image-placeholder guides: "a CSS shimmer skeleton
+for grids", "set width and height to prevent layout shift"). The Mac grid drew each file's generic Finder icon
+until its thumbnail came and then swapped it for the photo — a different shape and colour, so a fresh folder
+flickered tile by tile. (2) Current macOS (Tahoe reviews in MacStories and Six Colors; Apple's WWDC25 design
+talk) keeps Finder's and Photos' look restrained — the modern feel is in quiet hover states, soft transitions
+and direct manipulation (Photos' pinch to resize the grid), not glass for its own sake. The app already had
+the rest of the list from earlier rounds (toasts and undo §6ak, filter chips and history §6bg, type-to-select —
+Qt's own, confirmed working).
+
+**A placeholder where a thumbnail is coming** (`draw_placeholder`): icon view draws a faint rounded square the
+size of the picture's square (2 px corners in a tight grid) instead of the file icon; the Photos view's tile
+grey already is one, so it no longer draws an icon there. A file that was tried and has no thumbnail —
+`Thumbnails.failed`, a cached `None` — still gets its file icon, so "coming" and "can't" look different.
+
+**Fade-in** (`Thumbnails.opacity`, `_arrived`, `fading`, `FADE` = 0.18 s eased): `_done` notes when a
+thumbnail arrives; the delegates draw it at that opacity over the placeholder; a 16 ms timer emits `fading`
+— connected only to the panes' grid viewports, never `ready` (which also refreshes the highlight strips) —
+and stops as soon as nothing is fading. At most 400 arrivals are tracked at once (a huge prefetch simply
+appears). Folder covers don't fade. **Reduce Motion** (`reduce_motion()`: `defaults read
+com.apple.universalaccess reduceMotion`, read once; `PHOTO_BROWSER_REDUCE_MOTION` forces it) turns the fade off.
+
+**Pinch and ⌘-scroll to resize** (`Pane.zoom_gesture`, `resize_thumbnails`): on the grid's viewport, a trackpad
+`ZoomNativeGesture` accumulates until it's worth a step (`PINCH_STEP` 0.06 → 12 px of the size slider); ⌘ +
+wheel (Qt's Control modifier) steps 12 px a notch. Both move **the size slider** — so the size is remembered
+per pane and ⌘+ / ⌘− stay in step — and keep the tile under the pointer in view. Plain scrolling is untouched;
+list view ignores it.
+
+**Hover** (`GridView`: mouse tracking + `WA_Hover`): icon view backs the pointer's tile with a faint rounded
+square like the selection's, not in a tight grid (tiles touch there) and not over a drop target.
+
+Tested offscreen (`t_motion.py`: fade curve and timer stop, failed vs pending, pinch and ⌘-scroll steps, the
+limit, the size remembered, plain scroll unchanged, Reduce Motion; `t_ux.py`, `t_hl.py`, `t_gif.py` still
+pass). **Not on a Mac**: a real trackpad's pinch values (the step may want tuning), the hover on real
+hardware, and Reduce Motion read from System Settings.
+
 ## 6w-3. Make Book: pictures beside the text, placed and sized freely, on a live page — `mac/bookify.py`, `mac/book_pictures.py` (Nov 23, 2026)
 
 **Asked for:** "allowing the user to embed pictures next to text/paragraphs. Give the user full autonomy as to

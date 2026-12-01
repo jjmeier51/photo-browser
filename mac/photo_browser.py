@@ -1843,8 +1843,15 @@ class Thumbnails(QObject):
     it — so changing the thumbnail size redraws at once instead of re-rendering everything. `get`
     returns the pixmap, or None and requests it (visible tiles first); `prefetch` queues the rest of
     a listing behind them, so scrolling finds its thumbnails ready; `new_listing` drops a left
-    listing's prefetch."""
+    listing's prefetch.
+
+    **A thumbnail fades in** (`opacity`): the moment one arrives is kept, and for `FADE` seconds the tiles draw
+    it partly see-through while `fading` asks the views to repaint — Photos' soft arrival instead of a pop.
+    Off when macOS's Reduce Motion is on (`reduce_motion`). `failed` tells a file that has no thumbnail from one
+    still coming, so the tile can draw a quiet placeholder for the second and the file's icon for the first."""
     ready = Signal()
+    fading = Signal()           # a thumbnail is fading in: repaint the tiles (only the views — nothing else)
+    FADE = 0.18                 # seconds
 
     def __init__(self) -> None:
         super().__init__()
@@ -1871,6 +1878,34 @@ class Thumbnails(QObject):
         self._tick.setSingleShot(True)
         self._tick.setInterval(60)
         self._tick.timeout.connect(self.ready.emit)
+        self._arrived: dict[str, float] = {}          # key → when it came (for the fade), while it's fading
+        self._fade = QTimer(self)
+        self._fade.setInterval(16)
+        self._fade.timeout.connect(self._fade_step)
+        self.motion = not reduce_motion()
+
+    def opacity(self, path: str, mtime: float) -> float:
+        """How far a thumbnail has faded in: 1 once it's settled (and always, with Reduce Motion on)."""
+        if not self._arrived:
+            return 1.0
+        at = self._arrived.get(thumb_key(path, mtime))
+        if at is None:
+            return 1.0
+        t = (time.monotonic() - at) / self.FADE
+        return 1.0 if t >= 1 else max(0.0, t * (2 - t))          # eases out
+
+    def failed(self, path: str, mtime: float) -> bool:
+        """The file was tried and has no thumbnail (a damaged file, an odd format) — not one still coming."""
+        key = thumb_key(path, mtime)
+        return key in self._cache and self._cache[key] is None
+
+    def _fade_step(self) -> None:
+        now = time.monotonic()
+        for k in [k for k, at in self._arrived.items() if now - at > self.FADE]:
+            del self._arrived[k]
+        self.fading.emit()
+        if not self._arrived:
+            self._fade.stop()
 
     def get(self, path: str, mtime: float, px: int = 0) -> QPixmap | None:
         key = thumb_key(path, mtime)
@@ -1965,6 +2000,10 @@ class Thumbnails(QObject):
         pm = None if img.isNull() else QPixmap.fromImage(img)
         self._cache[key] = pm
         self._bytes += self._size(pm)
+        if pm is not None and self.motion and len(self._arrived) < 400:
+            self._arrived[key] = time.monotonic()
+            if not self._fade.isActive():
+                self._fade.start()
         while self._cache and (len(self._cache) > 3000 or self._bytes > 600 * 1024 * 1024):
             _k, old = self._cache.popitem(last=False)
             self._bytes -= self._size(old)
@@ -1991,6 +2030,31 @@ class Thumbnails(QObject):
 
 
 THUMBS: Thumbnails | None = None
+
+
+def reduce_motion() -> bool:
+    """macOS's Accessibility ▸ Display ▸ Reduce Motion (read once: animations here are small and few).
+    `PHOTO_BROWSER_REDUCE_MOTION=1` forces it — and anywhere else, it's off."""
+    if os.environ.get("PHOTO_BROWSER_REDUCE_MOTION"):
+        return os.environ["PHOTO_BROWSER_REDUCE_MOTION"] not in ("", "0")
+    if not IS_MAC:
+        return False
+    try:
+        out = subprocess.run(["defaults", "read", "com.apple.universalaccess", "reduceMotion"],
+                             capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out == "1"
+
+
+def draw_placeholder(p: QPainter, rect: QRect, radius: float = 6.0) -> None:
+    """Where a thumbnail is still coming: a quiet square in the tile's place, so the grid keeps its shape and
+    nothing jumps when the picture arrives (instead of a generic file icon that then turns into a photo)."""
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(255, 255, 255, 16) if THEME.dark else QColor(0, 0, 0, 13))
+    p.drawRoundedRect(QRectF(rect), radius, radius)
+    p.restore()
 
 
 # ============================================================================ views
@@ -2029,20 +2093,34 @@ class GridDelegate(QStyledItemDelegate):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc(THEME.select_bg))
             p.drawRoundedRect(QRectF(icon_rect.adjusted(-inset, -inset, inset, inset)), 7, 7)
+        elif option.state & QStyle.StateFlag.State_MouseOver and not tight and self.pane.drop_target != path:
+            p.setPen(Qt.PenStyle.NoPen)                    # the pointer's tile, quietly (Finder / Photos hover)
+            p.setBrush(QColor(255, 255, 255, 14) if THEME.dark else QColor(0, 0, 0, 10))
+            p.drawRoundedRect(QRectF(icon_rect.adjusted(-inset, -inset, inset, inset)), 7, 7)
         if self.pane.drop_target == path:
             p.setPen(QPen(QColor(THEME.accent), 2))
             p.setBrush(QColor(THEME.accent).lighter(170) if not THEME.dark else QColor(10, 132, 255, 50))
             p.drawRoundedRect(QRectF(icon_rect.adjusted(-inset, -inset, inset, inset)), 7, 7)
         thumb = cover = None
+        mtime = model.lastModified(index).toSecsSinceEpoch()
+        media = not is_dir and kind_of(path) != "other"
         if is_dir:
             if self.pane.folder_covers:
-                cover = folder_picture(path, model.lastModified(index).toSecsSinceEpoch(), _tile_of(option))
-        elif kind_of(path) != "other" and THUMBS is not None:
-            thumb = THUMBS.get(path, model.lastModified(index).toSecsSinceEpoch(), s)
+                cover = folder_picture(path, mtime, _tile_of(option))
+        elif media and THUMBS is not None:
+            thumb = THUMBS.get(path, mtime, s)
         if cover is not None:
             shown = self._draw_cover(p, cover, icon_rect, model.fileIcon(index), tight)
         elif thumb is not None:
+            fade = THUMBS.opacity(path, mtime)
+            if fade < 1:
+                draw_placeholder(p, icon_rect)
+                p.setOpacity(fade)
             shown = self._draw_thumb(p, thumb, icon_rect, kind_of(path) == "video", fill=tight)
+            p.setOpacity(1.0)
+        elif media and THUMBS is not None and not THUMBS.failed(path, mtime):
+            shown = icon_rect                              # still coming: its place, kept
+            draw_placeholder(p, shown, 2 if tight else 6)
         else:
             shown = icon_rect.adjusted(2, 2, -2, -2)
             model.fileIcon(index).paint(p, shown)
@@ -2627,8 +2705,14 @@ class PhotoDelegate(QStyledItemDelegate):
                     pic = folder_picture(path, model.lastModified(index).toSecsSinceEpoch(), _tile_of(option))
             elif kind != "other":
                 pic = THUMBS.get(path, model.lastModified(index).toSecsSinceEpoch())
+        mtime = model.lastModified(index).toSecsSinceEpoch()
         if pic is not None:
+            fade = THUMBS.opacity(path, mtime) if not is_dir and THUMBS is not None else 1.0
+            p.setOpacity(fade)
             self.draw_cover(p, pic, r)
+            p.setOpacity(1.0)
+        elif not is_dir and kind != "other" and THUMBS is not None and not THUMBS.failed(path, mtime):
+            pass                                           # still coming: the tile's grey is its placeholder
         else:
             side = int(min(r.width(), r.height()) * (0.42 if is_dir or kind == "other" else 0.3))
             model.fileIcon(index).paint(p, QRect(r.center().x() - side // 2, r.center().y() - side // 2 - (8 if is_dir
@@ -3043,6 +3127,9 @@ class GridView(BoxSelect, DropMixin, QListView):
         self.setDefaultDropAction(Qt.DropAction.CopyAction)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.setMouseTracking(True)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)     # the delegate draws the pointer's tile
+        self._pinch = 0.0                                             # a trackpad pinch's scale, not yet a step
 
     def _column(self, idx: QModelIndex) -> QRect:
         """A tile's picture-and-name column: the thumbnail's square and the two lines under it."""
@@ -5158,7 +5245,7 @@ class Pane(QWidget):
         self.slider.setRange(48, 320)
         self.slider.setValue(self.icon_px)
         self.slider.setFixedWidth(90)
-        self.slider.setToolTip("Thumbnail size (⌘+ and ⌘−)")
+        self.slider.setToolTip("Thumbnail size — ⌘+ and ⌘−, pinch on the trackpad, or ⌘ + scroll")
         self.slider.setAccessibleName("Thumbnail size")
         self.slider.valueChanged.connect(self.set_icon_size)
         self.view_controls = [self.gap_icon, self.gap_slider, self.size_icon, self.slider]
@@ -5981,9 +6068,50 @@ class Pane(QWidget):
                                                                               Qt.MouseButton.ForwardButton):
             (self.go_back if event.button() == Qt.MouseButton.BackButton else self.go_forward)()   # a mouse's side buttons
             return True
+        if event.type() in (event.Type.NativeGesture, event.Type.Wheel) and "grid" in self.__dict__ \
+                and obj is self.grid.viewport() and self.zoom_gesture(event):
+            return True
         if event.type() in (event.Type.FocusIn, event.Type.MouseButtonPress):
             self.activated.emit(self)
         return False
+
+    PINCH_STEP = 0.06          # how much pinching makes one step of the size slider (Photos' feel)
+
+    def zoom_gesture(self, event) -> bool:
+        """Thumbnail size by hand, as in Photos and Finder: pinch on a trackpad, or ⌘ + scroll (a mouse wheel's
+        notch, or a trackpad's scroll, is a step). Both move the size slider — so they're remembered and the
+        status bar follows — and keep the tile under the pointer roughly where it was."""
+        t = event.type()
+        if t == event.Type.NativeGesture:
+            if event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:
+                self.grid._pinch += event.value()
+                steps = int(self.grid._pinch / self.PINCH_STEP)
+                if steps:
+                    self.grid._pinch -= steps * self.PINCH_STEP
+                    self.resize_thumbnails(steps * 12, event.position().toPoint())
+                return True
+            if event.gestureType() in (Qt.NativeGestureType.BeginNativeGesture, Qt.NativeGestureType.EndNativeGesture):
+                self.grid._pinch = 0.0
+            return False
+        if t == event.Type.Wheel and event.modifiers() & Qt.KeyboardModifier.ControlModifier:   # ⌘ on a Mac
+            dy = event.angleDelta().y() or event.pixelDelta().y()
+            if dy:
+                self.resize_thumbnails((12 if dy > 0 else -12) * max(1, min(3, abs(dy) // 120 or 1)),
+                                       event.position().toPoint())
+            return True
+        return False
+
+    def resize_thumbnails(self, by: int, at: QPoint | None = None) -> None:
+        """The size slider moved by `by`, the tile under `at` (a point in the grid) kept in view."""
+        if self.stack.currentIndex() != 0:
+            return
+        under = self.grid.indexAt(at) if at is not None else QModelIndex()
+        value = max(self.slider.minimum(), min(self.slider.maximum(), self.slider.value() + by))
+        if value == self.slider.value():
+            return
+        self.slider.setValue(value)
+        if under.isValid():
+            self.grid.scrollTo(under, QAbstractItemView.ScrollHint.EnsureVisible)
 
     def view(self) -> QAbstractItemView:
         return self.grid if self.stack.currentIndex() == 0 else self.list
@@ -10524,6 +10652,7 @@ class MainWindow(QMainWindow):
         self._panel_soon.timeout.connect(self._show_progress)
         THUMBS.ready.connect(lambda: (self.src.grid.viewport().update(), self.dst.grid.viewport().update(),
                                       self.src.bubbles.refresh(), self.dst.bubbles.refresh()))
+        THUMBS.fading.connect(lambda: (self.src.grid.viewport().update(), self.dst.grid.viewport().update()))
         for f in facts():                                  # video lengths, folder covers (the Photos view)
             f.ready.connect(lambda: (self.src.grid.viewport().update(), self.dst.grid.viewport().update()))
         tag_events().changed.connect(self._tags_changed)
