@@ -1,0 +1,446 @@
+{
+ "about": "Nebraska volleyball rosters by season, from huskers.com's roster pages: number, name, the name the site's address uses (a nickname where there is one), position, and the site's address of the player's photo.",
+ "read": "2026-12-02",
+ "team": "Nebraska",
+ "pages": {
+  "current": "https://huskers.com/sports/volleyball/roster",
+  "season": "https://huskers.com/sports/volleyball/roster/season/{year}"
+ },
+ "seasons": {
+  "2023": [
+   {
+    "number": "2",
+    "name": "Bergen Reilly",
+    "slug": "bergen-reilly",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/8yrXs-O6DEpZusKfHK7wTjs4uansknXqeub8xK-4yKc/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9ZZm5PVmZMTm9nZDVYWUJuVlVHZE15S3RQaXE4RWpUcEhIenNPYnNtLmpwZw.jpg"
+   },
+   {
+    "number": "5",
+    "name": "Rebekah Allick",
+    "slug": "bekka-allick",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/N3naeiJB63mZGjMR1o-egQ-E1Zqi2O-ILkyBiAdzulo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9OTG9CMUQwV1J5ZkZqcGVtNTRCM0JXbndJWndmeGptOWgyU2lkcVpyLmpwZw.jpg"
+   },
+   {
+    "number": "6",
+    "name": "Laney Choboy",
+    "slug": "laney-choboy",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/lSGqXLatO0RV79UUDv4-Gc5jF_sza44J5OoMJ029aG4/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS92Z01CS21CS0JjemtMOG10ZmxkQU5hWkk1eEJpT3ZTWDhsTGtQbWFJLmpwZw.jpg"
+   },
+   {
+    "number": "7",
+    "name": "Maisie Boesiger",
+    "slug": "maisie-boesiger",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/glbbN-xlnVQZOoB8GgIQBTarbDIiX0WsLdUgjhSzZSU/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9hVm9ZMDlpbzZZM05aQzNnYzlKcHFjdkk1ZVpRY3dlRjh2VlV0dGtMLmpwZw.jpg"
+   },
+   {
+    "number": "8",
+    "name": "Lexi Rodriguez",
+    "slug": "lexi-rodriguez",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/t-MjbljcATUbHc3mDx1Wb7F1pFe52I0Q_RdwFzht6bs/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS85dWZva0ZyTGVWSFJRcGxiNjlkM1JPVUtDTDZ1NmloQkd1QTRRdzI5LmpwZw.jpg"
+   },
+   {
+    "number": "9",
+    "name": "Kennedi Orr",
+    "slug": "kennedi-orr",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/Nf_TgyI9f4gN5mU6OhkjlVkfs3ZlkeAoO3dV0DCUeC4/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9taVkzaHNRU21oUk1raWNRMmQ3c01NQldXMEpxd0hvZGc4OTJxbkdzLmpwZw.jpg"
+   },
+   {
+    "number": "10",
+    "name": "Caroline Jurevicius",
+    "slug": "caroline-jurevicius",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/oiKNOopHvlXzYErgAVYC3Jy07Dz6jPAlfKQljyWvSBE/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9nQUs4cGFZUGZ2ZUo5bXpHeHo2NHJPQzRGTnNPeGRNVkZxWlhWaDFELmpwZw.jpg"
+   },
+   {
+    "number": "11",
+    "name": "Hayden Kubik",
+    "slug": "hayden-kubik",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/0OlyCJalvBUjbrqnoLGonSGFWjzElGY59lEnzGb9wYY/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9Kd1dkVzJDOTBpVEtEbEFYcFAxcE5mdHhTMlZRNkJEYlBjVlQ5MnhPLmpwZw.jpg"
+   },
+   {
+    "number": "13",
+    "name": "Merritt Beason",
+    "slug": "merritt-beason",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/tj_XEHsZ08217wLDek5yAETWhvC8gtUDov06OSTr3JM/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9kYmdBSTlyTmtyT2E0Z0licVJ3UHNnZ1lrc1dGbmVBMDc4NmRadVZMLmpwZw.jpg"
+   },
+   {
+    "number": "14",
+    "name": "Ally Batenhorst",
+    "slug": "ally-batenhorst",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/iq9mUssNNdWDkh1VjU-DaWpbIodbtYpBNAUbTARDEPQ/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9QamRJbDA0dWNLTmZDaHB1UFJDbUloSElXa2lCdk85cmVESlJ1RmJkLmpwZw.jpg"
+   },
+   {
+    "number": "15",
+    "name": "Andi Jackson",
+    "slug": "andi-jackson",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/ka5zgYJYPOyIaUZssSxKIP-RqDFNteKicT4SQD0cNjI/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9KQ1BBb2hSak5uZnIzZFhOVllZbEs0ZE5GZXZsMTYxOFJiSzZhN0gxLmpwZw.jpg"
+   },
+   {
+    "number": "22",
+    "name": "Lindsay Krause",
+    "slug": "lindsay-krause",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/xi7DcwNYUNG7SvMIsvWX7HFdYW82dAEOtAOBi3aABZg/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9ZTmhkMzZIV2ZjaXhLWEpOZ1dQeHhuS0RKUDNlRXIwT2VjQ2tNRlRELmpwZw.jpg"
+   },
+   {
+    "number": "27",
+    "name": "Harper Murray",
+    "slug": "harper-murray",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/LDQbfF3_bKdrPRtxCYoMUXIbBbKf9fBOlWIQ5LGiHHM/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS84TVR2UUhuNTh2ZlJIb2d1a0NDWUxuV1pZQXJNOUloamFGUUJQdU42LmpwZw.jpg"
+   },
+   {
+    "number": "44",
+    "name": "Maggie Mendelson",
+    "slug": "maggie-mendelson",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/90Jy4AaoUBSyKntUdbX2QHU8h9ESrjQ_PeMKj2rvmSA/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyMy8wOC8wMS9uQTdXZFE0OGh5bDB4bDBrTjdWaHN4aElHQXlYNEo2SFd0ZFdZMFJOLmpwZw.jpg"
+   }
+  ],
+  "2024": [
+   {
+    "number": "2",
+    "name": "Bergen Reilly",
+    "slug": "bergen-reilly",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/lVp2e9aBn9MyAhfSgI7ax7BK9AYB8WShcTjigzFTXTo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS85Rk42ajU0QWVjQ1l1WWdwc2ladXdZUVJlYWxVV2tDWmVhZk51QlRZLmpwZw.jpg"
+   },
+   {
+    "number": "5",
+    "name": "Rebekah Allick",
+    "slug": "bekka-allick",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/N3naeiJB63mZGjMR1o-egQ-E1Zqi2O-ILkyBiAdzulo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9OTG9CMUQwV1J5ZkZqcGVtNTRCM0JXbndJWndmeGptOWgyU2lkcVpyLmpwZw.jpg"
+   },
+   {
+    "number": "6",
+    "name": "Laney Choboy",
+    "slug": "laney-choboy",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/y2lOu0sjikZij6KZfxIXjhSTfJkv828DymAtgQPyF2A/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9tWHBoTkptZllWZHNlblRDWE50eEVkM3FjTGdiMUkzdzNEWUVIQkRqLmpwZw.jpg"
+   },
+   {
+    "number": "7",
+    "name": "Maisie Boesiger",
+    "slug": "maisie-boesiger",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/GqdrzqteUIJPC3XDKlOBuz37wuPmX3EShl6m81_HS90/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9KNHlGZHVBTTFITHBodXhBYklOakhVUVpvVHJ1WW5IYnpnNGZHN1NXLmpwZw.jpg"
+   },
+   {
+    "number": "8",
+    "name": "Lexi Rodriguez",
+    "slug": "lexi-rodriguez",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/AGhA5UTxCVzOITVrVHf_JzbIrhfi7dWxBWj3KUogEF4/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNC8wOC8wMi9mVmg0Um1qOFFUUnBmbVg3OVFtaFhqRXlveGVLVDROcWJBaWIzbzhTLmpwZw.jpg"
+   },
+   {
+    "number": "9",
+    "name": "Kennedi Orr",
+    "slug": "kennedi-orr",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/kOdqdDUhswzOrUK3txJuPUswirfM2KCHLC1QF95yuvY/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNC8wOC8wMi9peW9SZFZuOHRrQlBFUWFLZFBqSFhENHZCVHdJUU9PYkFOclJYWE1DLmpwZw.jpg"
+   },
+   {
+    "number": "10",
+    "name": "Olivia Mauch",
+    "slug": "olivia-mauch",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/dKCXWEux08wkF3sO3ULcto1gHOdXWtonVMw6i1uZN80/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS82cVp4WkRvRWZCSDZ4ZDBTRnpZV3NGZmdTeXBnNUo1cFRQMUtiZm5xLmpwZw.jpg"
+   },
+   {
+    "number": "11",
+    "name": "Leyla Blackwell",
+    "slug": "leyla-blackwell",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/5QyyXVcNVP5NfmlKy-N2b97qGGWVwPf-Zxp1QBqitSY/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNC8wOC8wMi9OYUVabmdrYjRBZGc5TUlsdXFvVnE1OUF5aGU3dTBvdU9sY3dYRk5rLmpwZw.jpg"
+   },
+   {
+    "number": "12",
+    "name": "Taylor Landfair",
+    "slug": "taylor-landfair",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/fIh_rbDNs366ARRwN5ySBM2VtoQBdMKUxm35oR_0QH0/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNC8wOC8wMi9hWGY0R1Y1NUJ3aFNzMlBVdUFuanJyZkV2MFdDazZuU1NpbWdQYmdXLmpwZw.jpg"
+   },
+   {
+    "number": "13",
+    "name": "Merritt Beason",
+    "slug": "merritt-beason",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/adyIP6lR3nbiRcwMMGRVv958ysP8lYTBtxb7jM9e0_I/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNC8wOC8wMi9Ia3M1YjZKdHc5c1BzZU1SdWdRbm1HMmo1WEw2Q2s5SWhva2xVQ3hhLmpwZw.jpg"
+   },
+   {
+    "number": "15",
+    "name": "Andi Jackson",
+    "slug": "andi-jackson",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/mtUxVqgVA02ibNvqdatoCV-IKOPUFf8mpH7cQt8xAOU/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS92MUlqSzFVdGZYN24xeU94cXZUTElvVUNCZ0VlMTBoUW9XeHEyTkJnLmpwZw.jpg"
+   },
+   {
+    "number": "21",
+    "name": "Skyler Pierce",
+    "slug": "skyler-pierce",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/Nx9kpXtu9P_wyJ_A_lSbw_65fuyFRoO2gQAjk9Ttil0/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9WRzJDdkdGVlZvd1lVQkRmR2NKQ2xrcVZBSUt5Yzd4cHlrcHo1TkZaLmpwZw.jpg"
+   },
+   {
+    "number": "22",
+    "name": "Lindsay Krause",
+    "slug": "lindsay-krause",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/iBKUsqz4RENs2p2hnRT2Ltw2gO1j7tmpdSrQCr89TNI/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNC8wOC8wMi9uaTdzZ1hEcHdFQXlJaGprY1pnaVlkNk1tUHlGSDhuTW0yWVEyUEtDLmpwZw.jpg"
+   },
+   {
+    "number": "27",
+    "name": "Harper Murray",
+    "slug": "harper-murray",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/fwSLxUko6KNcuPo2gIrmbjutG8kvK_u8sy8TjTB7Upo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9UbTI3Zk92UlNSdURXZlJPTkdRTHZHVlFDd2pZWktlQXVORm5FMVZmLmpwZw.jpg"
+   }
+  ],
+  "2025": [
+   {
+    "number": "1",
+    "name": "Keri Leimbach",
+    "slug": "keri-leimbach",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/F66vUS1dcoRfh1O3jHWEG5j-R_W6JlmycpwA_BN537A/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9BYUUxeFhTcGhtODRIS1F3MmVxSUs1emZVa2NpUERaV3hxY0xIanBGLmpwZw.jpg"
+   },
+   {
+    "number": "2",
+    "name": "Bergen Reilly",
+    "slug": "bergen-reilly",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/lVp2e9aBn9MyAhfSgI7ax7BK9AYB8WShcTjigzFTXTo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS85Rk42ajU0QWVjQ1l1WWdwc2ladXdZUVJlYWxVV2tDWmVhZk51QlRZLmpwZw.jpg"
+   },
+   {
+    "number": "3",
+    "name": "Allie Sczech",
+    "slug": "allie-sczech",
+    "position": "Opposite Hitter",
+    "photo": "https://huskers.com/imgproxy/BkzuSoA27mcwyUKklIjyKL_SUGQDrux8wgZ_L-4Wdwk/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS95aDFCN2hPcFdCOGFpVjJrdFRldGgyalNCSmgyZkpnN0E2ZXhFTWhMLmpwZw.jpg"
+   },
+   {
+    "number": "4",
+    "name": "Campbell Flynn",
+    "slug": "campbell-flynn",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/G2Dnfhu4Ac6gp2udv_wgHSepVRqSo1tYCXL04bRYLC4/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9aS3Q4ck02V3h1ZjUzejZwdkpWS3lRZ1pub09zZzdDVE1qS3BhUDhELmpwZw.jpg"
+   },
+   {
+    "number": "5",
+    "name": "Rebekah Allick",
+    "slug": "bekka-allick",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/N3naeiJB63mZGjMR1o-egQ-E1Zqi2O-ILkyBiAdzulo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9OTG9CMUQwV1J5ZkZqcGVtNTRCM0JXbndJWndmeGptOWgyU2lkcVpyLmpwZw.jpg"
+   },
+   {
+    "number": "6",
+    "name": "Laney Choboy",
+    "slug": "laney-choboy",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/y2lOu0sjikZij6KZfxIXjhSTfJkv828DymAtgQPyF2A/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9tWHBoTkptZllWZHNlblRDWE50eEVkM3FjTGdiMUkzdzNEWUVIQkRqLmpwZw.jpg"
+   },
+   {
+    "number": "7",
+    "name": "Maisie Boesiger",
+    "slug": "maisie-boesiger",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/GqdrzqteUIJPC3XDKlOBuz37wuPmX3EShl6m81_HS90/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9KNHlGZHVBTTFITHBodXhBYklOakhVUVpvVHJ1WW5IYnpnNGZHN1NXLmpwZw.jpg"
+   },
+   {
+    "number": "8",
+    "name": "Kenna Cogill",
+    "slug": "kenna-cogill",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/43Tm9vUvG1Iw_2iKuxxidqQIeCodrmA6GtFSaljGv04/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9VdnBiM0xaeTlKeXR3eE9RVm1pSE4wNVBPMUJIeFMwRUs4SmtMTEVCLmpwZw.jpg"
+   },
+   {
+    "number": "9",
+    "name": "Virginia Adriano",
+    "slug": "virginia-adriano",
+    "position": "Opposite Hitter",
+    "photo": "https://huskers.com/imgproxy/gja2YfwuDeC9pdzYOz99_nj-pkl8zOyP-Os9hosWuSc/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9ZYUpueXFhTDZ5UWdxbDV1bUJkaXNQT2hzQ25VRUFmYTBQeU96SGZmLmpwZw.jpg"
+   },
+   {
+    "number": "10",
+    "name": "Olivia Mauch",
+    "slug": "olivia-mauch",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/dKCXWEux08wkF3sO3ULcto1gHOdXWtonVMw6i1uZN80/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS82cVp4WkRvRWZCSDZ4ZDBTRnpZV3NGZmdTeXBnNUo1cFRQMUtiZm5xLmpwZw.jpg"
+   },
+   {
+    "number": "11",
+    "name": "Teraya Sigler",
+    "slug": "teraya-sigler",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/iE-9dvaBvpARl18AQXDgRC4DDqkA09FQhB0CoLSNblc/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9ZREdZNEg4NVQ5ZEVUb29nRWFwVk1QZG5ZMDdzc3NJeFloY0d6MzJ3LmpwZw.jpg"
+   },
+   {
+    "number": "12",
+    "name": "Taylor Landfair",
+    "slug": "taylor-landfair",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/kE72jVi9ogZ1qnKzbpxwbH5WedizqbL_C5BhOMw3Lrs/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9sdVp6NGhmVDRCVzRwQ2lLNXZQMTJZN0tkcVZuQUpOMnpzaDVCYzJSLmpwZw.jpg"
+   },
+   {
+    "number": "14",
+    "name": "Manaia Ogbechie",
+    "slug": "manaia-ogbechie",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/cTFW-2u7axauj_pzPdmy972is8zQIDl7zipafOAjZEU/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9tcUs4QjBMYzhLMnRaOG1mODZWU1dxWkloTWdwZkFLenNDbTVZWW9yLmpwZw.jpg"
+   },
+   {
+    "number": "15",
+    "name": "Andi Jackson",
+    "slug": "andi-jackson",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/mtUxVqgVA02ibNvqdatoCV-IKOPUFf8mpH7cQt8xAOU/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS92MUlqSzFVdGZYN24xeU94cXZUTElvVUNCZ0VlMTBoUW9XeHEyTkJnLmpwZw.jpg"
+   },
+   {
+    "number": "18",
+    "name": "Ryan Hunter",
+    "slug": "ryan-hunter",
+    "position": "Opposite Hitter",
+    "photo": "https://huskers.com/imgproxy/WzdMsa3RpE3USfl4Db33Gk47P2RTAQHkrZ3SfhNr2dg/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNS8wNy8yOS9COGY3Q2xEU1N5MmhwcDFzMUFGNnFVMmsyWTNvaE5xY2ZvRGFHcUpuLmpwZw.jpg"
+   },
+   {
+    "number": "21",
+    "name": "Skyler Pierce",
+    "slug": "skyler-pierce",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/Nx9kpXtu9P_wyJ_A_lSbw_65fuyFRoO2gQAjk9Ttil0/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9WRzJDdkdGVlZvd1lVQkRmR2NKQ2xrcVZBSUt5Yzd4cHlrcHo1TkZaLmpwZw.jpg"
+   },
+   {
+    "number": "27",
+    "name": "Harper Murray",
+    "slug": "harper-murray",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/fwSLxUko6KNcuPo2gIrmbjutG8kvK_u8sy8TjTB7Upo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9UbTI3Zk92UlNSdURXZlJPTkdRTHZHVlFDd2pZWktlQXVORm5FMVZmLmpwZw.jpg"
+   }
+  ],
+  "2026": [
+   {
+    "number": "1",
+    "name": "Keri Leimbach",
+    "slug": "keri-leimbach",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/_Hjie5wjjWTqNQrjw5YLGxMOXdaOGE4tzUHL6H4iqRc/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9rbTY0V0c4Mld3UEh5N3c3bXViakozMEVkVUd6ZzJMWmhtcjRIMEVzLmpwZw.jpg"
+   },
+   {
+    "number": "2",
+    "name": "Bergen Reilly",
+    "slug": "bergen-reilly",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/lVp2e9aBn9MyAhfSgI7ax7BK9AYB8WShcTjigzFTXTo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS85Rk42ajU0QWVjQ1l1WWdwc2ladXdZUVJlYWxVV2tDWmVhZk51QlRZLmpwZw.jpg"
+   },
+   {
+    "number": "3",
+    "name": "Virginia Adriano",
+    "slug": "virginia-adriano",
+    "position": "Opposite Hitter",
+    "photo": "https://huskers.com/imgproxy/lae4KucKdxAW5S3cXUoDtv4nP7vLIggnhTo5SIF4TjM/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9LUm1VOFFwR2lpV3k0VnI5bXpybzNRYjVZbVFod1RxTkJUY3QxZlZsLmpwZw.jpg"
+   },
+   {
+    "number": "4",
+    "name": "Campbell Flynn",
+    "slug": "campbell-flynn",
+    "position": "Setter",
+    "photo": "https://huskers.com/imgproxy/mYRx3aDJ7M5OcqkQjc3A_-Xm7iVnnkoXI4UOU4P3PnQ/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS8yVGZGdmpidzRqMTlNOVVYT240elVMMzMzMFRXU3RGc3lJQWlISlB6LmpwZw.jpg"
+   },
+   {
+    "number": "6",
+    "name": "Laney Choboy",
+    "slug": "laney-choboy",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/y2lOu0sjikZij6KZfxIXjhSTfJkv828DymAtgQPyF2A/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9tWHBoTkptZllWZHNlblRDWE50eEVkM3FjTGdiMUkzdzNEWUVIQkRqLmpwZw.jpg"
+   },
+   {
+    "number": "8",
+    "name": "Kenna Cogill",
+    "slug": "kenna-cogill",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/43Tm9vUvG1Iw_2iKuxxidqQIeCodrmA6GtFSaljGv04/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9VdnBiM0xaeTlKeXR3eE9RVm1pSE4wNVBPMUJIeFMwRUs4SmtMTEVCLmpwZw.jpg"
+   },
+   {
+    "number": "10",
+    "name": "Olivia Mauch",
+    "slug": "olivia-mauch",
+    "position": "DS/Libero",
+    "photo": "https://huskers.com/imgproxy/dKCXWEux08wkF3sO3ULcto1gHOdXWtonVMw6i1uZN80/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS82cVp4WkRvRWZCSDZ4ZDBTRnpZV3NGZmdTeXBnNUo1cFRQMUtiZm5xLmpwZw.jpg"
+   },
+   {
+    "number": "11",
+    "name": "Teraya Sigler",
+    "slug": "teraya-sigler",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/ij0Ahfpa_f8su_IJd7OpaZOa49Itb11tPHBDz9v-Khc/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9mQUQzZjEybk9Bd1ZoQXhjc3JDV01MVWwzQW9RYjFXWVhRSGdGNG02LmpwZw.jpg"
+   },
+   {
+    "number": "14",
+    "name": "Manaia Ogbechie",
+    "slug": "manaia-ogbechie",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/cTFW-2u7axauj_pzPdmy972is8zQIDl7zipafOAjZEU/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9tcUs4QjBMYzhLMnRaOG1mODZWU1dxWkloTWdwZkFLenNDbTVZWW9yLmpwZw.jpg"
+   },
+   {
+    "number": "15",
+    "name": "Andi Jackson",
+    "slug": "andi-jackson",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/mtUxVqgVA02ibNvqdatoCV-IKOPUFf8mpH7cQt8xAOU/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS92MUlqSzFVdGZYN24xeU94cXZUTElvVUNCZ0VlMTBoUW9XeHEyTkJnLmpwZw.jpg"
+   },
+   {
+    "number": "17",
+    "name": "Keoni Williams",
+    "slug": "keoni-williams",
+    "position": "Middle Blocker",
+    "photo": "https://huskers.com/imgproxy/QKknva1ektlzz7QyNQyUsSLKm2SiiaDJ4azTataQ99A/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS82ZmJQQkhvUEhsMmFGU3hXOTlhWkhsTkpaQ3FqbXRKZ2xqSXN0NTR3LmpwZw.jpg"
+   },
+   {
+    "number": "18",
+    "name": "Ryan Hunter",
+    "slug": "ryan-hunter",
+    "position": "Opposite Hitter",
+    "photo": "https://huskers.com/imgproxy/OlcMwLFel1HdxvjLLwAmqLCWzGZnacSEWI7B9ZJvXLk/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS95dVY2TUVtTElIcmJCeURPTlpPSnl0WVdncUt1OWlYdXUyZTV6cHVnLmpwZw.jpg"
+   },
+   {
+    "number": "20",
+    "name": "Jayden Robinson",
+    "slug": "jayden-robinson",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/Jmo-7WPkYhi60gaO0udUjw6NGQ1S3tpxghzVqe87EyY/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9JeWRDS3JQempaUmxaU3cxWEFOSXY5bXJZUDZCb2xsSzFHSWpqcFJGLmpwZw.jpg"
+   },
+   {
+    "number": "21",
+    "name": "Skyler Pierce",
+    "slug": "skyler-pierce",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/Nx9kpXtu9P_wyJ_A_lSbw_65fuyFRoO2gQAjk9Ttil0/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9WRzJDdkdGVlZvd1lVQkRmR2NKQ2xrcVZBSUt5Yzd4cHlrcHo1TkZaLmpwZw.jpg"
+   },
+   {
+    "number": "23",
+    "name": "Gabby DiVita",
+    "slug": "gabby-divita",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/-HGpCdWMuBpWXbGeOpm9ijTlIeks20cH6ytO1iHmiQI/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS80SnVuNjZ5WUM2REZQQXpwdDFvNDRaMWtyc3pUQ0c2dmh4a3hyY3V3LmpwZw.jpg"
+   },
+   {
+    "number": "27",
+    "name": "Harper Murray",
+    "slug": "harper-murray",
+    "position": "Outside Hitter",
+    "photo": "https://huskers.com/imgproxy/fwSLxUko6KNcuPo2gIrmbjutG8kvK_u8sy8TjTB7Upo/rs:fit:1980:0:0:0/g:ce:0:0/q:90/aHR0cHM6Ly9zdG9yYWdlLmdvb2dsZWFwaXMuY29tL2h1c2tlcnMtY29tLXByb2QvMjAyNi8wNy8zMS9UbTI3Zk92UlNSdURXZlJPTkdRTHZHVlFDd2pZWktlQXVORm5FMVZmLmpwZw.jpg"
+   }
+  ]
+ }
+}

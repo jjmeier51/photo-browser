@@ -7735,6 +7735,24 @@ class Pane(QWidget):
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
         win.show()
 
+    def find_players(self, folder: str) -> None:
+        """Identify Players… (players_window.py): who on the team's roster is in each photo of `folder` — from the
+        captions, each face against the roster's photos and the album's own captioned ones, and the numbers on the
+        jerseys — with a confidence; the unsure ones checked by the person; Tag puts each player's name on hers."""
+        import players_window
+        for w in _VIEWERS:
+            if isinstance(w, players_window.PlayersWindow) and w.folder == folder:
+                w.raise_()
+                w.activateWindow()
+                return
+        hooks = players_window.PlayersHooks(tag_many=self.set_tags_many,
+                                            view=lambda paths, start: self.view_media(start, among=paths))
+        win = players_window.PlayersWindow(folder, hooks, self.window())
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+
     def find_duplicates(self, folder: str | list[str]) -> None:
         """Find Duplicates… (duplicates_window.py — the iPhone's): likely copies in `folder` — or in several
         folders looked at as one — ticked and moved to the Trash from there."""
@@ -9108,6 +9126,7 @@ class Pane(QWidget):
                        lambda: self.find_live_photos(folder))
         menu.addAction("Randomized Clean Up…", lambda: self.clean_up(folder))
         menu.addAction("Find Jersey Number…", lambda: self.find_jersey(folder))
+        menu.addAction("Identify Players…", lambda: self.find_players(folder))
         menu.addAction("Rename Files Here…" if here else "Rename Files Inside…", lambda: self.rename_many([folder]))
         menu.addAction("Remove Leading Spaces from Names Here…" if here else "Remove Leading Spaces from Names…",
                        lambda: self.remove_leading_spaces(folder))
@@ -9792,6 +9811,36 @@ class Pane(QWidget):
         win = self.window()
         if isinstance(win, MainWindow):
             win.undo.push(f"Tag “{tag}”" if on else f"Untag “{tag}”", undo)
+        return n
+
+    def set_tags_many(self, plan: dict) -> int:
+        """Several tags at once, each on its own photos ({tag: [paths]} — Identify Players) as one step: one ⌘Z
+        takes every one of them back. Returns how many photos got a tag they didn't have."""
+        added: list[tuple[str, list[str]]] = []
+        try:
+            for tag, paths in plan.items():
+                items = [p for p in dict.fromkeys(paths) if shared_tags.taggable(p)
+                         and not any(t.casefold() == tag.casefold() for t in tag_store().tags(p, fresh=False))]
+                if items:
+                    tag_store().add(items, [tag])
+                    added.append((tag, items))
+        except OSError as e:
+            QMessageBox.warning(self.window(), "Tags", f"Couldn't save the tags: {e}")
+        if not added:
+            return 0
+        tags_changed()
+        self.grid.viewport().update()
+        self.list.viewport().update()
+        n = sum(len(items) for _t, items in added)
+
+        def undo() -> str:
+            for tag, items in added:
+                tag_store().remove(items, [tag])
+            tags_changed()
+            return f"{len(added)} players' tags taken off {n:,} photos again."
+        win = self.window()
+        if isinstance(win, MainWindow):
+            win.undo.push(f"Tag {n:,} Photos", undo)
         return n
 
     def set_to_delete(self, paths: list[str], on: bool, quiet: bool = False) -> int:

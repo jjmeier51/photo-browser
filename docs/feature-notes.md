@@ -2495,6 +2495,53 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bn. Mac: Identify Players — captions, faces and jersey numbers against the roster (Dec 2, 2026)
+
+**Asked for:** "use the number recognition + facial recognition to identify all Nebraska Volleyball players in a
+given album, dating back to 2023" (with the four roster pages: current, 2025, 2024, 2023).
+
+**The rosters** are data: `mac/nebraska_volleyball_roster.json` — per season (2023: 14, 2024: 14, 2025: 17, 2026:
+16; 29 players in all) number, name, slug, position and the site's address of the player's photo, read from the
+roster pages' own data (`__NUXT_DATA__`, key `roster-<id>-players-list` — `players.read_roster_page`, which
+`fetch_season` / **Update Rosters** uses to read a season again; kept in Application Support/…/Players/roster.json
+and laid over what ships). The slug gives the name she goes by: "bekka-allick" for Rebekah Allick — the captions
+say Bekka (`Player.known_as`, both forms are matched).
+
+**Season first** (`taken_year`: EXIF date, else the date in the name, else the file's): a number or a face is only
+matched against that year's roster — #10, #11, #3, #8, #9 and #14 all change hands between 2023 and 2026.
+
+**Evidence** per (photo, player) → `Sighting` (best of each kind, `jersey.combine`, the same Sure / Likely / Check):
+caption names her 0.97; caption gives only her number (and says Nebraska) 0.62; a face (`from_faces`): each face's
+likeness to each player = mean of its three best cosines to her references, mapped by `face_score` (0.30 → 0.16,
+0.363 → 0.42, 0.45 → 0.74, 0.55 → 0.92; × 0.55 when the next player is within 0.04), one face per player; a number
+read on a jersey (`from_numbers`) 0.34 + 0.24c for two digits, 0.20 + 0.18c for one — **never past Check alone**
+(opponents wear numbers), Likely/Sure with a face.
+
+**References** (`References`): the roster photo's face, plus the album's own — `anchors` (caption names one player,
+photo shows one face or one far larger than the rest) and `more_anchors` (caption names players; the face most
+like each, ≥ 0.40 and more like her than like the others named) — up to 30 a player. A photo's own face is left out
+when it's judged (`likeness(but=path)`). Faces come from `faces.analyse` (YuNet + SFace, the People models) and are
+kept in the facts store ("player-faces": box, quality, the 128 numbers as float16) — **on the Mac only**, like the
+roster photos (Application Support/…/Players/headshots); nothing about a face is written to the drive.
+
+**The window** (`players_window.py`): players on the left with counts (keyed by slug — one row across seasons),
+her sightings in a grid most-likely-first (rebuilt from `found` on a 0.7 s timer while the run streams; 1,500
+tiles at most, small pictures made by a three-thread pool, the large one loaded when chosen), preview with the
+face/number boxed, Y / N (remembered: `jersey.Decisions` under "player:<slug>"), Tag → `Pane.set_tags_many({tag:
+paths})` — one undo step; tags are first names in lower case (`Player.tag`: "harper", "bekka") or whole names;
+Save Report… (`write_report`).
+
+**Measured** on 35 real photos (2023 Utah State, 2026 Minnesota, three archive photos): captions named players in
+33; faces alone were Likely-or-better 15 times — 9 agreeing with the caption, 5 pointing at someone the caption
+didn't name, and of those 5 the jersey under the face was readable in 4 and agreed each time (#27, #2 ×3); of the
+players the captions named, only about a quarter had a face matched that confidently (action shots: faces turned,
+small). 13 album faces were learnt as references. Whole run 28 s, 0.5 s the second time.
+
+**Not tested / limits**: nothing at the size of a real album, where the self-taught references should lift the
+face recall — or, if a caption is wrong, teach a wrong face (they're capped and averaged, but watch the first
+real run); no album without captions; other outlets' caption styles; Apple's reader (`ocr_helper.swift`) still
+never compiled. Rosters before 2023 aren't included.
+
 ## 6bm. Mac: Find Jersey Number — photos of someone wearing #27, with confidence, review and tagging (Dec 2, 2026)
 
 **Asked for:** "a function/action that finds all photos in a given folder … of an Individual wearing the number 27.

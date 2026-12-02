@@ -1492,6 +1492,33 @@ the next. Your answers are remembered. **Tag N Photos #27** then tags every Sure
 turned it down) and every one you confirmed — ⌘Z in the main window takes it back. **Save Report…** writes the
 findings as a spreadsheet (CSV): file, folder, confidence, band, your answer, whether it was tagged, and why.
 
+### Identify Players — who's in each photo of a Nebraska volleyball album (`players_window.py`, `players.py`)
+
+Right-click a folder ▸ **Identify Players…** (also in the Photos menu). It knows the Nebraska volleyball rosters
+from 2023 on (`nebraska_volleyball_roster.json` — every season's numbers and names from the team's roster pages;
+**Update Rosters** reads the current season from the site again). **Find** goes through the album:
+
+- **Captions** — a caption that names a player ("Nebraska outside hitter Harper Murray #27") settles it. The team's
+  own photos have these.
+- **Faces** — each face is compared with the players' roster photos (fetched to this Mac the first time) *and* with
+  faces from your own album that a caption vouches for, so it learns what each player looks like in play. A face
+  is only matched against the roster of the season the photo was taken in.
+- **Jersey numbers** — a number read on a jersey is that season's player (#10 is a different player in 2023 and
+  2024). Because the other team wears numbers too, a number by itself is only ever **To Check**; with a face that
+  matches it becomes Likely or Sure.
+
+On the left, every player found with her counts (Sure · Likely · To Check); click one for her photos, most likely
+first, each shown large with her face or number boxed and the reasons. For the ones **To Check** press **Y** (it's
+her) or **N** — answers are remembered. **Tag N Photos of M Players** puts each player's tag on her Sure, Likely
+and confirmed photos: her first name in lower case (**harper**, **bergen**, **andi**, **bekka** — the tags the A / B
+/ H keys make) or, if you choose, her whole name. One ⌘Z in the main window takes all of it back. **Save Report…**
+writes every finding as a CSV.
+
+Everything about faces stays on this Mac — the roster photos, and the numbers that describe each face — never on
+the drive and never sent anywhere. Faces in action photos are often turned or small, so expect the captions to
+do most of the work in the team's own galleries and the face matching to add teammates the caption didn't name;
+in albums without captions, more will land in To Check.
+
 ### One-key tags in the viewer
 
 In the viewer, **A** tags the photo or video on show **andi**, **B** tags it **bergen** and **H** tags it

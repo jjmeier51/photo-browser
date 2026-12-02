@@ -90,6 +90,7 @@ rm -rf "dist/Photo Browser for Mac" "dist/Photo Browser for Mac.app"
   --add-data "$PWD/README.md:." \
   --add-data "$PWD/geo:geo" \
   --add-data "$PWD/nebraska_volleyball_galleries.json:." \
+  --add-data "$PWD/nebraska_volleyball_roster.json:." \
   --add-data "$PWD/photo_browser_icon.png:." \
   --workpath build/pyinstaller --distpath dist --specpath build \
   photo_browser.py

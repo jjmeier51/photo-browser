@@ -580,6 +580,13 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   PP-OCRv4 ONNX, downloaded + SHA-checked like the face models; `VisionReader`: `mac/ocr_helper.swift`, never compiled
   yet) — combined into a confidence (Sure ≥ 85 / Likely ≥ 60 / Check ≥ 15); the person confirms the Check ones
   (`Decisions`), Tag goes through `Pane.set_tag` (the tag "27", shown #27). Readings kept in facts "jersey-read".
+  **Identify Players** (right-click a folder / Photos menu; `mac/players.py`, `mac/players_window.py`, §6bn): who on
+  the Nebraska volleyball roster is in each photo — rosters ship as data (`mac/nebraska_volleyball_roster.json`,
+  2023 on; `fetch_season` re-reads the site), **matched by the photo's season** (numbers change hands). Evidence:
+  caption names her, her face (roster photo + the album's own caption-vouched faces — `References`, `anchors`),
+  her number on a jersey (**never past Check alone** — opponents wear numbers). Faces and roster photos stay on
+  the Mac (facts "player-faces", Application Support/…/Players). Tag = first name lower case (`Player.tag`) via
+  `Pane.set_tags_many` (one undo).
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
 - **Set Dates from File Names / Restore Capture Dates (Mac, Nov 16)** — right-click ▸ Dates ▸ … / Photos menu

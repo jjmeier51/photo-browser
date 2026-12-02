@@ -483,6 +483,44 @@ class VisionReader:
             self.proc = None
 
 
+def readers(note: Callable[[str], None] = lambda _t: None, stop: Callable[[], bool] | None = None) -> list:
+    """The picture readers there are here, as (name, reader, a word for the report): Apple's on a Mac that can build
+    it, and PaddleOCR — downloading its models the first time. `note` hears about a download or why there's none."""
+    out = []
+    try:
+        v = vision()
+    except Exception:  # noqa: BLE001
+        v = None
+    if v is not None:
+        out.append(("vision", v, " (Apple)"))
+    if not installed():
+        try:
+            download(note, stop)
+        except OSError as e:
+            note(str(e))
+    try:
+        out.append(("ppocr", PictureReader(), ""))
+    except Missing as e:
+        if not out:
+            note(f"The numbers in the pictures can't be read here: {e}.")
+    return out
+
+
+def readings_of(path: str, using: list) -> list[tuple[list[dict], str]]:
+    """What each reader makes of a photo — kept from the last time when the photo hasn't changed."""
+    out = []
+    for which, reader, label in using:
+        got = kept_readings(path, which)
+        if got is None:
+            try:
+                got = reader.read(path)
+            except Exception:  # noqa: BLE001 — a photo that can't be read just has no numbers
+                got = []
+            keep_readings(path, which, got)
+        out.append((got, label))
+    return out
+
+
 # ----------------------------------------------------------------------------- one folder
 
 def photos_under(folder: str, inside: bool = True) -> list[str]:
