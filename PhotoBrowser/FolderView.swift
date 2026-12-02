@@ -2479,6 +2479,31 @@ struct FolderView: View {
         }
     }
 
+    /// A folder the person may turn into an album highlight (the long-press menu's rule).
+    private func canBeAlbumHighlight(_ entry: Entry) -> Bool {
+        entry.isFolder && !library.isInstagramFolder(entry.url) && !library.isInstagramHighlight(entry.url)
+    }
+
+    /// Selection ▸ More ▸ Turn N Folders into Album Highlights / Remove N from Highlights: every selected
+    /// folder at once — one change, one save — each bubble's cover seeded from its first item, one folder at
+    /// a time so a slow drive isn't asked for dozens of thumbnails together.
+    private func bulkAlbumHighlight(_ entries: [Entry], on: Bool) {
+        guard !entries.isEmpty else { return }
+        library.setAlbumHighlights(on, for: entries.map(\.url))
+        selecting = false; selection.removeAll()
+        let n = entries.count
+        resultMessage = on ? (n == 1 ? "“\(entries[0].name)” is a highlight." : "\(n) folders are highlights.")
+                           : (n == 1 ? "“\(entries[0].name)” is a plain folder again." : "\(n) folders are plain folders again.")
+        guard on else { return }
+        let uncovered = entries.filter { library.coverURL(for: $0.url) == nil }
+        guard !uncovered.isEmpty else { return }
+        Task {
+            for entry in uncovered {
+                if let cover = await firstFolderThumbnail(entry.url) { library.setCover(cover, for: entry.url) }
+            }
+        }
+    }
+
     private func firstFolderThumbnail(_ dir: URL) async -> UIImage? {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
         guard let first = files.filter({ [.image, .video].contains(classify(url: $0, isDirectory: false)) })
@@ -3310,6 +3335,24 @@ struct FolderView: View {
                     } label: { Label(customLabelMenuTitle, systemImage: "tag") }
                 }
                 tagMenu(for: selected)
+                // Several folders at once into album highlights (a profile's folder and Instagram's own
+                // highlights are bubbles by what they are, and are left out).
+                let plainFolders = selected.filter { canBeAlbumHighlight($0) && !library.isAlbumHighlight($0.url) }
+                let albumHighlights = selected.filter { canBeAlbumHighlight($0) && library.isAlbumHighlight($0.url) }
+                if !plainFolders.isEmpty {
+                    Button { bulkAlbumHighlight(plainFolders, on: true) } label: {
+                        Label(plainFolders.count == 1 ? "Turn into Album Highlight"
+                              : "Turn \(plainFolders.count) Folders into Album Highlights",
+                              systemImage: "circle.dashed.inset.filled")
+                    }
+                }
+                if !albumHighlights.isEmpty {
+                    Button { bulkAlbumHighlight(albumHighlights, on: false) } label: {
+                        Label(albumHighlights.count == 1 ? "Remove from Highlights"
+                              : "Remove \(albumHighlights.count) from Highlights",
+                              systemImage: "circle.badge.minus")
+                    }
+                }
                 if !library.pureTransferMode {   // pixel editing — not offered in Pure File Transfer
                 Menu {
                     Button { bulkRotate(2) } label: { Label("Rotate 180°", systemImage: "arrow.clockwise") }

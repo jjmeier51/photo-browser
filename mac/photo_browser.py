@@ -6647,6 +6647,18 @@ class Pane(QWidget):
 
     def _cover_menu(self, menu: QMenu, paths: list[str]) -> None:
         import folder_covers
+        if len(paths) > 1:                                 # several folders: all of them into highlights at once
+            if all(os.path.isdir(p) for p in paths):
+                plain, albums = self.highlightable(paths, True), self.highlightable(paths, False)
+                if plain:
+                    a = menu.addAction("Turn into Album Highlight" if len(plain) == 1 else
+                                       f"Turn {len(plain)} Folders into Album Highlights",
+                                       lambda: self.set_highlights(paths, True))
+                    a.setToolTip("Each shown as a bubble above its folder's files — here and on the iPhone")
+                if albums:
+                    menu.addAction("Remove from Highlights" if len(albums) == 1 else
+                                   f"Remove {len(albums)} from Highlights", lambda: self.set_highlights(paths, False))
+            return
         if len(paths) != 1:
             return
         path = paths[0]
@@ -8517,6 +8529,57 @@ class Pane(QWidget):
         self._undoable("Turn into Album Highlight" if on else "Remove from Highlights", undo,
                        f"“{name}” is a highlight — a bubble above “{os.path.basename(os.path.dirname(folder)) or 'its folder'}”, "
                        "here and on the iPhone." if on else f"“{name}” is a plain folder again.")
+
+    def highlightable(self, paths: list[str], on: bool) -> list[str]:
+        """Which of `paths` Turn into Album Highlights (`on`) / Remove from Highlights would change: plain folders,
+        or the person's own album highlights. A profile's folder or an Instagram highlight is a bubble by what it
+        is, and files aren't folders — both are left out."""
+        want = "" if on else "album"
+        return [p for p in paths if os.path.isdir(p) and self.highlight_state(p) == want]
+
+    def set_highlights(self, paths: list[str], on: bool) -> int:
+        """Several folders selected ▸ Turn N Folders into Album Highlights / Remove N from Highlights: each shown
+        as a bubble above its parent's files (or a plain folder again) — here and on the iPhone. One undo step
+        for all of them. Returns how many changed."""
+        folders = self.highlightable(paths, on)
+        if len(folders) == 1:
+            self.set_highlight(folders[0], on)
+            return 1
+        if not folders:
+            self.note("None of the selected folders can be turned into a highlight — they already are, or they're "
+                      "a profile's." if on else "None of the selected folders is an album highlight.")
+            return 0
+        import highlights
+        h = highlights.default(self.settings)
+        done: list[str] = []
+        problem = ""
+        for folder in folders:
+            try:
+                h.set_album_highlight(folder, on)
+                done.append(folder)
+            except OSError as e:
+                problem = e.strerror or str(e)
+                break
+        self._highlights_changed()
+        if problem:
+            QMessageBox.warning(self.window(), "Highlights", f"{len(done)} of {len(folders)} folders were changed — the "
+                                f"rest couldn't be saved to the drive: {problem}")
+        if not done:
+            return 0
+        n = len(done)
+
+        def undo() -> str:
+            for folder in done:
+                try:
+                    h.set_album_highlight(folder, not on)
+                except OSError:
+                    pass
+            self._highlights_changed()
+            return f"{n} folders are {'plain folders' if on else 'highlights'} again."
+        self._undoable(f"Turn {n} Folders into Album Highlights" if on else f"Remove {n} from Highlights", undo,
+                       f"{n} folders are highlights — bubbles above their folder's files, here and on the iPhone."
+                       if on else f"{n} folders are plain folders again.")
+        return n
 
     def is_reviews(self, folder: str) -> bool:
         import highlights

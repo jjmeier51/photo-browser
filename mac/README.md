@@ -416,7 +416,9 @@ as New for those.
 Folders the iPhone app shows as round highlights now show the same way here: a row of bubbles above a folder's
 files — downloaded Instagram / Facebook / TikTok profiles, an Instagram profile's Stories and highlights, and any
 folder you turned into an **album highlight**. Click one to open it. Right-click a folder ▸ **Turn into Album
-Highlight** (or Remove from Highlights) to make your own; it shows on the iPhone too. A **Reviews folder**
+Highlight** (or Remove from Highlights) to make your own; it shows on the iPhone too. Select several folders and
+the same right-click (or Photos ▸ Turn into Album Highlights) turns **all of them** into highlights at once — one
+⌘Z takes them all back. A **Reviews folder**
 (File ▸ New Reviews Folder…, or right-click ▸ Reviews Folder) shows only its folders, as large bubbles — press Show
 Files to see the ordinary listing. View ▸ Show Highlights turns the row off.
 

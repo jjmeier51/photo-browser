@@ -4998,6 +4998,15 @@ dragged (`bubbleOrders`), A–Z at Home. All of it lived on the phone (`FilePref
   **Show Files** for the ordinary listing.
 - **Making them**: right-click a folder ▸ Turn into Album Highlight / Remove from Highlights / Reviews Folder; File ▸
   New Reviews Folder…; the same in the menu bar; View ▸ Show Highlights turns the strip off. All undoable.
+- **Several at once** (Dec 2, 2026 — "multi select folders/albums and turn them all into highlight albums"):
+  select folders ▸ right-click ▸ **Turn N Folders into Album Highlights** / **Remove N from Highlights** (Photos ▸
+  Turn into Album Highlights / Remove from Highlights take one folder or many). `Pane.highlightable(paths, on)`
+  says which would change — plain folders, or the person's own highlights; a profile's folder or an Instagram
+  highlight is a bubble by what it is and is left out, and a selection with a file in it isn't offered —
+  `Pane.set_highlights` does them with **one undo step**. iPhone: selection bar ▸ More ▸ the same two commands
+  (`FolderView.bulkAlbumHighlight` → `Library.setAlbumHighlights(_:for:)` — one change to each store, one save,
+  one sync; `setAlbumHighlight` is now that with one folder), covers seeded from each folder's first item one
+  folder at a time. The Swift isn't compiled.
 - **Shared both ways**: `FolderOptions.swift` now reads and writes all three choices (`readAll` / `writeAll`, other
   keys kept), `Library.albumHighlightStamps` / `reviewsStamps` (path → ± stamp; a mark older than the stamps counts as
   on at time 1) are stamped in `setAlbumHighlight` / `setReviewsFolder`, re-keyed, moved and pruned with the rest, and

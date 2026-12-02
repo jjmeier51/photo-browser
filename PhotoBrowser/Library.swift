@@ -2973,11 +2973,16 @@ final class Library {
     /// Instagram ones (but for any folder).
     var albumHighlights: Set<String> = Set(FilePrefs.shared.stringArray(forKey: "photoBrowser.albumHighlights") ?? [])
     func isAlbumHighlight(_ folder: URL) -> Bool { albumHighlights.contains(folder.path) }
-    func setAlbumHighlight(_ on: Bool, for folder: URL) {
-        if on { albumHighlights.insert(folder.path) } else { albumHighlights.remove(folder.path) }
-        FilePrefs.shared.set(Array(albumHighlights), forKey: "photoBrowser.albumHighlights")
+    func setAlbumHighlight(_ on: Bool, for folder: URL) { setAlbumHighlights(on, for: [folder]) }
+    /// Several folders at once (the selection bar): one change to each store, one save, one sync with the drive.
+    func setAlbumHighlights(_ on: Bool, for folders: [URL]) {
+        guard !folders.isEmpty else { return }
         let now = Date().timeIntervalSince1970
-        albumHighlightStamps[folder.path] = on ? now : -now      // Photo Browser for Mac follows (`syncFolderOptions`)
+        for folder in folders {
+            if on { albumHighlights.insert(folder.path) } else { albumHighlights.remove(folder.path) }
+            albumHighlightStamps[folder.path] = on ? now : -now  // Photo Browser for Mac follows (`syncFolderOptions`)
+        }
+        FilePrefs.shared.set(Array(albumHighlights), forKey: "photoBrowser.albumHighlights")
         FilePrefs.shared.set(albumHighlightStamps, forKey: FolderOptions.highlightStampsKey)
         scheduleTagSync(after: 1)
     }

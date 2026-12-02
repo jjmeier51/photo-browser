@@ -470,11 +470,16 @@ def install(win, sf) -> None:
     def has_cover() -> bool:
         import folder_covers
         return one_folder() is not None and folder_covers.default(win.settings).cover(one_folder()) is not None
-    act(t, "Turn into Album Highlight", lambda: pane().set_highlight(one_folder(), True), None,
-        lambda: one_folder() is not None and pane().highlight_state(one_folder()) == "",
-        "The selected folder shown as a bubble above its folder's files — here and on the iPhone")
-    act(t, "Remove from Highlights", lambda: pane().set_highlight(one_folder(), False), None,
-        lambda: one_folder() is not None and pane().highlight_state(one_folder()) == "album")
+    def folders_only():
+        s = sel()
+        return s if s and all(os.path.isdir(p) for p in s) else []
+    act(t, "Turn into Album Highlights", lambda: pane().set_highlights(folders_only(), True), None,
+        lambda: bool(pane().highlightable(folders_only(), True)),
+        "The selected folder — or every one of several — shown as a bubble above its folder's files, here and on "
+        "the iPhone")
+    act(t, "Remove from Highlights", lambda: pane().set_highlights(folders_only(), False), None,
+        lambda: bool(pane().highlightable(folders_only(), False)),
+        "The selected album highlights are plain folders again")
     act(t, "Reviews Folder (On / Off)", lambda: pane().set_reviews(one_folder(), not pane().is_reviews(one_folder())), None,
         one_folder, "Every folder inside the selected folder shown as a large highlight, and nothing else")
     act(t, "Choose Folder Cover…", lambda: pane().choose_cover(one_folder()), None, one_folder,
