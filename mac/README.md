@@ -1500,12 +1500,21 @@ from 2023 on (`nebraska_volleyball_roster.json` — every season's numbers and n
 
 - **Captions** — a caption that names a player ("Nebraska outside hitter Harper Murray #27") settles it. The team's
   own photos have these.
-- **Faces** — each face is compared with the players' roster photos (fetched to this Mac the first time) *and* with
-  faces from your own album that a caption vouches for, so it learns what each player looks like in play. A face
-  is only matched against the roster of the season the photo was taken in.
+- **Faces** — each face is compared with the players' roster photos (every season's, fetched to this Mac the first
+  time) *and* with faces your own albums vouch for, so it learns what each player looks like in play: the face
+  over a jersey whose number is a player's the caption names, the one face of a photo whose caption names one
+  player, faces you've said Yes to, and — in an album with no captions — faces that are unmistakably a player's.
+  A face is only matched against the roster of the season the photo was taken in.
 - **Jersey numbers** — a number read on a jersey is that season's player (#10 is a different player in 2023 and
-  2024). Because the other team wears numbers too, a number by itself is only ever **To Check**; with a face that
-  matches it becomes Likely or Sure.
+  2024). Because the other team wears numbers too, a number by itself is only ever **To Check**.
+- **Number and face together** — a number is tied to the face it sits under (the same body). Her number under a
+  face that's like her is Likely or Sure; a different number under the face takes confidence away; her number
+  under a face that's clearly someone else's (the other team's #27) is left out.
+
+**Remember faces between albums** (on by default) keeps what the albums teach on this Mac, so the next album —
+above all one without captions — starts from it. Your answers teach too: a Yes makes that face a reference, a No
+stops that photo vouching for her. **Forget Learnt Faces…** throws all of it away. Run the team's own captioned
+galleries first: everything after is matched better for it.
 
 On the left, every player found with her counts (Sure · Likely · To Check); click one for her photos, most likely
 first, each shown large with her face or number boxed and the reasons. For the ones **To Check** press **Y** (it's
@@ -1514,10 +1523,11 @@ and confirmed photos: her first name in lower case (**harper**, **bergen**, **an
 / H keys make) or, if you choose, her whole name. One ⌘Z in the main window takes all of it back. **Save Report…**
 writes every finding as a CSV.
 
-Everything about faces stays on this Mac — the roster photos, and the numbers that describe each face — never on
-the drive and never sent anywhere. Faces in action photos are often turned or small, so expect the captions to
-do most of the work in the team's own galleries and the face matching to add teammates the caption didn't name;
-in albums without captions, more will land in To Check.
+Everything about faces stays on this Mac — the roster photos, the numbers that describe each face, the learnt
+faces — never on the drive and never sent anywhere. Faces in action photos are often turned or small: measured on
+383 of the team's photos with the captions hidden, about 6 in 10 of the players the captions name were found
+from the picture alone (a single uncaptioned match: 45% by itself, 60% with what eleven other matches had
+taught), so in albums without captions expect a good part to be missed or left in To Check.
 
 ### One-key tags in the viewer
 

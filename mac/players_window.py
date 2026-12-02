@@ -100,18 +100,27 @@ class PlayersWindow(QMainWindow):
         row = QHBoxLayout()
         self.faces_box = QCheckBox("Match faces")
         self.faces_box.setChecked(self.settings.value("players/faces", True, type=bool))
-        self.faces_box.setToolTip("Each face against the players' roster photos and the album's own captioned photos. "
-                                  "Done on this Mac; nothing about a face leaves it (the first time, about 39 MB of "
-                                  "open face models are downloaded)")
+        self.faces_box.setToolTip("Each face against the players' roster photos and the faces the album itself vouches "
+                                  "for (a caption that names her, her number on the jersey under the face, your own "
+                                  "answers). Done on this Mac; nothing about a face leaves it (the first time, about "
+                                  "39 MB of open face models are downloaded)")
         self.numbers_box = QCheckBox("Read jersey numbers")
         self.numbers_box.setChecked(self.settings.value("players/numbers", True, type=bool))
         self.numbers_box.setToolTip("A number read on a jersey is that season's player — the other team wears numbers "
                                     "too, so by itself it's only ever To Check")
         self.inside_box = QCheckBox("Folders inside too")
         self.inside_box.setChecked(self.settings.value("players/inside", True, type=bool))
-        for b in (self.faces_box, self.numbers_box, self.inside_box):
+        self.remember_box = QCheckBox("Remember faces between albums")
+        self.remember_box.setChecked(self.settings.value("players/remember", True, type=bool))
+        self.remember_box.setToolTip("What the captioned albums teach about each player's face is kept on this Mac and "
+                                     "used for the next album — one without captions is matched far better for it")
+        for b in (self.faces_box, self.numbers_box, self.inside_box, self.remember_box):
             row.addWidget(b)
         row.addStretch(1)
+        self.forget_btn = QPushButton("Forget Learnt Faces…")
+        self.forget_btn.setToolTip("Throw away the faces learnt from earlier albums (kept on this Mac only)")
+        self.forget_btn.clicked.connect(self.forget_faces)
+        row.addWidget(self.forget_btn)
         self.roster_btn = QPushButton("Update Rosters")
         self.roster_btn.setToolTip("Read this season's roster from the team's site again (new players, new numbers)")
         self.roster_btn.clicked.connect(self.update_rosters)
@@ -231,7 +240,8 @@ class PlayersWindow(QMainWindow):
         self.tick.start()
         self._update_buttons()
         opts = dict(inside=self.inside_box.isChecked(), use_faces=self.faces_box.isChecked(),
-                    use_numbers=self.numbers_box.isChecked())
+                    use_numbers=self.numbers_box.isChecked(), remember=self.remember_box.isChecked())
+        self.settings.setValue("players/remember", self.remember_box.isChecked())
 
         def work() -> None:
             try:
@@ -247,6 +257,17 @@ class PlayersWindow(QMainWindow):
         if self.running:
             self.stop_flag.set()
             self.status.setText("Stopping…")
+
+    def forget_faces(self) -> None:
+        n = players.Learnt.count()
+        if not n:
+            self.status.setText("No faces are kept from earlier albums.")
+            return
+        if QMessageBox.question(self, "Forget Learnt Faces", f"Throw away the {n:,} faces learnt from earlier albums?\n\n"
+                                "The next Find starts again from the roster photos and what the album itself shows. "
+                                "Tags already made stay.") == QMessageBox.StandardButton.Yes:
+            players.Learnt.forget()
+            self.status.setText("Forgotten. Press Find to start again from the roster photos.")
 
     def update_rosters(self) -> None:
         self.roster_btn.setEnabled(False)
@@ -514,6 +535,7 @@ class PlayersWindow(QMainWindow):
         self.clear_btn.setEnabled(s is not None and s.decision is not None)
         self.find_btn.setEnabled(not self.running)
         self.roster_btn.setEnabled(not self.running)
+        self.forget_btn.setEnabled(not self.running)
         self.stop_btn.setEnabled(self.running)
         plan = self.to_tag()
         n = sum(len(v) for v in plan.values())

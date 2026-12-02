@@ -2495,6 +2495,81 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bn-2. Identify Players: a measured pass for accuracy (Dec 2, 2026)
+
+**Asked for:** "do another pass through the code and tests to see if there's anything that could be improved to make
+the player recognition more accurate."
+
+**A test album worth measuring on** (the first one was 35 photos): 383 of the team's own photos, 32 from each of 12
+matches, three a season 2023–2026, downloaded with the app's own downloader (so captions and dates as a real
+library has them): 3,539 faces, 303 photos whose caption names someone, 313 (photo, player) pairs. Three
+measures, all of `players.identify` itself:
+* **found without the caption** — of the 313 named pairs, how many the picture alone (face, number) makes Likely
+  or Sure. The caption is the answer key, not the evidence;
+* **off-roster players** — every season's roster is given the players who weren't on the team within a year of
+  it (11 / 3 / 4 / 9 of them). Anything found for one of them is false (bar an alumna in the stands);
+* **the number under the face** — where a confidently matched face has a jersey number read under it, does it
+  agree; and faces whose owner is known (caption names her *and* her number is under the face): right, given to
+  a team-mate, or unmatched.
+
+| | before | after |
+|---|---|---|
+| named players found without the caption (captioned album) | 62% | 65% |
+| … with every caption hidden (album teaches itself) | 41% | 58% |
+| … one match alone, captions hidden — nothing kept / with what the other 11 taught | — | 45% / 60% |
+| off-roster players at Likely or Sure / To Check | 3 / 34 | 3 / 16 |
+| claims a caption doesn't make, left in To Check | 405 | 269 |
+| confident faces whose jersey number reads otherwise | 11 of 124 | 0 of 111 |
+| known faces given to a team-mate | 2 of 63 | 0 of 63 |
+| a player tagged from a caption naming someone else's number | 2 | 0 |
+
+(The last three rows are partly by construction — the new code uses the number under the face — the first five
+aren't.)
+
+**What was wrong, and what changed** (`players.py`):
+1. **A caption's number was taken for a player's whoever it was given to** — "Nebraska Cornhuskers guard Ramel Lloyd
+   Jr. #2" (a basketball player in the stands) made two photos Likely Bergen Reilly, and "Wisconsin's Sarah
+   Franklin (13)" would have done it for #13. `number_owner`: the name beside the number decides — hers (0.95),
+   someone else's (not taken), nobody's (0.62, as before).
+2. **Number and face were added up wherever they were in the picture.** `under_faces` ties a read number to the
+   face it's under (measured on faces already known: the number's middle is 0 ± 0.3 face-widths across and
+   1.5 ± 0.2 face-heights below the chin, its box about 0.6 of the face's height → `ZONE`). `match` then: her
+   number under a face ≥ 0.25 like her is the same body (0.50 + 0.28c — Likely by itself, Sure with the face);
+   another number under the face (read ≥ 0.8, and not half of hers: "5" under #15) halves the face; her number
+   under a clear face < 0.10 like her, when she's well known, is the other team's and is left out.
+3. **The album's best lesson wasn't used**: a caption names her and her number is under a face (`numbered`). On
+   faces known that way, learning from "caption names one player + one big face" alone (what there was) matched
+   69% at likeness ≥ 0.45; adding these, 83%. And "one big face" lessons were noisy — 27 of 69 didn't resemble the
+   player's other faces — so `References.weed` now drops a learnt face unlike her others (< 0.28) or more like
+   another player's, and `anchors` / `more_anchors` skip a face over someone else's number.
+4. **Every season's roster photo** is a reference (15 of 29 players have more than one), not just the latest.
+5. **One face, one player** (`match` pairs them likeliest first), and **nothing is offered under SFace's own line**
+   (0.363): with learnt references, real matches are either above 0.40 or far below it, while 0.30–0.36 was
+   where strangers landed — that band was most of the To Check flood. `FACE_STEPS`: Check to ~0.44, Likely from
+   there, Sure from ~0.51; `LEAD` 0.05.
+6. **Learnt faces are kept** (`Learnt`: Application Support/…/Players/learnt.json, on the Mac only, 40 a player,
+   surest kinds kept when full) and **an uncaptioned album teaches itself** (`confident`: a face ≥ 0.58 like her
+   and 0.15 ahead of the next player, or ≥ 0.42 over her number). The person's Yes is the surest reference; a No
+   un-teaches that photo. Window: "Remember faces between albums", "Forget Learnt Faces…".
+7. Small: a date in a folder's name gives the season when the file has none; a caption written into a file twice
+   (EXIF and XMP, with `&#xA;` line breaks) is read once.
+
+**Tried and dropped** (measured, no gain): reading the jersey again in a crop under each face (16 right of 43
+against 20 for the whole photo, plus new misreads); averaging each face with its mirror image (rank-1 90% → 91%,
+nothing at the thresholds); other likeness rules (top-1, top-2, top-5 — each buys 1–2 points of recall for twice
+the off-roster matches); a wider or tighter lead, weeding line or reference limit (no change).
+
+**What limits it now**: the face model. Of the 114 named pairs still not found without the caption, 10 photos show
+no face at all, 27 have no face even 0.25 like her (turned away, hidden), and 69 have her face at 0.25–0.45 —
+SFace, a small model, on small turned faces. A stronger face model would be the next real step (and a different
+licence and download); numbers read by Apple's reader on the Mac (`ocr_helper.swift`, still never compiled) may
+well beat the bundled one, which reads her number in about half the photos it's visible in.
+
+**Not tested**: nothing on a Mac, nothing at a real library's size (440 galleries), no album from another outlet
+(their caption styles are only covered by the made-up captions in the checks), and "off-roster" is a stand-in for
+the real question (opponents and crowd), which it measures only as far as they look no more like the players
+than former players do. Checks: `t_unit.py` (22) and the window test (20) in the scratchpad.
+
 ## 6bn. Mac: Identify Players — captions, faces and jersey numbers against the roster (Dec 2, 2026)
 
 **Asked for:** "use the number recognition + facial recognition to identify all Nebraska Volleyball players in a

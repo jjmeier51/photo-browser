@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import html
 import json
 import math
 import os
@@ -95,7 +96,7 @@ def caption_of(path: str) -> str:
                 found += [re.sub(r"<[^>]+>", " ", li) for li in re.findall(r"<rdf:li[^>]*>(.*?)</rdf:li>", m.group(1), re.S)]
         out, seen = [], set()
         for t in found:
-            t = " ".join(t.replace("&#xa;", " ").split())
+            t = " ".join(html.unescape(t).split())     # XMP writes a line break as &#xA;: the same words as EXIF's
             if t and t.casefold() not in seen:
                 seen.add(t.casefold())
                 out.append(t)
