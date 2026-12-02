@@ -877,6 +877,71 @@ def identify(folder_: str, roster: Roster, *, inside: bool = True, use_faces: bo
     return list(sightings.values())
 
 
+class Results:
+    """What was found in a folder last time, kept **on the Mac** (Application Support/…/Players/results) — the
+    window opens on it instead of empty. The person's answers aren't in it: they're read from `jersey.Decisions`
+    as it's opened, so an answer given since counts — and whether a player is tagged is read from the tags."""
+
+    VERSION = 1
+
+    @staticmethod
+    def path(folder_: str) -> Path:
+        import hashlib
+        key = hashlib.sha1(os.path.abspath(folder_).encode("utf-8")).hexdigest()[:20]
+        return folder() / "results" / f"{key}.json"
+
+    @staticmethod
+    def save(folder_: str, sightings: Iterable[Sighting]) -> bool:
+        base = os.path.abspath(folder_)
+        captions: dict[str, str] = {}
+        rows = []
+        for s in sightings:
+            if not s.band and s.decision is None:
+                continue
+            rel = os.path.relpath(s.path, base)
+            if s.caption:
+                captions[rel] = s.caption
+            rows.append([rel, s.player.slug, s.year,
+                         [[e.kind, e.score, e.text, list(e.box) if e.box else None] for e in s.evidence]])
+        doc = {"version": Results.VERSION, "folder": base, "when": datetime.now().isoformat(timespec="seconds"),
+               "captions": captions, "found": rows}
+        dest = Results.path(folder_)
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            part = dest.with_suffix(".part")
+            part.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            os.replace(part, dest)
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def load(folder_: str, roster: Roster, decided: Callable[[str, str], bool | None] = lambda _p, _s: None
+             ) -> tuple[list[Sighting], str] | None:
+        """(findings, when they were found) — None when there's nothing kept for this folder."""
+        try:
+            doc = json.loads(Results.path(folder_).read_text(encoding="utf-8"))
+            if doc.get("version") != Results.VERSION or doc.get("folder") != os.path.abspath(folder_):
+                return None
+            base, captions = doc["folder"], doc.get("captions") or {}
+            out = []
+            for rel, slug, year, evidence in doc["found"]:
+                p = next((q for q in roster.season(int(year)) if q.slug == slug), None) or roster.by_slug(slug)
+                if p is None:
+                    continue
+                path = os.path.join(base, rel)
+                out.append(Sighting(path, p, int(year),
+                                    [jersey.Evidence(k, float(sc), str(t), tuple(b) if b else None)
+                                     for k, sc, t, b in evidence], captions.get(rel, ""), decided(path, slug)))
+            return out, str(doc.get("when") or "")
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    @staticmethod
+    def forget(folder_: str) -> None:
+        Results.path(folder_).unlink(missing_ok=True)
+
+
 def _flush() -> None:
     try:
         import facts_store

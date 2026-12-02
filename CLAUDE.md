@@ -590,8 +590,12 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   jersey (**never past Check alone** — opponents wear numbers), and **number and face on the same body**
   (`under_faces` → `match`). A caption's number counts only when it isn't given to another name (`number_owner`).
   Faces, roster photos and learnt faces stay on the Mac (facts "player-faces", Application Support/…/Players).
-  Tag = first name lower case (`Player.tag`) via `Pane.set_tags_many` (one undo). **Change a threshold only
-  against the measures in §6bn-2** (found without the caption, off-roster players, the number under the face).
+  Tag = first name lower case (`Player.tag`) via `Pane.retag` (put on + taken off the ones turned down, one undo).
+  **Change a threshold only against the measures in §6bn-2** (found without the caption, off-roster players, the
+  number under the face). The window (§6bn-3): findings kept per folder on the Mac (`players.Results`; answers
+  stay in `jersey.Decisions` and are read at load), one player tagged at a time (`tag_player`), "tagged" read
+  from the real tags (`PlayersHooks.carries`), several photos answered at once (`picked`, `put_many`), every
+  count from `_tally` — never walk `found` per click, an album holds tens of thousands.
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
 - **Set Dates from File Names / Restore Capture Dates (Mac, Nov 16)** — right-click ▸ Dates ▸ … / Photos menu

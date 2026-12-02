@@ -7757,7 +7757,9 @@ class Pane(QWidget):
                 w.raise_()
                 w.activateWindow()
                 return
-        hooks = players_window.PlayersHooks(tag_many=self.set_tags_many,
+        hooks = players_window.PlayersHooks(tag_many=self.set_tags_many, retag=self.retag,
+                                            carries=lambda p, tag: any(t.casefold() == tag.casefold()
+                                                                       for t in tag_store().tags(p, fresh=False)),
                                             view=lambda paths, start: self.view_media(start, among=paths))
         win = players_window.PlayersWindow(folder, hooks, self.window())
         win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -9879,32 +9881,51 @@ class Pane(QWidget):
     def set_tags_many(self, plan: dict) -> int:
         """Several tags at once, each on its own photos ({tag: [paths]} — Identify Players) as one step: one ⌘Z
         takes every one of them back. Returns how many photos got a tag they didn't have."""
+        return self.retag(plan, {})[0]
+
+    def retag(self, add: dict, remove: dict) -> tuple[int, int]:
+        """Tags put on and taken off together ({tag: [paths]} each — Identify Players: a player's tag onto her
+        photos, and off the ones the person said aren't her) as **one** step: one ⌘Z puts all of it back as it
+        was. Only photos that change are touched. Returns (photos given a tag, photos that lost one)."""
+        def has(p: str, tag: str) -> bool:
+            return any(t.casefold() == tag.casefold() for t in tag_store().tags(p, fresh=False))
         added: list[tuple[str, list[str]]] = []
+        removed: list[tuple[str, list[str]]] = []
         try:
-            for tag, paths in plan.items():
-                items = [p for p in dict.fromkeys(paths) if shared_tags.taggable(p)
-                         and not any(t.casefold() == tag.casefold() for t in tag_store().tags(p, fresh=False))]
+            for tag, paths in add.items():
+                items = [p for p in dict.fromkeys(paths) if shared_tags.taggable(p) and not has(p, tag)]
                 if items:
                     tag_store().add(items, [tag])
                     added.append((tag, items))
+            for tag, paths in remove.items():
+                items = [p for p in dict.fromkeys(paths) if shared_tags.taggable(p) and has(p, tag)]
+                if items:
+                    tag_store().remove(items, [tag])
+                    removed.append((tag, items))
         except OSError as e:
             QMessageBox.warning(self.window(), "Tags", f"Couldn't save the tags: {e}")
-        if not added:
-            return 0
+        if not added and not removed:
+            return 0, 0
         tags_changed()
         self.grid.viewport().update()
         self.list.viewport().update()
         n = sum(len(items) for _t, items in added)
+        m = sum(len(items) for _t, items in removed)
 
         def undo() -> str:
             for tag, items in added:
                 tag_store().remove(items, [tag])
+            for tag, items in removed:
+                tag_store().add(items, [tag])
             tags_changed()
-            return f"{len(added)} players' tags taken off {n:,} photos again."
+            if not n:
+                return f"The tag is back on {m:,} photo{'' if m == 1 else 's'}."
+            return (f"{len(added)} player{'s’' if len(added) != 1 else '’s'} tags taken off {n:,} photos again"
+                    + (f", and put back on {m:,}" if m else "") + ".")
         win = self.window()
         if isinstance(win, MainWindow):
-            win.undo.push(f"Tag {n:,} Photos", undo)
-        return n
+            win.undo.push(f"Tag {n:,} Photos" if n else f"Untag {m:,} Photos", undo)
+        return n, m
 
     def set_to_delete(self, paths: list[str], on: bool, quiet: bool = False) -> int:
         """To Delete (beside Favorite; ⇧⌘X): the "to-delete" tag on the items, or off — so they can be gone through

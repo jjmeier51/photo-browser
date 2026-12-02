@@ -2495,6 +2495,39 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bn-3. Identify Players: results kept, one player at a time, several photos at once (Dec 2, 2026)
+
+**Asked for:** "I want what it has already learned to be remembered. Also, I want to be given the option to tag/finish
+each player individually. Right now I am just given the option to 'Tag 19,303 photos of 29 players' … Also, allow
+me to multi-select multiple photos to confirm that it is that person, or say that those photos are NOT that
+person." (Before: faces, numbers, learnt faces and answers were kept, but the list itself wasn't — the window
+opened empty.)
+
+- **The findings are kept** — `players.Results` (Application Support/…/Players/results/<hash of the folder>.json,
+  on the Mac only): every finding with a band or an answer, its evidence, captions once per photo. Written when a
+  whole run ends (not a stopped one); the window loads it as it opens (`_open_kept`) and says when it's from.
+  **Answers aren't in the file** — they're read from `jersey.Decisions` at load, so one given since counts.
+  20,000 findings: 7 MB, saved in 0.13 s, opened in 0.19 s.
+- **One player** — `PlayersWindow.tag_player` (button "Tag Harper's N Photos", for the player chosen on the left)
+  beside Tag All; both through `_tag(slug)`. **Whether a player is tagged is read from the tags**, not remembered
+  (`PlayersHooks.carries` → `_tally`'s "tagged" / "undo"): "✓ tagged", or "◐ 9 tagged — 2 more to tag, 1 to
+  untag". So an undo in the main window, or a tag put on by hand, shows (the window re-counts when it comes
+  forward — `changeEvent`).
+- **A No takes her tag off** — Tag also removes the player's tag from photos the person turned down
+  (`to_untag`, unless another finding in the photo keeps that tag), in the same undo step: `Pane.retag(add,
+  remove)` (`set_tags_many` is now that with nothing to remove).
+- **Several photos, one answer** — the grid is extended-selection; `picked()` is everything selected (else the
+  photo shown); `decide` answers them all and writes once (`jersey.Decisions.put_many` — it used to rewrite the
+  file per answer). Answered photos leave a list of the unanswered and the next lot of a long list comes in.
+- **Counts come from one pass** (`_tally`, redone only when a finding, an answer, a tag or the tag style
+  changes): the buttons are refreshed on every click, and the old code walked every finding each time — three
+  times over — which at 19,000 findings is what made the window sluggish.
+- The tag style is remembered when it's changed (it was only saved by Find).
+
+Tested offscreen on the 35-photo album (37 checks: one player tagged alone, three and then all of a player's
+photos answered at once, a No taking the tag off and ⌘Z putting it back, close and reopen with everything
+there). Not run on a Mac or on the real 19,000.
+
 ## 6bn-2. Identify Players: a measured pass for accuracy (Dec 2, 2026)
 
 **Asked for:** "do another pass through the code and tests to see if there's anything that could be improved to make

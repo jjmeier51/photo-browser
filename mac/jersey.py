@@ -578,11 +578,17 @@ class Decisions:
         return {k: bool(v) for k, v in got.items()} if isinstance(got, dict) else {}
 
     def put(self, folder: str, number: str, path: str, value: bool | None) -> None:
-        slot = self.doc.setdefault(f"{number}|{folder}", {})
-        if value is None:
-            slot.pop(path, None)
-        else:
-            slot[path] = bool(value)
+        self.put_many(folder, {number: {path: value}})
+
+    def put_many(self, folder: str, answers: dict[str, dict[str, bool | None]]) -> None:
+        """Several answers at once — {number: {path: True / False / None (taken back)}} — written once."""
+        for number, by_path in answers.items():
+            slot = self.doc.setdefault(f"{number}|{folder}", {})
+            for path, value in by_path.items():
+                if value is None:
+                    slot.pop(path, None)
+                else:
+                    slot[path] = bool(value)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".part")

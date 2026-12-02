@@ -1520,10 +1520,19 @@ galleries first: everything after is matched better for it.
 
 On the left, every player found with her counts (Sure · Likely · To Check); click one for her photos, most likely
 first, each shown large with her face or number boxed and the reasons. For the ones **To Check** press **Y** (it's
-her) or **N** — answers are remembered. **Tag N Photos of M Players** puts each player's tag on her Sure, Likely
-and confirmed photos: her first name in lower case (**harper**, **bergen**, **andi**, **bekka** — the tags the A / B
-/ H keys make) or, if you choose, her whole name. One ⌘Z in the main window takes all of it back. **Save Report…**
-writes every finding as a CSV.
+her) or **N** — answers are remembered. **Select several photos** (click, ⇧-click, ⌘-click, ⌘A for all shown) and Y
+or N answers for all of them at once: "Yes, all 12 are Bergen" / "No, none of these 12".
+
+**Tag one player at a time, or everyone.** With a player chosen on the left, **Tag Harper's N Photos** puts just
+her tag on her Sure, Likely and confirmed photos; **Tag All** does every player. The tag is her first name in
+lower case (**harper**, **bergen**, **andi**, **bekka** — the tags the A / B / H keys make) or, if you choose, her
+whole name. Her row then says **✓ tagged** — read from the photos' real tags, so it's right after an undo too —
+or "◐ 9 tagged — 2 more to tag, 1 to untag" when something changed since. Photos you said **No** to lose her tag
+the next time you tag her. Each Tag is one ⌘Z in the main window. **Save Report…** writes every finding as a CSV.
+
+**Closing the window loses nothing.** What was found is kept on this Mac and shown again when you open Identify
+Players on that folder — with your answers and who's tagged — without pressing Find. Find looks again when there
+are new photos.
 
 Everything about faces stays on this Mac — the roster photos, the numbers that describe each face, the learnt
 faces — never on the drive and never sent anywhere. Faces in action photos are often turned or small: measured on

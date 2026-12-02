@@ -4,9 +4,18 @@
 first time, and the album's own captioned photos teach it more), then the numbers on the jerseys. On the left,
 every player found with how many photos are Sure, Likely and To Check; choose one for her photos, most likely
 first. A photo shows large with her face (or number) boxed and why she was found. The ones **To Check** need the
-person's word — **Yes, it's her** (Y) or **No** (N). **Tag** then puts each player's tag — her first name, lower
-case ("harper", "bergen"), or her whole name — on every photo of hers that's Sure, Likely or confirmed; one ⌘Z in
-the main window takes all of it back. **Save Report…** writes every finding as a CSV.
+person's word — **Yes, it's her** (Y) or **No** (N), for one photo or for every photo selected (click, ⇧-click,
+⌘-click, ⌘A). **Tag** then puts each player's tag — her first name, lower case ("harper", "bergen"), or her whole
+name — on every photo of hers that's Sure, Likely or confirmed, and takes it off any the person said No to; one ⌘Z
+in the main window takes all of it back. A player can be finished by herself (**Tag Harper's N Photos**) — her row
+then says so — or everyone at once. **Save Report…** writes every finding as a CSV.
+
+**Nothing is lost by closing the window**: what was found is kept on the Mac (`players.Results`) and shown again
+the next time the folder's window opens, with the answers given so far and which players are already tagged;
+Find looks again (new photos, more learnt).
+
+The counts on screen come from one pass over the findings (`_tally`), redone only when something changed — an
+album can hold tens of thousands of findings and the buttons are refreshed on every click.
 """
 
 from __future__ import annotations
@@ -44,6 +53,8 @@ EVERYONE = "*"
 @dataclass
 class PlayersHooks:
     tag_many: Callable[[dict], int]                       # {tag: [paths]} → photos tagged (one undo step)
+    retag: Callable[[dict, dict], tuple[int, int]] | None = None    # (put on, take off) → (tagged, untagged), one step
+    carries: Callable[[str, str], bool] | None = None     # (photo, tag) → it has that tag now
     view: Callable[[list[str], str], None] | None = None
 
 
@@ -63,6 +74,7 @@ class PlayersWindow(QMainWindow):
         self.asked: set[str] = set()
         self.decisions = jersey.Decisions()
         self._decided: dict[str, dict[str, bool]] = {}
+        self._tallied: dict | None = None
         self.running = False
         self.stop_flag = threading.Event()
         self.pool = ThreadPoolExecutor(3, thread_name_prefix="players-tile")
@@ -78,6 +90,25 @@ class PlayersWindow(QMainWindow):
         for key, slot in (("Y", lambda: self.decide(True)), ("N", lambda: self.decide(False))):
             QShortcut(QKeySequence(key), self, activated=slot)
         self._update_buttons()
+        QTimer.singleShot(0, self._open_kept)
+
+    def _open_kept(self) -> None:
+        """What was found here last time, shown again — with the answers as they stand now."""
+        if self.running or self.found:
+            return
+        kept = players.Results.load(self.folder, self.roster, self._decision)
+        if not kept or not kept[0]:
+            return
+        sightings, when = kept
+        self.found = {s.key: s for s in sightings}
+        self._tallied = None
+        self._refresh(force=True)
+        day = when.replace("T", " at ")[:19] if when else "earlier"
+        self.status.setText(f"What was found on {day} — players in {len({k[0] for k in self.found}):,} photos, "
+                            f"{self._counts()}. Find looks again (new photos, more learnt).")
+
+    def _keep(self) -> None:
+        players.Results.save(self.folder, self.found.values())
 
     # -- the window
     def _build(self) -> None:
@@ -94,7 +125,7 @@ class PlayersWindow(QMainWindow):
         self.style_box.addItem("First name — harper", "first")
         self.style_box.addItem("Whole name — Harper Murray", "full")
         self.style_box.setCurrentIndex(1 if self.settings.value("players/style", "first") == "full" else 0)
-        self.style_box.currentIndexChanged.connect(lambda _i: self._update_buttons())
+        self.style_box.currentIndexChanged.connect(lambda _i: self._style_changed())
         row.addWidget(self.style_box)
         outer.addLayout(row)
         row = QHBoxLayout()
@@ -167,7 +198,9 @@ class PlayersWindow(QMainWindow):
         self.grid.setGridSize(QSize(TILE + 16, TILE + 44))
         self.grid.setUniformItemSizes(True)
         self.grid.setWordWrap(True)
+        self.grid.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)      # several at once for Yes / No
         self.grid.currentItemChanged.connect(lambda cur, _prev: self._show_item(cur))
+        self.grid.itemSelectionChanged.connect(self._update_buttons)
         self.grid.itemDoubleClicked.connect(lambda _it: self.open_viewer())
         mv.addWidget(self.grid, 1)
         split.addWidget(mid)
@@ -205,15 +238,27 @@ class PlayersWindow(QMainWindow):
         row.addWidget(self.summary, 1)
         self.report_btn = QPushButton("Save Report…")
         self.report_btn.clicked.connect(self.save_report)
+        self.tag_one_btn = QPushButton("Tag This Player")
+        self.tag_one_btn.setToolTip("Just the player chosen on the left: her tag on her Sure, Likely and confirmed "
+                                    "photos (and off any you said aren't her)")
+        self.tag_one_btn.clicked.connect(self.tag_player)
         self.tag_btn = QPushButton("Tag")
+        self.tag_btn.setToolTip("Every player at once")
         self.tag_btn.clicked.connect(self.tag_all)
         row.addWidget(self.report_btn)
+        row.addWidget(self.tag_one_btn)
         row.addWidget(self.tag_btn)
         outer.addLayout(row)
         self.setCentralWidget(central)
 
     def tag_style(self) -> str:
         return str(self.style_box.currentData())
+
+    def _style_changed(self) -> None:
+        self._tallied = None                               # which photos carry "her tag" depends on which tag it is
+        self.settings.setValue("players/style", self.tag_style())
+        if hasattr(self, "people"):
+            self._refresh_counts()
 
     # -- finding
     def _decision(self, path: str, slug: str) -> bool | None:
@@ -229,6 +274,7 @@ class PlayersWindow(QMainWindow):
             self.settings.setValue(key, value)
         self.found.clear()
         self._decided.clear()
+        self._tallied = None
         self.grid.clear()
         self.people.clear()
         self.preview.clear()
@@ -296,6 +342,7 @@ class PlayersWindow(QMainWindow):
         elif what == "found":
             self.found[value.key] = value
             self.dirty = True
+            self._tallied = None
         elif what == "small":
             path, image = value
             self.small[path] = image
@@ -321,16 +368,57 @@ class PlayersWindow(QMainWindow):
             self.running = False
             self.bar.hide()
             self.tick.stop()
+            self._tallied = None
             self._refresh(force=True)
+            if not value and not self.stop_flag.is_set():
+                self._keep()                               # a whole run: what the window opens on next time
             n = len({k[0] for k in self.found})
             self.status.setText((f"Stopped early ({value}). " if value else "Stopped. " if self.stop_flag.is_set()
                                  else "Done. ") + f"Players found in {n:,} photos — {self._counts()}.")
             self._update_buttons()
 
     # -- the lists
+    def _tally(self) -> dict:
+        """{slug: {"sure", "likely", "check" (unanswered), "tag" (photos Tag would take), "tagged" (of those, the
+        ones that carry her tag already), "no", "undo" (turned down but still carrying her tag)}} and the same for
+        everyone under `EVERYONE` — one pass, kept until a finding, an answer or a tag changes."""
+        if self._tallied is None:
+            names = ("sure", "likely", "check", "tag", "tagged", "no", "undo")
+            out: dict[str, dict[str, int]] = {EVERYONE: dict.fromkeys(names, 0)}
+            style, carries = self.tag_style(), self.hooks.carries
+            for s in self.found.values():
+                band = s.band
+                mine = out.setdefault(s.player.slug, dict.fromkeys(names, 0))
+                has = carries is not None and carries(s.path, s.player.tag(style))
+                for t in (mine, out[EVERYONE]):
+                    if band in ("sure", "likely"):
+                        t[band] += 1
+                    elif band == "check" and s.decision is None:
+                        t["check"] += 1
+                    if s.decision is False:
+                        t["no"] += 1
+                        t["undo"] += has
+                    elif s.decision is True or band in ("sure", "likely"):
+                        t["tag"] += 1
+                        t["tagged"] += has
+            self._tallied = out
+        return self._tallied
+
     def _counts(self, slug: str = EVERYONE) -> str:
-        bands = [s.band for s in self.found.values() if slug == EVERYONE or s.player.slug == slug]
-        return f"{bands.count('sure'):,} sure · {bands.count('likely'):,} likely · {bands.count('check'):,} to check"
+        t = self._tally().get(slug) or dict.fromkeys(("sure", "likely", "check"), 0)
+        return f"{t['sure']:,} sure · {t['likely']:,} likely · {t['check']:,} to check"
+
+    def _row_text(self, p: players.Player) -> str:
+        t = self._tally().get(p.slug) or {}
+        want, have, undo = t.get("tag", 0), t.get("tagged", 0), t.get("undo", 0)
+        mark = ""
+        if have and have == want and not undo:
+            mark = "\n      ✓ tagged"
+        elif have or undo:                                 # tagged before, and answers or findings changed since
+            left = ", ".join(x for x in (f"{want - have:,} more to tag" if want > have else "",
+                                         f"{undo:,} to untag" if undo else "") if x)
+            mark = f"\n      ◐ {have:,} tagged — {left}"
+        return f"#{p.number}  {p.known_as}\n      {self._counts(p.slug)}{mark}"
 
     def _refresh(self, force: bool = False) -> None:
         if not (self.dirty or force):
@@ -349,7 +437,7 @@ class PlayersWindow(QMainWindow):
         self.people.addItem(every)
         for slug in order:
             p = by[slug][0].player
-            item = QListWidgetItem(f"#{p.number}  {p.known_as}\n      {self._counts(slug)}")
+            item = QListWidgetItem(self._row_text(p))
             item.setData(KEY, slug)
             item.setToolTip(f"{p.name} — {p.position}\nTag: {p.tag(self.tag_style())}")
             self.people.addItem(item)
@@ -479,38 +567,61 @@ class PlayersWindow(QMainWindow):
         self.preview.setPixmap(pm.scaled(self.preview.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                          Qt.TransformationMode.SmoothTransformation))
 
+    def picked(self) -> list[QListWidgetItem]:
+        """The photos an answer is for: every one selected, else the one shown."""
+        items = self.grid.selectedItems()
+        if not items and self.grid.currentItem() is not None:
+            items = [self.grid.currentItem()]
+        return [i for i in items if i.data(KEY) in self.found]
+
     def decide(self, value: bool | None) -> None:
-        s = self.current()
-        if s is None:
+        """Yes / No / Clear for the photo shown — or for every photo selected, as one answer written once."""
+        items = self.picked()
+        if not items:
             return
-        s.decision = value
-        self.decisions.put(self.folder, f"player:{s.player.slug}", s.path, value)
-        self._decided.setdefault(s.player.slug, {})
-        if value is None:
-            self._decided[s.player.slug].pop(s.path, None)
-        else:
-            self._decided[s.player.slug][s.path] = value
-        item = self.grid.currentItem()
-        self._label(item, s)
-        if value is not None and self.show_box.currentData() == "check":
-            row = self.grid.row(item)
-            self.grid.takeItem(row)
-            if self.grid.count():
-                self.grid.setCurrentRow(min(row, self.grid.count() - 1))
+        answers: dict[str, dict[str, bool | None]] = {}
+        for item in items:
+            s = self.found[item.data(KEY)]
+            s.decision = value
+            answers.setdefault(f"player:{s.player.slug}", {})[s.path] = value
+            mine = self._decided.setdefault(s.player.slug, {})
+            if value is None:
+                mine.pop(s.path, None)
             else:
+                mine[s.path] = value
+        self.decisions.put_many(self.folder, answers)
+        self._tallied = None
+        leaving = [i for i in items if not self._shown(self.found[i.data(KEY)])]     # answered out of this list
+        staying = [i for i in items if self._shown(self.found[i.data(KEY)])]
+        first = min((self.grid.row(i) for i in leaving), default=0)
+        self.grid.blockSignals(True)
+        for item in staying:
+            self._label(item, self.found[item.data(KEY)])
+        for row in sorted((self.grid.row(i) for i in leaving), reverse=True):
+            self.grid.takeItem(row)
+        self.grid.blockSignals(False)
+        if len(items) > 1:
+            self.status.setText({True: "Yes", False: "No", None: "Answer cleared"}[value] + f" for {len(items):,} photos.")
+        if leaving:
+            self.grid.clearSelection()
+            if len(leaving) > 1 or not self.grid.count():
+                self._fill_grid()                          # the count, and the next lot of a list longer than the grid
+            if self.grid.count():
+                self.grid.setCurrentRow(min(first, self.grid.count() - 1))
+            elif len(items) == 1:
                 self.status.setText("Everything here is checked.")
         self._show_item(self.grid.currentItem())
         self._refresh_counts()
 
     def _refresh_counts(self) -> None:
+        by = {p.slug: p for p in (s.player for s in self.found.values())} if self.people.count() > 1 else {}
         for r in range(self.people.count()):
             item = self.people.item(r)
             slug = item.data(KEY)
             if slug == EVERYONE:
                 item.setText(f"Everyone — {self._counts()}")
-            else:
-                first = item.text().split("\n")[0]
-                item.setText(f"{first}\n      {self._counts(slug)}")
+            elif slug in by:
+                item.setText(self._row_text(by[slug]))
         self._update_buttons()
 
     def open_viewer(self) -> None:
@@ -520,46 +631,96 @@ class PlayersWindow(QMainWindow):
             self.hooks.view(shown or [s.path], s.path)
 
     # -- the results
-    def to_tag(self) -> dict[str, list[str]]:
+    def to_tag(self, slug: str = EVERYONE) -> dict[str, list[str]]:
+        """{tag: photos} Tag would put on — everyone's, or one player's."""
         out: dict[str, list[str]] = {}
         for s in self.found.values():
-            if s.tagged:
+            if s.tagged and (slug == EVERYONE or s.player.slug == slug):
                 out.setdefault(s.player.tag(self.tag_style()), []).append(s.path)
+        return out
+
+    def to_untag(self, slug: str = EVERYONE) -> dict[str, list[str]]:
+        """{tag: photos} the person said aren't her — her tag comes off those that carry it (unless another
+        finding in the same photo, for a player with the same tag, keeps it)."""
+        keep = {(tag, p) for tag, paths in self.to_tag().items() for p in paths}
+        out: dict[str, list[str]] = {}
+        for s in self.found.values():
+            tag = s.player.tag(self.tag_style())
+            if s.decision is False and (slug == EVERYONE or s.player.slug == slug) and (tag, s.path) not in keep:
+                out.setdefault(tag, []).append(s.path)
         return out
 
     def _update_buttons(self) -> None:
         s = self.current()
+        chosen = self.picked()
         for b in (self.yes_btn, self.no_btn, self.open_btn):
             b.setEnabled(s is not None)
-        self.yes_btn.setText(f"Yes, it's {s.player.known_as.split()[0]}  (Y)" if s is not None else "Yes  (Y)")
-        self.clear_btn.setEnabled(s is not None and s.decision is not None)
+        if len(chosen) > 1:
+            who = {self.found[i.data(KEY)].player.slug for i in chosen}
+            name = self.found[chosen[0].data(KEY)].player.known_as.split()[0] if len(who) == 1 else ""
+            self.yes_btn.setText(f"Yes, all {len(chosen):,} are {name}  (Y)" if name else f"Yes to all {len(chosen):,}  (Y)")
+            self.no_btn.setText(f"No, none of these {len(chosen):,}  (N)")
+        else:
+            self.yes_btn.setText(f"Yes, it's {s.player.known_as.split()[0]}  (Y)" if s is not None else "Yes  (Y)")
+            self.no_btn.setText("No  (N)")
+        self.clear_btn.setEnabled(any(self.found[i.data(KEY)].decision is not None for i in chosen))
         self.find_btn.setEnabled(not self.running)
         self.roster_btn.setEnabled(not self.running)
         self.forget_btn.setEnabled(not self.running)
         self.stop_btn.setEnabled(self.running)
-        plan = self.to_tag()
-        n = sum(len(v) for v in plan.values())
-        self.tag_btn.setText(f"Tag {n:,} Photo{'' if n == 1 else 's'} of {len(plan)} Player{'' if len(plan) == 1 else 's'}")
-        self.tag_btn.setEnabled(bool(plan) and not self.running)
+        tally = self._tally()
+        n = tally[EVERYONE]["tag"]
+        people = sum(1 for slug, t in tally.items() if slug != EVERYONE and t["tag"])
+        self.tag_btn.setText(f"Tag All — {n:,} Photo{'' if n == 1 else 's'} of {people} Player{'' if people == 1 else 's'}")
+        self.tag_btn.setEnabled(bool(n or tally[EVERYONE]["undo"]) and not self.running)
+        slug = self.chosen()
+        mine = tally.get(slug) if slug != EVERYONE else None
+        player = next((x.player for x in self.found.values() if x.player.slug == slug), None) if mine else None
+        if player is not None:
+            first = player.known_as.split()[0]
+            self.tag_one_btn.setText(f"Tag {first}’s {mine['tag']:,} Photo{'' if mine['tag'] == 1 else 's'}")
+            self.tag_one_btn.setEnabled(bool(mine["tag"] or mine["undo"]) and not self.running)
+        else:
+            self.tag_one_btn.setText("Tag This Player")
+            self.tag_one_btn.setEnabled(False)
         self.report_btn.setEnabled(bool(self.found))
         self.summary.setText(self._counts() if self.found else "")
 
-    def tag_all(self) -> None:
-        plan = self.to_tag()
-        if not plan:
+    def _tag(self, slug: str, ask: bool) -> None:
+        plan = {tag: [p for p in paths if os.path.exists(p)] for tag, paths in self.to_tag(slug).items()}
+        plan = {tag: paths for tag, paths in plan.items() if paths}
+        off = self.to_untag(slug) if self.hooks.retag is not None else {}
+        if not plan and not off:
             return
-        checking = sum(1 for s in self.found.values() if s.band == "check" and s.decision is None)
+        tally = self._tally()
+        checking = tally.get(slug, {}).get("check", 0)
         n = sum(len(v) for v in plan.values())
-        if checking:
+        if ask and checking:
             r = QMessageBox.question(self, self.windowTitle(),
                                      f"{checking:,} finding{'s are' if checking != 1 else ' is'} still to check — "
                                      "those aren't tagged unless you say yes to them.\n\n"
                                      f"Tag the {n:,} now ({', '.join(sorted(plan)[:8])}{'…' if len(plan) > 8 else ''})?")
             if r != QMessageBox.StandardButton.Yes:
                 return
-        done = self.hooks.tag_many(plan)
-        self.status.setText(f"Tagged {done:,} photo{'' if done == 1 else 's'} with {len(plan)} players' names "
-                            f"({n - done:,} had theirs already). ⌘Z in the main window takes it back.")
+        if self.hooks.retag is not None:
+            done, taken = self.hooks.retag(plan, off)
+        else:
+            done, taken = self.hooks.tag_many(plan), 0
+        self._tallied = None
+        self._refresh_counts()
+        whose = "with " + (f"{len(plan)} players' names" if len(plan) != 1 else f"“{next(iter(plan))}”") if plan else ""
+        self.status.setText(f"Tagged {done:,} photo{'' if done == 1 else 's'} {whose} ({n - done:,} had theirs already)"
+                            + (f"; the tag came off {taken:,} you said no to" if taken else "")
+                            + ". ⌘Z in the main window takes it back."
+                            + (f" {checking:,} of hers still to check." if not ask and checking else ""))
+
+    def tag_all(self) -> None:
+        self._tag(EVERYONE, ask=True)
+
+    def tag_player(self) -> None:
+        """Tag just the player chosen on the left — she's then marked ✓ tagged, and the rest wait their turn."""
+        if self.chosen() != EVERYONE:
+            self._tag(self.chosen(), ask=False)
 
     def save_report(self) -> None:
         default = os.path.join(str(Path.home() / "Downloads"), f"Players in {os.path.basename(self.folder) or 'album'}.csv")
@@ -572,6 +733,13 @@ class PlayersWindow(QMainWindow):
             QMessageBox.warning(self, self.windowTitle(), f"Couldn't save the report: {e}")
             return
         self.status.setText(f"Report saved: {dest}")
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        """Back in front: tags may have changed meanwhile (an undo in the main window, a tag put on by hand)."""
+        super().changeEvent(event)
+        if event.type() == event.Type.ActivationChange and self.isActiveWindow() and self.found and not self.running:
+            self._tallied = None
+            self._refresh_counts()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.stop_flag.set()
