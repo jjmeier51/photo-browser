@@ -2495,6 +2495,56 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bm. Mac: Find Jersey Number — photos of someone wearing #27, with confidence, review and tagging (Dec 2, 2026)
+
+**Asked for:** "a function/action that finds all photos in a given folder … of an Individual wearing the number 27.
+Then, produce a report/output of the findings, and also assign confidence scores. Allow the end user to review the
+photos that are low confidence to confirm if the jersey number is #27 or not. Then, once the user confirms, tag all
+of the photos in the results/output with '#27'." (Six crops of 27 on red, white and black jerseys came with it.)
+
+**What was measured first.** An open text model (PaddleOCR PP-OCRv4 mobile, via onnxruntime) read banner text
+well but its text *finder* gives jersey numbers on moving bodies almost no weight — on a real Huskers photo with a
+large red 27 its probability there was 0.0. Where it does find them it reads them well (four of the six crops,
+and one of two real game photos with #27 showing). Captions, on the other hand, carry the numbers on every
+Nebraska-site photo ("Nebraska outside hitter Harper Murray #27"). So: three kinds of evidence, weighed.
+
+**Evidence → confidence** (`mac/jersey.py`): caption gives the number (`says_number`: "#27", "No. 27", "number 27",
+"jersey 27", "(27)"; never a bare 27 — a score, an age) 0.97; a caption naming someone the folder's captions give
+the number to (`names_for`, e.g. "Harper Murray #27" → "Harper Murray"; typed names too) 0.80; the picture: a
+clean "27" 0.50 + 0.42 × the reader's confidence, "27" inside a longer reading 0.35 + 0.25c, a look-alike ("Z7",
+"2T") 0.20 + 0.15c, a lone "2"/"7" read surely 0.16. The best of each kind only (the same 27 read at two sizes is
+one piece of evidence), combined as 1 − Π(1 − s). Bands: **Sure** ≥ 0.85, **Likely** ≥ 0.60, **Check** ≥ 0.15.
+`Finding.tagged`: the person's answer, else Sure or Likely.
+
+**Readers.** `PictureReader`: PP-OCRv4 det + rec ONNX (RapidOCR's export on Hugging Face, `SWHL/RapidOCR`,
+SHA-256 pinned, ~15 MB into Application Support/…/Text Models — the People models' way), numpy + Pillow around
+onnxruntime (no OpenCV): finder at 960 and 1600 px (small pictures enlarged), flood-filled at half size, boxes
+widened (the DB "unclip"), each read at 48 px high, CTC-decoded with the character list the model carries; only
+readings with digits (or Z/T) are kept. `VisionReader`: Apple's `VNRecognizeTextRequest` (accurate, no language
+correction, three candidates each) through `mac/ocr_helper.swift`, kept running (a path in, a JSON line out),
+built with swiftc like the geocoder — used beside PaddleOCR when it builds. Readings are kept in the facts store
+("jersey-read", path + modified time + reader + `VERSION`).
+
+**The run** (`jersey_window.JerseyWindow._work`, a worker thread): photos under the folder (`photos_under`); every
+caption (Pillow: EXIF ImageDescription, IPTC 2:120, XMP dc:description — no ExifTool, four at a time); names
+learnt and shown; caption evidence; then the pictures of photos the captions didn't make Sure, two at a time.
+Findings stream into the grid, kept most-likely-first; pictures for the tiles and the preview are made off the
+window's thread.
+
+**Review and tag**: Show (Everything / Sure / Likely / To Check / Confirmed / Turned Down); the preview boxes the
+reading; Y / N (and Clear My Answer) — remembered per folder and number in Application Support/…/jersey-reviews.json
+(`Decisions`); in To Check it moves to the next. **Tag** goes through `Pane.set_tag` (undoable; tags are stored
+without "#" — `shared_tags.normalized` — so it's the tag "27", shown #27 on both apps) and asks first while some
+are still unchecked. **Save Report…**: `write_report` CSV.
+
+Tested offscreen (`t_jersey.py`) on the real Nebraska photos fetched earlier plus the six crops: both captioned #27
+photos Sure (97%), the Iowa photo that only names Harper Murray Likely (80%), Laney Choboy's #6 photo not listed,
+four crops read 27 (85–92%), the folded crop To Check (16%); review, remembered answers, turned-down Likely not
+tagged, Tag and ⌘Z, the report, a second run in 0.3 s. **Not run on a Mac**: `ocr_helper.swift` has never been
+compiled, so Apple's reader is untested; PaddleOCR misses most jersey numbers it isn't shown up close (two of the
+six crops — the folded one and a dark, small one — weren't read as 27), so a folder without captions will lean on
+the review.
+
 ## 6bl. Mac: filter by Year, like the iPhone — `YearPass`, `PaneModel.year`, `year:` in search (Dec 1, 2026)
 
 **Asked for:** "Allow the user to filter by year in the Mac app, similar to the iOS app."

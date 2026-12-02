@@ -574,6 +574,12 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   duplicated the file behind the viewer and ⌘Z would have undone something in the main window; any new ⌘ key in
   the viewer goes through `_shortcuts` so it's claimed too (§6bd-2)
   (`TO_DELETE_TAG`, `Pane.set_to_delete`, undoable; red bin mark on tiles) — nothing is deleted by it. §7.4h.
+  **Find Jersey Number** (right-click a folder / Photos menu; `mac/jersey.py`, `mac/jersey_window.py`, §6bm): photos
+  of someone wearing a number (27 by default) from three kinds of evidence — the caption giving the number
+  (`says_number`), a name the captions give it (`names_for`), the number read in the picture (`PictureReader`:
+  PP-OCRv4 ONNX, downloaded + SHA-checked like the face models; `VisionReader`: `mac/ocr_helper.swift`, never compiled
+  yet) — combined into a confidence (Sure ≥ 85 / Likely ≥ 60 / Check ≥ 15); the person confirms the Check ones
+  (`Decisions`), Tag goes through `Pane.set_tag` (the tag "27", shown #27). Readings kept in facts "jersey-read".
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
 - **Set Dates from File Names / Restore Capture Dates (Mac, Nov 16)** — right-click ▸ Dates ▸ … / Photos menu

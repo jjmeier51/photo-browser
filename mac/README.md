@@ -1470,6 +1470,28 @@ the right-click menu and in the Photos menu (⇧⌘X too), for everything select
 deleted — it's a tag, so you can go through them later (sidebar ▸ Tags ▸ to-delete) and delete them then. The
 iPhone app sees the tag too.
 
+### Find Jersey Number — every photo of someone wearing #27 (`jersey_window.py`, `jersey.py`)
+
+Right-click a folder ▸ **Find Jersey Number…** (also in the Photos menu). The number starts at **27**; change it
+for another. **Find** looks through the folder and the folders inside it:
+
+- **Captions first** — "Nebraska outside hitter Harper Murray #27", "No. 27", "(27)". Team photographers write
+  the numbers into their captions, so on a folder like Nebraska Volleyball this finds most of them, fast.
+- **Names** — a caption that gives someone the number teaches her name ("Harper Murray" appears in the box), and a
+  caption that only names her counts too. You can type names yourself.
+- **The pictures** (with "Read the numbers in the pictures too") — the number read off the jersey, on this Mac:
+  Apple's own text recognition, and an open text-reading model (PaddleOCR, Apache-2.0 — about 15 MB, downloaded
+  the first time and checked). Creased or half-hidden numbers are hard to read; a clean 27 counts for a lot, a
+  partial one ("7", "Z7") only puts the photo up for checking. What was read is remembered, so looking again is
+  quick.
+
+Every photo found gets a **confidence**: **Sure** (85% and up), **Likely** (60%+), **To Check** (lower). They're
+listed most likely first; **Show** narrows the list. Click one to see it large, with where the number was read
+boxed and why it was found. For the ones **To Check**, press **It's #27** (Y) or **Not #27** (N) — it moves on to
+the next. Your answers are remembered. **Tag N Photos #27** then tags every Sure and Likely photo (unless you
+turned it down) and every one you confirmed — ⌘Z in the main window takes it back. **Save Report…** writes the
+findings as a spreadsheet (CSV): file, folder, confidence, band, your answer, whether it was tagged, and why.
+
 ### One-key tags in the viewer
 
 In the viewer, **A** tags the photo or video on show **andi**, **B** tags it **bergen** and **H** tags it

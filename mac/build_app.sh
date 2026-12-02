@@ -86,6 +86,7 @@ rm -rf "dist/Photo Browser for Mac" "dist/Photo Browser for Mac.app"
   --add-data "$PWD/live_helper.swift:." \
   --add-data "$PWD/gainmap_helper.swift:." \
   --add-data "$PWD/stitch_helper.swift:." \
+  --add-data "$PWD/ocr_helper.swift:." \
   --add-data "$PWD/README.md:." \
   --add-data "$PWD/geo:geo" \
   --add-data "$PWD/nebraska_volleyball_galleries.json:." \

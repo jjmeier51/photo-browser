@@ -7716,6 +7716,25 @@ class Pane(QWidget):
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
         win.show()
 
+    def find_jersey(self, folder: str) -> None:
+        """Find Jersey Number… (jersey_window.py): the photos in `folder` of someone wearing a number — from the
+        captions, the names the captions give it, and the number read in the pictures — each with a confidence;
+        the unsure ones checked by the person; Tag puts the number on them as a tag ("27", shown #27)."""
+        import jersey_window
+        for w in _VIEWERS:
+            if isinstance(w, jersey_window.JerseyWindow) and w.folder == folder:
+                w.raise_()
+                w.activateWindow()
+                return
+        hooks = jersey_window.JerseyHooks(
+            tag=lambda paths, number: self.set_tag(paths, number, True),
+            view=lambda paths, start: self.view_media(start, among=paths))
+        win = jersey_window.JerseyWindow(folder, hooks, self.window())
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+
     def find_duplicates(self, folder: str | list[str]) -> None:
         """Find Duplicates… (duplicates_window.py — the iPhone's): likely copies in `folder` — or in several
         folders looked at as one — ticked and moved to the Trash from there."""
@@ -9088,6 +9107,7 @@ class Pane(QWidget):
         menu.addAction("Find Live Photos Here…" if here else "Find Live Photos…",
                        lambda: self.find_live_photos(folder))
         menu.addAction("Randomized Clean Up…", lambda: self.clean_up(folder))
+        menu.addAction("Find Jersey Number…", lambda: self.find_jersey(folder))
         menu.addAction("Rename Files Here…" if here else "Rename Files Inside…", lambda: self.rename_many([folder]))
         menu.addAction("Remove Leading Spaces from Names Here…" if here else "Remove Leading Spaces from Names…",
                        lambda: self.remove_leading_spaces(folder))
