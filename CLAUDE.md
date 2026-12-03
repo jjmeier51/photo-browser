@@ -142,7 +142,11 @@ actions the app makes no network calls.
   on a photo goes on every selected photo in place — as fractions of each photo (a fixed ratio keeps its
   shape) — and each gets the "cropped" tag; the Edit screen and the photo editor tag their crops too and
   remember them for "Last Crop". Photo Browser for Mac's twin: right-click ▸ Crop… (`mac/batch_crop.py`,
-  `mac/crop_window.py`, same arithmetic — `docs/feature-notes.md` §6i). Photo Browser for Mac also has
+  `mac/crop_window.py`, same arithmetic — `docs/feature-notes.md` §6i). **Crop Out Screenshot Bars** (photos or a
+  folder; `mac/smart_crop.py`, `mac/smart_crop_window.py`, §6bo): the picture inside a screenshot found by itself
+  (`find`: rows mostly not black = the body, grown outward to the first run of nothing; rounded corners trimmed;
+  **black bars only**), every crop shown before it's written, the unsure ones (`Found.sure` — black on one side
+  only) unticked; Replace (one undo) or Save as new; cropped by `batch_crop.render`. Photo Browser for Mac also has
   right-click ▸ **AI Upscale 2×** — real Real-ESRGAN (Upscayl's engine) on the Mac, in place or saved as a
   new "name (upscaled)" photo with the same metadata, dates and tags, tagged "upscaled" (`mac/ai_upscale.py`;
   photos over 12 MP too, in tiles, after a warning of how big they'll be — §6l); the iPhone's "AI Upscale"

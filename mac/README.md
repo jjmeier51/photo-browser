@@ -1035,6 +1035,27 @@ off on either side reaches the other, as tags do. Like the app's, they stay with
 copied, follow it when Photo Browser for Mac moves it to the SSD, and go when it's moved to the Trash. Items on the Mac's
 own disk keep theirs in Photo Browser for Mac's own file. A file moved by Finder (not Photo Browser for Mac) leaves its labels behind.
 
+### Crop Out Screenshot Bars — the picture inside a screenshot, found by itself (`smart_crop_window.py`, `smart_crop.py`)
+
+A screenshot of a photo in the Photos viewer, or of an Instagram story, is the picture with black round it — bars
+above and below, or the status bar and the "Reply to…" field. Select the screenshots (or a whole folder) ▸
+right-click ▸ Edit ▸ **Crop Out Screenshot Bars…** (a folder: right-click ▸ Crop Out Screenshot Bars…; also Photos
+▸ Adjust). It looks at every photo, finds where the picture starts and ends, and lists the ones with bars — each
+drawn with the part that's kept lit and the rest dimmed. Click one to see it large, before and after.
+
+- **Ticked ones are cropped.** Everything it's sure of starts ticked. A photo that's black on one side only (a
+  night sky may be the photo's own) or that would lose only a sliver is under **Check First**, unticked, with why.
+- **Trim rounded corners** (on): a story's picture has rounded corners with black in them; the crop goes just
+  inside so none is left. Off keeps the whole rectangle.
+- **Replace the screenshots** — each becomes its picture; one ⌘Z in the main window brings every original back —
+  or **Save as new photos**: "name (cropped)" beside each, with its tags. Either way the result keeps its format
+  (PNG stays PNG, JPEG stays JPEG), dates and metadata, and gets the "cropped" tag.
+
+The clock, battery, home bar and text field inside the bars don't confuse it, and dark things at the photo's own
+edge (a black chair along the bottom) are kept. What it can't do: tell a photo's own pure-black edge from the bar
+it touches; remove what a story draws *over* the picture (the name, the progress bars); or find **white** bars
+(the Photos viewer in light mode) — only black is looked for. For a crop it gets wrong, untick it and use Crop….
+
 ### Crop photos — one crop on many (`crop_window.py`, `batch_crop.py`)
 
 Select photos, right-click ▸ **Crop…** (or **Crop N Photos…**). Draw the crop on the first: drag inside

@@ -526,6 +526,16 @@ def install(win, sf) -> None:
     adjust = submenu(t, "Adjust")
     act(adjust, "Crop…", lambda: pane().crop_photos(photos()), None, lambda: bool(photos()),
         "One crop, drawn once, on every selected photo")
+
+    def screenshots() -> list[str]:
+        """What Crop Out Screenshot Bars looks through: the selected photos and folders, else the folder shown."""
+        chosen = [p for p in sel() if os.path.isdir(p) or os.path.splitext(p)[1].lower() in sf.batch_crop.CROPPABLE]
+        return chosen or ([folder_target()] if folder_target() else [])
+    act(adjust, "Crop Out Screenshot Bars…", lambda: pane().crop_screenshots(screenshots()), None,
+        lambda: bool(screenshots()),
+        "Screenshots of photos and stories: the picture inside each found by itself, and the black bars round it "
+        "cropped off — for the selected photos, or every photo in a folder. Each crop is shown before anything is "
+        "written")
     for label, quarters in (("Rotate Left", 3), ("Rotate Right", 1), ("Rotate 180°", 2)):
         act(adjust, label, lambda quarters=quarters: pane().rotate_items(sel(), quarters), None,
             lambda: bool(photos() or videos()), "The selected photos and videos turned in place")

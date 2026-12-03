@@ -2495,6 +2495,49 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bo. Mac: Crop Out Screenshot Bars — the picture inside a screenshot (Dec 3, 2026)
+
+**Asked for:** "Add a smart bulk cropping feature to the Mac app, that automatically detects where an image inside
+of a screenshot starts and ends, and crops out the black boxes of the screenshot" — with four examples: two photos
+in the Photos viewer (black above and below, saved as JPEG) and two Instagram stories (status bar above, "Reply
+to…" field and home bar below, the story with rounded corners).
+
+**Finding it** (`mac/smart_crop.py`, `find(image) → Found(rect, size, trimmed, rounded, note)`), rows first, then
+columns inside those rows. Black = no channel above 28 (a JPEG's black isn't 0, and rings beside anything bright).
+1. *The body*: lines at least half not-black, in runs ≥ 4% of the side. That's what leaves the bars' furniture
+   out — the clock and battery are a few bright pixels a row, the home bar a third of the width, a text field's
+   outline a whole row but two pixels tall. Every run counts, first to last, so a black band across a photo's
+   middle doesn't cut it in two.
+2. *Its edges*: outward from the body while a line holds anything (> 2% not black), stopping at 0.4% of the side
+   (≥ 3 lines) of nothing. That keeps the photo's own dark edge — the black chair along the bottom of the desk
+   photo is three-quarters black, and belongs to the photo.
+3. *Rounded corners*: all four corners black to much the same depth along the diagonal (≥ 2 px, ≤ 8% of the
+   side, none more than twice another + 3) → the rectangle is taken in by that depth, which is exactly what
+   clears a circular corner (0.29 × the radius).
+
+Done at full size up to 4,096 px a side (every phone and tablet screenshot; ~0.17 s each); bigger ones on a
+smaller copy, the crop then taken in a pixel so no black is left.
+
+**How sure** (`Found.sure`): nothing to trim / what's left under 12% of the screenshot / mostly black → not
+cropped; black on **one side only** (bars come in pairs — a night sky is the photo's own) or only a sliver → found
+but listed under Check First, unticked.
+
+**The window** (`mac/smart_crop_window.py`): photos and folders (walked off the window's thread), each found
+screenshot a tile with the kept part lit; before / after large; Trim rounded corners (both answers are worked out
+once, so the switch is instant); Replace (`batch_crop.write_in_place` with a label, the loop inside
+`edit_undo.batched` → one undo step for the batch) or Save as new (`write_beside`, tags carried); results tagged
+"cropped" by `Pane.crop_screenshots`. The cropping itself is `batch_crop.render` — format, profile, EXIF, dates,
+xattrs and an HDR gain map handled as for any crop. Only a small JPEG of each screenshot is kept while a folder
+is gone through, and tiles are made for 1,500 at a time.
+
+**Tested**: the four examples (all right: 1186×2576 → 1186×1582 and 1186×1507; the stories 1242×2688 → 1220×2183
+and 1226×2192 inside their corners); 13 made-up cases (no bars, side bars, bars with a clock / field / home bar,
+a dim night photo, a black band, a black bottom edge, rounded corners, one side only, all black, a tiny picture,
+a 3000×6500 screenshot); the window end to end, offscreen (22 checks: found, previewed, saved as new with tags,
+replaced, one ⌘Z putting all four back byte for byte). **Not tested**: on a Mac; HEIC screenshots; other apps'
+screenshots (TikTok, Snapchat, a browser) — anything whose bars aren't black isn't found, and white bars aren't
+looked for.
+
 ## 6bn-3. Identify Players: results kept, one player at a time, several photos at once (Dec 2, 2026)
 
 **Asked for:** "I want what it has already learned to be remembered. Also, I want to be given the option to tag/finish

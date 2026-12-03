@@ -9094,6 +9094,7 @@ class Pane(QWidget):
                 edit.addAction("Paste Edits" if len(photos) == 1 else f"Paste Edits onto {len(photos)} Photos…",
                                lambda: self.paste_edits(photos))
                 edit.addAction("Crop…", lambda: self.crop_photos(photos))
+                edit.addAction("Crop Out Screenshot Bars…", lambda: self.crop_screenshots(photos))
             if turnable:
                 turn = edit.addMenu("Rotate")
                 turn.addAction("Left", lambda: self.rotate_items(paths, 3))
@@ -9187,6 +9188,8 @@ class Pane(QWidget):
                        lambda: self.find_duplicates(folder))
         menu.addAction("Cache Thumbnails Here…" if here else "Cache Thumbnails…",
                        lambda: self.cache_thumbnails(folder))
+        menu.addAction("Crop Out Screenshot Bars Here…" if here else "Crop Out Screenshot Bars…",
+                       lambda: self.crop_screenshots([folder]))
         menu.addAction("Find Live Photos Here…" if here else "Find Live Photos…",
                        lambda: self.find_live_photos(folder))
         menu.addAction("Randomized Clean Up…", lambda: self.clean_up(folder))
@@ -9303,6 +9306,49 @@ class Pane(QWidget):
         dlg = crop_window.CropDialog(self.window(), photos, self.settings, done)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dlg.open()
+
+    def crop_screenshots(self, paths: list[str]) -> None:
+        """Crop Out Screenshot Bars… (smart_crop_window.py / smart_crop.py): the picture inside each screenshot —
+        a photo in the Photos viewer, a story — found by itself and the black round it cropped off; photos and
+        folders alike. Every crop is shown first; the cropped ones are replaced (undoable) or saved as new, and
+        tagged "cropped"."""
+        if not batch_crop.PIL_OK:
+            QMessageBox.information(self.window(), "Crop Out Screenshot Bars", "This needs Pillow — quit and open "
+                                    "“Photo Browser for Mac.command” again; it installs it.")
+            return
+        paths = [p for p in paths if os.path.isdir(p) or batch_crop.can_crop(p)]
+        if not paths:
+            QMessageBox.information(self.window(), "Crop Out Screenshot Bars", "None of these can be cropped here — "
+                                    "JPEG, HEIC, PNG, WebP, TIFF and BMP photos can, and folders of them.")
+            return
+        import smart_crop
+        import smart_crop_window
+
+        def done(cropped: list[tuple[str, str]], as_new: bool, failed: int) -> None:
+            made = [result for _shot, result in cropped]
+            if cropped:
+                try:
+                    if as_new:
+                        tag_store().carry(cropped)             # a new photo has its screenshot's tags…
+                    tag_store().add(made, [smart_crop.TAG])    # …and "cropped"
+                except OSError as e:
+                    QMessageBox.warning(self.window(), "Crop Out Screenshot Bars", f"Couldn't save the tags: {e}")
+                tags_changed()
+            if THUMBS is not None and not as_new:
+                THUMBS.forget(made)
+            self.grid.viewport().update()
+            self.list.viewport().update()
+            n = len(cropped)
+            note = f"Cropped the bars off {n:,} screenshot{'s' if n != 1 else ''}"
+            if as_new and n:
+                note += " — saved beside the original" + ("s" if n != 1 else "")
+            self._airdrop_noted(note + (f"; {failed:,} couldn't be." if failed else "."))
+
+        win = smart_crop_window.SmartCropWindow(paths, self.settings, done, self.window())
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
 
     def erase_area(self, paths: list[str]) -> None:
         """Right-click ▸ Erase Area…: a watermark (or anything else) boxed on one photo, erased from all of
