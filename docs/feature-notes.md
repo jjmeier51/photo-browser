@@ -2495,6 +2495,78 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bo-2. Crop Out Screenshot Bars: 50 runs of 50 screenshots, four iPhones (Dec 3, 2026)
+
+**Asked for:** "Can you run 50 tests of 50 screenshots? All from an iPhone 13 Pro Max, iPhone 14 Pro Max, iPhone 11,
+and iPhone 17 Pro Max. Also, ensure that the output does not alter the original capture, creation date, EXIF data,
+tags, etc."
+
+**What the screenshots were.** There are no real captures from those phones here (the four real ones the person
+sent are 1242×2688 and 1186×2576), so 2,500 were **made**, at each phone's own screenshot size — iPhone 11
+828×1792, 13 Pro Max 1284×2778, 14 Pro Max 1290×2796, 17 Pro Max 1320×2868 (taken to be the 16 Pro Max's) — with
+the black chrome each kind of screen has and a real photo inside (418 arena photos, many with dark edges — the
+hard case), where the picture was put being known exactly: the Photos viewer upright (35%) and on its side (8%), a
+story with rounded corners (25%) and without (7%), another app's viewer with a title and a tab bar (15%), and
+photos with no bars at all (11%), which must be left alone. 61% PNG as an iPhone writes them, 39% re-saved as JPEG
+(quality 70–95, both chroma samplings). Each carried capture metadata: EXIF (make, model, software, dates with
+offset and sub-seconds, user comment, colour space, a caption on some, GPS on 30%), a colour profile, an XMP
+packet, a PNG text chunk, a file date set to the capture, and three extended attributes (the app's tag marker,
+Finder tags, one more). Every screenshot was looked at, cropped as a new photo, cropped in place inside one undo
+batch, and the batch undone.
+
+**Nothing about the capture changed — 2,231 crops, both ways, no exceptions.** Compared by reading back with
+Pillow and, independently, with ExifTool (every tag it reports, file facts and pixel size apart): EXIF identical
+but for the pixel-size tags, which say the new size; profile, XMP (its pixel size updated), text chunk, dpi, a
+JPEG's sampling and progressive flag identical; file modified date identical to the nanosecond; extended
+attributes all there (a new photo deliberately doesn't get the tag marker — its tags go through the tag store,
+which the window test checks: the screenshot's tags and "cropped"). Save as new left every original byte for
+byte and date for date; each of the 50 in-place batches was **one** undo step, and undoing it put every
+screenshot back byte for byte with its date and attributes. PNG crops are the screenshot's pixels exactly; a
+JPEG has to be re-saved to be cropped (quality 95, its own sampling): 46.8 dB against the screenshot at the
+median, 37.6 dB at worst.
+
+**Where the crops landed — and what the runs changed.** The first run found real weaknesses; they were fixed and
+the whole 2,500 run again, four times:
+
+| run | right, of 2,235 with bars | bar-less photos that would be cropped, of 265 |
+|---|---|---|
+| as shipped | 2,161 (96.7%) | 2 |
+| + the bar's own black told from a photo's dark edge | 2,188 (97.9%) | 1 |
+| + JPEG ringing, corners only with bars, "more than a bar" check | 2,190 (98.0%) | 0 |
+| + rounded corners measured as a quarter-circle, agreeing corners outvote a dark one | **2,227 (99.6%)** | **0** |
+
+On square pictures every edge is within 2 px (96% exact). Per phone: 574/577, 550/552, 558/558, 545/548. The
+fixes, in `smart_crop.py`:
+1. **A narrow picture on a wide screen** (a portrait photo, phone on its side) was missed — no row is half
+   full. The body is now lines at least half as full as the *fullest* lines, and rows and columns are each
+   re-measured within the other.
+2. **A photo's dark edge was taken for bar** (an arena ceiling, a night shot): 50 lost their tops. A bar is one
+   flat black; a dark photo is near-black with grain. The bar's level is read off the screenshot (the commonest
+   dark value) and anything more than `MARGIN` (6) from it is picture.
+3. **JPEG ringing** then counted as picture (9–15 px of black left on low-quality re-saves): lines at the edge
+   with nothing bright and only sparse, faint dim pixels — up to a JPEG block's worth — are left off; a line dim
+   right across is the photo's and stays.
+4. **Rounded corners**: missed when one corner of the photo was dark, and falsely found on square or night
+   pictures. A corner now counts when its black is a quarter-circle's (measured a third and two thirds of the way
+   in), corners that agree on a radius outvote one that doesn't, and corners are only looked at when there are
+   bars.
+5. **A safeguard**: a crop that would take off a solid band of picture (lines half full, 8+ together — more than
+   any bar's furniture; a real story's text-field outline is 4) is listed unticked.
+
+**The eight still wrong** are pictures that are the bar's *exact* black at their edge (a story whose top is pure
+black under its progress bars: the crop starts below them), two dim stories whose corners weren't recognised as
+round, and one very dark night photo. All show as such in the preview.
+
+Also changed: `batch_crop.restore_dates` now puts the created and modified dates back together through
+`clone_drive.put_dates` on a Mac (setattrlist, read back). The old way was right when the created date is no
+later than the modified one, but a photo copied onto the drive after it was taken would have had its modified
+date become its created date — for every in-place edit, not just this one.
+
+**Not tested, and why**: real screenshots from these phones (none here — the layouts are drawn from the four real
+examples and Apple's point sizes); the **created date** (this sandbox is Linux, which has none to set — the Mac
+path is checked only as far as that it's taken); HEIC; white bars. The harness (generator, runner, summary) lives
+in the session's scratchpad, not the repo.
+
 ## 6bo. Mac: Crop Out Screenshot Bars — the picture inside a screenshot (Dec 3, 2026)
 
 **Asked for:** "Add a smart bulk cropping feature to the Mac app, that automatically detects where an image inside

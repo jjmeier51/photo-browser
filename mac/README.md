@@ -1044,7 +1044,8 @@ right-click ▸ Edit ▸ **Crop Out Screenshot Bars…** (a folder: right-click 
 drawn with the part that's kept lit and the rest dimmed. Click one to see it large, before and after.
 
 - **Ticked ones are cropped.** Everything it's sure of starts ticked. A photo that's black on one side only (a
-  night sky may be the photo's own) or that would lose only a sliver is under **Check First**, unticked, with why.
+  night sky may be the photo's own), that would lose only a sliver, or where more than a bar would come off (part
+  of the picture is black) is under **Check First**, unticked, with why.
 - **Trim rounded corners** (on): a story's picture has rounded corners with black in them; the crop goes just
   inside so none is left. Off keeps the whole rectangle.
 - **Replace the screenshots** — each becomes its picture; one ⌘Z in the main window brings every original back —
@@ -1052,7 +1053,13 @@ drawn with the part that's kept lit and the rest dimmed. Click one to see it lar
   (PNG stays PNG, JPEG stays JPEG), dates and metadata, and gets the "cropped" tag.
 
 The clock, battery, home bar and text field inside the bars don't confuse it, and dark things at the photo's own
-edge (a black chair along the bottom) are kept. What it can't do: tell a photo's own pure-black edge from the bar
+edge (a black chair along the bottom, a dim arena ceiling, a night sky that isn't pure black) are kept — a bar is
+one flat black, a dark photo isn't. **Nothing about the capture changes**: EXIF (dates, device, GPS, caption),
+colour profile, XMP, the file's created and modified dates, its extended attributes and its tags are as they
+were; only the pixel size recorded inside is updated. A PNG's pixels are exactly the screenshot's; a JPEG has to
+be re-saved to be cropped (at quality 95). Tried on 2,500 made-up screenshots at the iPhone 11, 13 Pro Max,
+14 Pro Max and 17 Pro Max sizes: 99.6% cropped right, none of the photos without bars touched, and no metadata
+changed in any (feature-notes §6bo-2). What it can't do: tell a photo's own pure-black edge from the bar
 it touches; remove what a story draws *over* the picture (the name, the progress bars); or find **white** bars
 (the Photos viewer in light mode) — only black is looked for. For a crop it gets wrong, untick it and use Crop….
 

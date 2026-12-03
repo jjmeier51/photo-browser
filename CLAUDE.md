@@ -144,9 +144,13 @@ actions the app makes no network calls.
   remember them for "Last Crop". Photo Browser for Mac's twin: right-click ▸ Crop… (`mac/batch_crop.py`,
   `mac/crop_window.py`, same arithmetic — `docs/feature-notes.md` §6i). **Crop Out Screenshot Bars** (photos or a
   folder; `mac/smart_crop.py`, `mac/smart_crop_window.py`, §6bo): the picture inside a screenshot found by itself
-  (`find`: rows mostly not black = the body, grown outward to the first run of nothing; rounded corners trimmed;
-  **black bars only**), every crop shown before it's written, the unsure ones (`Found.sure` — black on one side
-  only) unticked; Replace (one undo) or Save as new; cropped by `batch_crop.render`. Photo Browser for Mac also has
+  (`find`: the bar's own flat black read off the screenshot, lines mostly not that = the body, grown outward to
+  the first run of nothing; JPEG ringing left off; rounded corners — a quarter-circle's black — trimmed; **black
+  bars only**), every crop shown before it's written, the unsure ones (`Found.sure` — black on one side only, more
+  than a bar coming off) unticked; Replace (one undo) or Save as new; cropped by `batch_crop.render`. **Change the
+  detector only against the 2,500-screenshot trial's measures (§6bo-2)** — each "obvious" fix there broke
+  something else first. In-place edits put created + modified dates back through `clone_drive.put_dates`
+  (`batch_crop.restore_dates`). Photo Browser for Mac also has
   right-click ▸ **AI Upscale 2×** — real Real-ESRGAN (Upscayl's engine) on the Mac, in place or saved as a
   new "name (upscaled)" photo with the same metadata, dates and tags, tagged "upscaled" (`mac/ai_upscale.py`;
   photos over 12 MP too, in tiles, after a warning of how big they'll be — §6l); the iPhone's "AI Upscale"

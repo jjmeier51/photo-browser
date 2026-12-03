@@ -166,8 +166,9 @@ class SmartCropWindow(QMainWindow):
             if self.stop_flag.is_set():
                 return
             try:
-                image = batch_crop.open_upright(path).image
-                both = (smart_crop.find(image, True), smart_crop.find(image, False))
+                src = batch_crop.open_upright(path)
+                image, lossy = src.image, src.fmt not in ("PNG", "TIFF", "BMP")
+                both = (smart_crop.find(image, True, lossy), smart_crop.find(image, False, lossy))
                 small = b""
                 if both[1].trimmed:
                     pic = image.convert("RGB")

@@ -524,8 +524,18 @@ def copy_xattrs(src: str, dst: str, skip: set[str] = frozenset()) -> None:
 
 
 def restore_dates(path: str, st: os.stat_result) -> None:
-    """The modified date back, and the created date: setting a modified date earlier than the created
-    one pulls the created date back with it (macOS), so the created date goes first."""
+    """The photo's modified and created dates back as they were. On a Mac both are put on together and read back
+    (`clone_drive.put_dates` — setattrlist), which is exact whichever of the two is the earlier. The fallback
+    below can only *pull* a created date back: right when it's no later than the modified date, but a file whose
+    created date is the later one (a photo copied onto the drive after it was taken) would get its modified
+    date as its created date."""
+    try:
+        import clone_drive
+        if clone_drive.IS_MAC:
+            clone_drive.put_dates(path, st)
+            return
+    except Exception:  # noqa: BLE001 — the plain way below
+        pass
     try:
         birth = getattr(st, "st_birthtime", None)
         if birth is not None and birth < st.st_mtime:
