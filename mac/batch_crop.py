@@ -271,8 +271,40 @@ def open_upright(path: str) -> Source:
     return Source(ImageOps.exif_transpose(src) or src, fmt, info, exif, sampling, text, tiff_tags, path)
 
 
-def render(spec: CropSpec, path: str) -> bytes:
-    """The cropped photo, encoded like the original, checked by decoding it again. Raises CropError."""
+def render(spec: CropSpec, path: str, keep_hdr: bool = False) -> bytes:
+    """The cropped photo, encoded like the original, checked by decoding it again. Raises CropError.
+
+    `keep_hdr`: an HDR photo is cropped only if it stays HDR — when its gain map can't be written back here (no
+    helper on this Mac, a kind of map it doesn't know) that's a CropError and the photo is left as it was,
+    instead of being saved in standard range. A 10- or 12-bit HEIC keeps its depth either way (`_render_deep`)."""
+    deep = _render_deep(spec, path)
+    if deep is not None:
+        return deep
+    data, src = _render(spec, path)
+    if keep_hdr and not src.gain_kept:
+        import gainmap
+        if gainmap.sniff(path):
+            raise CropError("it's an HDR photo and its HDR can't be kept on this Mac"
+                            + (f" ({gainmap.problem})" if gainmap.problem else "") + " — left as it was")
+    return data
+
+
+def on_colour_grid(box: tuple[int, int, int, int], across: bool, down: bool) -> tuple[int, int, int, int]:
+    """`box` begun on an even pixel, for a HEIC: its colour is stored at half size — one colour sample covers two
+    pixels — and a crop that starts between them has every colour sample worked out anew when it's saved.
+    Measured on real iPhone HEICs: 40–48 dB like the original from an odd start, 56–62 from an even one. The
+    start moves **in** by one pixel at most (never out: a crop of bars mustn't take a bar's edge back in).
+    (Not done for JPEG: there the loss is its 8-pixel blocks being cut afresh, and an even start gains nothing —
+    42.5 dB against 42.3.)"""
+    x0, y0, x1, y1 = box
+    if across and x0 % 2 and x1 - x0 > 2:
+        x0 += 1
+    if down and y0 % 2 and y1 - y0 > 2:
+        y0 += 1
+    return x0, y0, x1, y1
+
+
+def _render(spec: CropSpec, path: str) -> tuple[bytes, Source]:
     src = open_upright(path)
     im = src.image
     q = spec.quarters % 4
@@ -280,13 +312,84 @@ def render(spec: CropSpec, path: str) -> bytes:
         im = im.transpose(getattr(Image.Transpose, _TURNS[q]))
     w, h = im.size
     box = pixel_box(spec.rect_for(w, h), w, h)
+    if box != (0, 0, w, h) and src.fmt == "HEIF":
+        box = on_colour_grid(box, True, True)
     if box != (0, 0, w, h):
         im = im.crop(box)
 
     def gain(g):                                   # the HDR gain map, turned and cropped like the photo
         import gainmap
         return gainmap.cropped(gainmap.turned(g, q), (box[0] / w, box[1] / h, (box[2] - box[0]) / w, (box[3] - box[1]) / h))
-    return encode_like(src, im, gain=gain)
+    return encode_like(src, im, gain=gain), src
+
+
+def deep_bits(path: str) -> int:
+    """A HEIC's bits per channel when it's more than 8 (a 10-bit HDR photo — PQ or HLG), else 0."""
+    if not HEIF_OK or os.path.splitext(path)[1].lower() not in HEIF_EXT:
+        return 0
+    try:
+        bits = int(pillow_heif.open_heif(path, convert_hdr_to_8bit=False).info.get("bit_depth") or 8)
+        return bits if bits > 8 else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _render_deep(spec: CropSpec, path: str) -> bytes | None:
+    """A 10- or 12-bit HEIC, turned and cropped **at its own depth** — Pillow would have made it 8-bit (and
+    banded an HDR sky). The pixels are cut out of the decoded 16-bit array and written back with the photo's
+    colour description (primaries, PQ / HLG, matrix), profile, EXIF and XMP. None for every other photo."""
+    bits = deep_bits(path)
+    if not bits:
+        return None
+    try:
+        import numpy as np
+        hf = pillow_heif.open_heif(path, convert_hdr_to_8bit=False)
+        mode = hf.mode
+        if mode not in ("RGB;16", "RGBA;16", "I;16"):
+            return None
+        a = np.asarray(hf)
+        q = spec.quarters % 4
+        if q:
+            a = np.rot90(a, k=-q)
+        h, w = a.shape[:2]
+        box = pixel_box(spec.rect_for(w, h), w, h)
+        if box != (0, 0, w, h):
+            box = on_colour_grid(box, True, True)
+        a = np.ascontiguousarray(a[box[1]:box[3], box[0]:box[2]])
+        nh, nw = a.shape[:2]
+        out = pillow_heif.from_bytes(mode=mode, size=(nw, nh), data=a.tobytes())
+        info = hf.info
+        params: dict = {"quality": 92}
+        nclx = info.get("nclx_profile") or {}
+        for key in ("color_primaries", "transfer_characteristics", "matrix_coefficients", "full_range_flag"):
+            if key in nclx:
+                params[key] = nclx[key]
+        if info.get("icc_profile"):
+            params["icc_profile"] = info["icc_profile"]
+        if info.get("exif"):
+            ex = Image.Exif()
+            ex.load(info["exif"])
+            if _ORIENTATION in ex:
+                ex[_ORIENTATION] = 1
+            sub = ex.get_ifd(_EXIF_IFD)
+            if _PIXEL_X in sub:
+                sub[_PIXEL_X] = nw
+            if _PIXEL_Y in sub:
+                sub[_PIXEL_Y] = nh
+            params["exif"] = ex.tobytes()
+        if info.get("xmp"):
+            params["xmp"] = _fixed_xmp(info["xmp"], nw, nh)
+        buf = io.BytesIO()
+        out.save(buf, **params)
+        data = buf.getvalue()
+        check = pillow_heif.open_heif(io.BytesIO(data), convert_hdr_to_8bit=False)
+        if check.size != (nw, nh) or int(check.info.get("bit_depth") or 8) != bits:
+            raise CropError("the saved photo came out the wrong size or depth")
+        return data
+    except CropError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise CropError(f"it's a {bits}-bit HDR photo and couldn't be saved at that depth ({e}) — left as it was") from e
 
 
 def _with_gain(src: Source, im: "Image.Image", gain) -> bytes | None:

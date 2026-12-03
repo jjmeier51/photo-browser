@@ -1059,7 +1059,11 @@ colour profile, XMP, the file's created and modified dates, its extended attribu
 were; only the pixel size recorded inside is updated. A PNG's pixels are exactly the screenshot's; a JPEG has to
 be re-saved to be cropped (at quality 95). Tried on 2,500 made-up screenshots at the iPhone 11, 13 Pro Max,
 14 Pro Max and 17 Pro Max sizes: 99.6% cropped right, none of the photos without bars touched, and no metadata
-changed in any (feature-notes §6bo-2). What it can't do: tell a photo's own pure-black edge from the bar
+changed in any (feature-notes §6bo-2). **HEIC and HDR**: a crop is only a crop — the same format, colour profile and bit depth (a 10-bit HDR HEIC stays
+10-bit), and an iPhone HDR photo's gain map is cropped with the picture. Keeping HDR needs macOS's own image
+library (Xcode's Command Line Tools, the first time); if this Mac can't, HDR photos are listed under Check First
+and left alone unless you tick them — never quietly saved in standard range. Measured on eleven real iPhone
+HEICs: colours unchanged (feature-notes §6bo-3). What it can't do: tell a photo's own pure-black edge from the bar
 it touches; remove what a story draws *over* the picture (the name, the progress bars); or find **white** bars
 (the Photos viewer in light mode) — only black is looked for. For a crop it gets wrong, untick it and use Crop….
 

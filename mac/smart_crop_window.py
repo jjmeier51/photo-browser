@@ -4,7 +4,9 @@ is `smart_crop.py`).
 It looks at every photo given — and into folders — and lists the ones with black bars round the picture, each
 drawn with the part that would be kept lit and the rest dimmed. A photo chosen is shown large, before and after.
 Ticked ones are cropped: every one the finder is sure of starts ticked; one it isn't (black on one side only, a
-sliver) is listed under **Check First**, unticked, with why. **Trim rounded corners** takes a story's picture in
+sliver) is listed under **Check First**, unticked, with why — and so is an iPhone **HDR** photo when this Mac can't
+write its HDR back (ticking it is the person's word to crop it in standard range; otherwise HDR is kept or the
+photo is left alone, never quietly flattened). **Trim rounded corners** takes a story's picture in
 past its rounded corners so no black is left there. **Replace** writes over the screenshot (⌘Z in the main window
 brings the originals back — one step for the whole batch); **Save as new** leaves it and writes "name (cropped)"
 beside it. Nothing is written until **Crop** is pressed.
@@ -58,6 +60,8 @@ class SmartCropWindow(QMainWindow):
         self.small: dict[str, bytes] = {}                  # a little JPEG of each screenshot that has bars
         self.ticked: dict[str, bool] = {}
         self.problems: dict[str, str] = {}
+        self.hdr: dict[str, str] = {}                      # "gain" (an iPhone HDR photo) · "deep" (10-bit) · ""
+        self.hdr_kept = True                               # this Mac can write a gain map back (known once looked)
         self.running = False
         self.scanning = False
         self.stop_flag = threading.Event()
@@ -162,6 +166,8 @@ class SmartCropWindow(QMainWindow):
         self.stop_flag.clear()
         self.bar.setRange(0, 0)
 
+        gains: list[str] = []                              # (this thread's own note: the window hears later)
+
         def one(path: str) -> None:
             if self.stop_flag.is_set():
                 return
@@ -169,6 +175,9 @@ class SmartCropWindow(QMainWindow):
                 src = batch_crop.open_upright(path)
                 image, lossy = src.image, src.fmt not in ("PNG", "TIFF", "BMP")
                 both = (smart_crop.find(image, True, lossy), smart_crop.find(image, False, lossy))
+                hdr = smart_crop.hdr_of(path) if both[1].trimmed else ""
+                if hdr == "gain":
+                    gains.append(path)
                 small = b""
                 if both[1].trimmed:
                     pic = image.convert("RGB")
@@ -178,7 +187,7 @@ class SmartCropWindow(QMainWindow):
                     buf.open(QBuffer.OpenModeFlag.WriteOnly)
                     q.save(buf, "JPG", 82)
                     small = bytes(buf.data())
-                self._tell("found", (path, both, small))
+                self._tell("found", (path, both, small, hdr))
             except batch_crop.CropError as e:
                 self._tell("problem", (path, str(e)))
             except Exception as e:  # noqa: BLE001 — one bad photo never stops the rest
@@ -188,7 +197,11 @@ class SmartCropWindow(QMainWindow):
             photos = smart_crop.photos_under(self.paths)
             self._tell("range", photos)
             list(self.pool.map(one, photos))
-            self._tell("scanned", None)
+            kept = True
+            if gains:
+                self._tell("note", "Checking whether this Mac can keep HDR through a crop…")
+                kept = smart_crop.can_keep_hdr()
+            self._tell("scanned", kept)
 
         threading.Thread(target=work, name="smart-crop-scan", daemon=True).start()
 
@@ -204,17 +217,25 @@ class SmartCropWindow(QMainWindow):
             self.bar.setRange(0, max(1, len(self.order)))
             self.bar.setValue(0)
         elif what == "found":
-            path, both, small = value
+            path, both, small, hdr = value
             self.found[path] = both
+            self.hdr[path] = hdr
             if small:
                 self.small[path] = small
             self.ticked[path] = both[0].sure and both[1].sure
             self._step()
+        elif what == "note":
+            self.status.setText(value)
         elif what == "problem":
             path, why = value
             self.problems[path] = why
             self._step()
         elif what == "scanned":
+            self.hdr_kept = bool(value)
+            if not self.hdr_kept:                          # their HDR would be lost: not without the person's word
+                for path, hdr in self.hdr.items():
+                    if hdr == "gain":
+                        self.ticked[path] = False
             self.scanning = False
             self.bar.hide()
             self._fill()
@@ -244,11 +265,23 @@ class SmartCropWindow(QMainWindow):
             if n % 200 == 0:
                 self._fill()
 
+    def _hdr_lost(self, path: str) -> bool:
+        """An iPhone HDR photo on a Mac that can't write its gain map back: cropping it would leave it standard range."""
+        return self.hdr.get(path) == "gain" and not self.hdr_kept
+
+    def _why(self, path: str) -> str:
+        f = self.of(path)
+        if self._hdr_lost(path):
+            import gainmap
+            return ("HDR photo — this Mac can't keep its HDR through a crop" + (f" ({gainmap.problem})" if gainmap.problem else "")
+                    + "; ticked, it's cropped in standard range (the colours stay, the extra brightness goes)")
+        return f.note if f is not None else ""
+
     def _kind(self, path: str) -> str:
         f = self.of(path)
         if f is None or not f.trimmed:
             return "none"
-        return "crop" if f.sure else "check"
+        return "crop" if f.sure and not self._hdr_lost(path) else "check"
 
     def _count(self, kind: str) -> int:
         return sum(1 for p in self.found if self._kind(p) == kind)
@@ -258,6 +291,9 @@ class SmartCropWindow(QMainWindow):
         bits = [f"{crop:,} screenshot{'' if crop == 1 else 's'} with black bars"]
         if check:
             bits.append(f"{check:,} to check first (not ticked)")
+        hdr = sum(1 for p in self.found if self.hdr.get(p) and self._kind(p) != "none")
+        if hdr:
+            bits.append(f"{hdr:,} HDR ({'their HDR is kept' if self.hdr_kept or not any(self._hdr_lost(p) for p in self.found) else 'HDR can’t be kept on this Mac — under Check First'})")
         bits.append(f"{none:,} with nothing to crop")
         if self.problems:
             bits.append(f"{len(self.problems):,} couldn't be read")
@@ -301,9 +337,10 @@ class SmartCropWindow(QMainWindow):
         if f is not None and f.trimmed:
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if self.ticked.get(path) else Qt.CheckState.Unchecked)
-            item.setText(f"{name}\n→ {f.pixels[0]:,} × {f.pixels[1]:,}")
+            item.setText(f"{name}\n→ {f.pixels[0]:,} × {f.pixels[1]:,}" + (" · HDR" if self.hdr.get(path) else ""))
+            why = self._why(path)
             item.setToolTip(f"{path}\n{f.size[0]:,} × {f.size[1]:,} → {f.pixels[0]:,} × {f.pixels[1]:,}"
-                            + (f"\n{f.note}" if f.note else ""))
+                            + (f"\n{why}" if why else ""))
             item.setIcon(QIcon(self._tile(path, f)))
         else:
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
@@ -363,7 +400,8 @@ class SmartCropWindow(QMainWindow):
                     (1 - x - w, f.size[0], "right")) if v > batch_crop.EDGE]
             text = (f"<b>{os.path.basename(path)}</b><br>{f.size[0]:,} × {f.size[1]:,} → <b>{f.pixels[0]:,} × "
                     f"{f.pixels[1]:,}</b> — {', '.join(cut)}" + (" · rounded corners trimmed" if f.rounded else "")
-                    + (f"<br><span style='color:#FF9F0A'>{f.note}</span>" if f.note else ""))
+                    + {"gain": " · HDR photo", "deep": " · 10-bit HDR"}.get(self.hdr.get(path, ""), "")
+                    + (f"<br><span style='color:#FF9F0A'>{self._why(path)}</span>" if self._why(path) else ""))
         else:
             text = f"<b>{os.path.basename(path)}</b><br>{f.size[0]:,} × {f.size[1]:,} — {f.note or 'nothing to crop'}"
         self.detail.setText(text)
@@ -421,7 +459,8 @@ class SmartCropWindow(QMainWindow):
             b.setEnabled(not self.running)
 
     def crop(self) -> None:
-        todo = [(p, self.of(p)) for p in self.to_crop()]
+        todo = [(p, self.of(p), not self._hdr_lost(p)) for p in self.to_crop()]   # (ticked though its HDR can't be
+                                                                                    # kept: the person's word)
         if not todo or self.running:
             return
         as_new = self.new_btn.isChecked()
@@ -438,12 +477,12 @@ class SmartCropWindow(QMainWindow):
         self._update()
 
         def work() -> None:
-            for i, (path, found) in enumerate(todo):
+            for i, (path, found, keep_hdr) in enumerate(todo):
                 if self.stop_flag.is_set():
                     break
                 result, err = "", ""
                 try:
-                    result = smart_crop.crop(path, found, replace=not as_new)
+                    result = smart_crop.crop(path, found, replace=not as_new, keep_hdr=keep_hdr)
                 except (batch_crop.CropError, OSError) as e:
                     err = str(e)
                 except Exception as e:  # noqa: BLE001 — one bad photo never stops the rest

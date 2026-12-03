@@ -34,6 +34,12 @@ is a dark photo passing for round, and is outvoted), none that says square, and 
 that depth, so no black is left in the corners. (Only looked for when there are bars: a photo isn't
 trimmed for its corners alone.)
 
+**HDR and colour.** A crop is only a crop: the result is the same format with the same colour profile, colour
+description and bit depth (a 10-bit HDR HEIC stays 10-bit — `batch_crop._render_deep`), and an iPhone HDR
+photo's gain map is cropped with it. That last needs the Mac's own image library (`gainmap.py`'s helper); where
+it can't be written back the photo is left alone unless the person says to crop it in standard range
+(`hdr_of`, `can_keep_hdr`, `crop(keep_hdr=…)`). Measured on real iPhone HEICs: `docs/feature-notes.md` §6bo-3.
+
 `find` also says how sure it is — `Found.note`, `Found.sure` — and the window shows every crop before anything is
 written: a photo that is itself black at its edge (a night sky against the top bar) can't be told from the bar.
 Black on one side only is left unticked for that reason: a screenshot's bars come in pairs. So is a crop that
@@ -266,10 +272,36 @@ def spec_for(found: Found) -> batch_crop.CropSpec:
     return batch_crop.CropSpec(rect=found.rect, ref_w=float(found.size[0]), ref_h=float(found.size[1]))
 
 
-def crop(path: str, found: Found, replace: bool = True) -> str:
+def hdr_of(path: str) -> str:
+    """"gain" — an iPhone HDR photo (a standard picture plus a gain map saying how much brighter each part is);
+    "deep" — a 10- or 12-bit HDR HEIC (PQ / HLG); "" — neither. Read from the file's own boxes: cheap."""
+    try:
+        if batch_crop.deep_bits(path):
+            return "deep"
+        import gainmap
+        return "gain" if gainmap.sniff(path) else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def can_keep_hdr() -> bool:
+    """Whether this Mac can write an HDR gain map back (`gainmap.available` — builds its helper the first time;
+    call it off the window's thread)."""
+    try:
+        import gainmap
+        return gainmap.available()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def crop(path: str, found: Found, replace: bool = True, keep_hdr: bool = True) -> str:
     """Crops one screenshot to what was found — in place (undoable: `write_in_place` keeps the original first) or
-    as a new photo beside it ("name (cropped)"). Returns the cropped file's path. Raises CropError / OSError."""
-    data = batch_crop.render(spec_for(found), path)
+    as a new photo beside it ("name (cropped)"). Returns the cropped file's path. Raises CropError / OSError.
+
+    Only the crop: the photo's format, colour profile and bit depth stay, and with `keep_hdr` (the default) an
+    HDR photo whose gain map can't be written back is **not cropped** (CropError) rather than saved in standard
+    range. Pass False only on the person's say-so."""
+    data = batch_crop.render(spec_for(found), path, keep_hdr=keep_hdr)
     if replace:
         batch_crop.write_in_place(path, data, label="Crop Out Screenshot Bars")
         return path

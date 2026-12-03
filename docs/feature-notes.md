@@ -2495,6 +2495,55 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bo-3. Crops of HEIC and HDR photos: only a crop — measured on real iPhone files (Dec 3, 2026)
+
+**Asked for:** "Can you please test HEIC / HDR photos? To ensure you are just cropping them and not altering their
+colors."
+
+**The files.** Eleven real HEICs from a public-domain codec test corpus (imazen-26 — its camera photos keep
+"colour and HDR structure as the camera wrote it"): iPhone 13 Pro ×3, 15 Pro, 16 Pro ×2, 17 Pro ×3, 8 Plus, and a
+Galaxy S23 Ultra. All 8-bit with a Display P3 profile (the Samsung: DCI-P3); **nine are HDR** — Apple gain maps,
+version 1 on the 13 Pro and version 2 (with `HDRGainMapHeadroom`) from the 15 Pro on; the 16 / 17 Pro ones also
+carry a linear thumbnail, sky / skin / portrait mattes and a style delta map. Plus a made 10-bit PQ / BT.2020 HEIC
+(the other kind of HDR), and the eleven photos re-shot as HEIC "screenshots" with black bars.
+
+**What a crop did to them, as the code stood — three things wrong:**
+1. **Colour detail was resampled** (not a cast — the mean of each channel moved < 0.1 of 255 — but 40–48 dB like
+   the original, mean ΔE up to 1.8). Not the quality setting: *lossless* gave the same 40.1 dB. A HEIC stores
+   colour at half size, and a crop begun on an odd pixel makes every colour sample be worked out anew.
+   **`batch_crop.on_colour_grid`**: a HEIC crop begins on an even pixel (in by one at most, never out) → 56–62
+   dB, mean ΔE 0.04–0.15. For every crop of a HEIC, not just this window. (JPEG gains nothing from it — 42.5 dB
+   against 42.3; its loss is the 8-pixel blocks being cut afresh — so it isn't done there.)
+2. **A 10-bit HDR HEIC came out 8-bit** (Pillow's plugin flattens it on opening; its PQ / BT.2020 description
+   survived, its depth didn't). **`batch_crop._render_deep`**: cropped in the decoded 16-bit array and written
+   back at its depth with its colour description, profile, EXIF and XMP — values move 0.2 of 65,535.
+3. **An HDR photo lost its gain map without a word** wherever it couldn't be written back — which is everywhere
+   but a Mac whose `gainmap_helper.swift` builds, and **that helper has never been compiled**. The picture's
+   colours were untouched, but it was no longer HDR. Now **`render(…, keep_hdr=True)`** (what
+   `smart_crop.crop` passes) raises instead — the photo is left as it was — and the window puts such photos
+   under Check First, unticked, saying why; ticking one is the person's word to crop it in standard range.
+   Where the helper is there, the map is cropped with the picture (checked with a stand-in writer on the nine
+   real maps: what's handed over is the original map's own crop of the same part, to 0.7 of 255, at half the
+   cropped picture's size).
+
+**After**: the eleven as HEIC screenshots — every crop on the photo (one loses 13 rows of its own near-black
+top, as a re-saved screenshot's ringing would look); no channel moves more than 0.03 of 255 on average; mean ΔE
+≤ 0.25; profile byte for byte; 8 bits; model and capture date as they were. Replace + undo on a HEIC: byte for
+byte. Checks: `t_heic.py` (13) and `t_smartcrop_hdr.py` (5, the window) in the scratchpad.
+
+**What a crop still can't keep, and what isn't tested**
+- **Whether HDR is really written back on a Mac** — the helper's own code (ImageIO) has not run anywhere. On the
+  Mac the window says which it is: "their HDR is kept", or the photos are under Check First.
+- The 16 / 17 Pro **mattes, linear thumbnail and style delta map** go in any re-save (they matter to re-editing
+  a Photographic Style or Portrait in Apple's Photos, not to how the photo looks).
+- A crop re-saves the picture (quality 92): very close, not bit-identical. A truly lossless HEIC crop exists in
+  the format (a `clap` box — no re-encoding, every extra kept) but needs every item in the file given its own,
+  and nothing here can check how Apple's reader takes it; not attempted.
+- The ordinary **Crop…**, Rotate and the photo editor get fixes 1 and 2, but still save standard range when the
+  gain map can't be written (their old rule, `keep_hdr=False`) — only Crop Out Screenshot Bars refuses.
+- Colours were compared with one decoder (libheif) before and after; Apple's reading of the re-saved file
+  isn't checked here.
+
 ## 6bo-2. Crop Out Screenshot Bars: 50 runs of 50 screenshots, four iPhones (Dec 3, 2026)
 
 **Asked for:** "Can you run 50 tests of 50 screenshots? All from an iPhone 13 Pro Max, iPhone 14 Pro Max, iPhone 11,

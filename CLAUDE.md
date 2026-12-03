@@ -150,7 +150,12 @@ actions the app makes no network calls.
   than a bar coming off) unticked; Replace (one undo) or Save as new; cropped by `batch_crop.render`. **Change the
   detector only against the 2,500-screenshot trial's measures (§6bo-2)** — each "obvious" fix there broke
   something else first. In-place edits put created + modified dates back through `clone_drive.put_dates`
-  (`batch_crop.restore_dates`). Photo Browser for Mac also has
+  (`batch_crop.restore_dates`). **A crop is only a crop (§6bo-3, measured on real iPhone HEICs)**: a HEIC crop
+  begins on an even pixel (`batch_crop.on_colour_grid` — its colour is stored at half size; an odd start costs
+  10–15 dB), a 10/12-bit HEIC keeps its depth (`_render_deep`), and `render(…, keep_hdr=True)` raises rather
+  than save an HDR photo in standard range when its gain map can't be written back (`smart_crop.crop` passes
+  it; the window lists such photos unticked; the other crop paths still fall back). `gainmap_helper.swift` has
+  still never been compiled — don't assume HDR is kept. Photo Browser for Mac also has
   right-click ▸ **AI Upscale 2×** — real Real-ESRGAN (Upscayl's engine) on the Mac, in place or saved as a
   new "name (upscaled)" photo with the same metadata, dates and tags, tagged "upscaled" (`mac/ai_upscale.py`;
   photos over 12 MP too, in tiles, after a warning of how big they'll be — §6l); the iPhone's "AI Upscale"
