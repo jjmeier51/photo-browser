@@ -550,6 +550,9 @@ def install(win, sf) -> None:
     retouch = submenu(t, "Retouch")
     act(retouch, "AI Upscale 2×…", lambda: pane().ai_upscale(photos()), None, lambda: bool(photos()),
         "The selected photos at twice the size, with Real-ESRGAN on this Mac")
+    act(retouch, "Restore and Upscale to PNG…", lambda: pane().restore_upscale(watermarkable()), None,
+        lambda: bool(watermarkable()),
+        "Small, compressed photos cleaned and enlarged without the AI look, each saved as a PNG with its metadata")
     act(retouch, "Erase Area…", lambda: pane().erase_area(photos()), None, lambda: bool(photos()),
         "Boxes drawn over a stamp or mark on one photo, erased from every selected one")
     act(retouch, "Remove Watermark…", lambda: pane().remove_watermark(watermarkable()), None,

@@ -298,7 +298,7 @@ Everything Photo Browser for Mac does is in its menus, acting on the pane you're
 - **Photos** — Edit Metadata ⌘I, Favorite ⇧⌘F, To AI ⇧⌘A (they read Unfavorite / Remove To AI when the selection
   already is), Use as Album Cover, Choose / Remove Folder Cover, Remove All Tags…, Find People…, Find
   Duplicates…, **Edit Photo… ⌘E**, **Paste Edits…**, **Make Collage…**, then
-  the tools in groups: **Adjust ▸** (Crop, Rotate, Convert WebP to JPEG), **Retouch ▸** (AI Upscale 2×, Erase
+  the tools in groups: **Adjust ▸** (Crop, Rotate, Convert WebP to JPEG), **Retouch ▸** (AI Upscale 2×, Restore and Upscale to PNG, Erase
   Area, Remove Watermark, Remove Objects), **Video ▸** (**Stitch Videos**, Export All Frames, Upscale Video), **CapCut ▸**, **AI ▸** (Edit / Create with AI, Astria.ai Browser, Make AI Model, AI Models),
   **Download ▸** (SimpCity, Instagram, Facebook, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net, Nebraska Volleyball Photos).
 - **Window** — Minimize, Zoom, Bring All to Front, and every viewer and tool window that's open. A click on the
@@ -1163,6 +1163,42 @@ holds a 12 MP photo's worth of work plus the result. A result over 400 MP (a 100
 its format can hold (JPEG 65,500 px, WebP 16,383 px), isn't attempted, and the window says which.
 
 (The iPhone app's "AI Upscale" is not a neural network — it's Lanczos with denoise and sharpen.)
+
+### Restore and Upscale to PNG (`photo_restore.py`, `photo_restore_window.py`)
+
+For small, compressed photos — the copy a social site hands back, a screenshot of a photo, an old phone picture
+saved again and again. Select photos (or a folder), right-click ▸ Edit ▸ **Restore and Upscale to PNG…** (a
+folder: Photos Inside ▸; menu bar: Photos ▸ Retouch ▸). Each becomes "name (upscaled).png" beside the original —
+larger and clearer, **without the AI look** — and the original is not touched.
+
+How it differs from AI Upscale 2×: an upscaling network alone drifts from the photo and over-draws it (painted
+hair, waxy skin, bright lines round edges) — measured against photos whose true large version is known it is
+further from the truth than a plain enlargement. Here the network is only a source of detail, and is held to the
+photo:
+
+1. compression damage is cleaned at the photo's own size — colour blotches always, brightness only as much as
+   the photo's blocks show (measured per photo), so freckles and fabric stay;
+2. the photo is enlarged plainly and by the network;
+3. the network's picture is made to agree with the photo, only part of its extra detail is taken, and every
+   pixel is kept within the range of the photo's own pixels around it — no halos;
+4. a very fine grain is added so smooth areas don't look plastic.
+
+Nothing is sharpened, and there is no face model: a face comes out as the photo had it.
+
+- **Size**: Auto (the long side to about 2,800 px — 4× for a 360 × 480 photo, 3× for 768 × 1022), or 2× / 3× / 4×.
+  Photos over 4.2 MP are left out — this is for the small ones.
+- **Look**: Faithful (closest to the photo), Natural (the default), Crisp (more of the network's detail).
+- **Clean-up**: Auto, Colour only (brightness left exactly as it is), Strong (for badly blocked photos).
+- **Preview**: a piece of a photo plainly enlarged beside the result; click the thumbnail to move the piece,
+  ‹ › for the other photos. Nothing is written until **Restore**.
+- **Kept**: the whole EXIF block (date, time zone, place, camera, maker's notes — only orientation and pixel size
+  updated), colour profile, XMP, file attributes, created and modified dates, and the photo's tags; "upscaled" is
+  added.
+- **First run** downloads two models (82 MB, once, from huggingface.co; checksummed; SCUNet and Real-ESRGAN
+  general). They run on this Mac — no photo is sent anywhere. Without them the window offers the plain way
+  (cleaned and enlarged, no network detail).
+
+Measurements, the reasons and the limits: `docs/feature-notes.md` §6br.
 
 ### Convert WebP to JPEG (`webp_window.py`, `webp_convert.py`)
 

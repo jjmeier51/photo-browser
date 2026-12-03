@@ -2495,6 +2495,93 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6br. Mac: Restore and Upscale to PNG — small, compressed photos made larger without the AI look — `mac/photo_restore.py`, `mac/photo_restore_window.py` (Dec 3, 2026)
+
+**Asked for:** seven example photos (360 × 374 … 768 × 1022: copies handed back by a social site, saved more than
+once) and "the best quality bulk upscaling technique that makes the photos higher quality and clearer, without
+being too sharp or AI-looking", as a high-res PNG that keeps every date, the EXIF and the tags.
+
+**Where.** Right-click photos ▸ Edit ▸ **Restore and Upscale to PNG…**; right-click a folder ▸ Photos Inside ▸ the
+same (with "Include subfolders"); Photos ▸ Retouch ▸ the same. One window for the whole batch: Size (Auto / 2× /
+3× / 4×), Look (Faithful / Natural / Crisp), Clean-up (Auto / Colour only / Strong), and **a piece of a photo both
+ways before anything is written** — plainly enlarged beside the result, the piece movable on a thumbnail, ‹ ›
+through the batch. Each photo becomes "name (upscaled).png" beside it; the original is never touched; the new
+file gets the original's tags and "upscaled".
+
+**What was measured first** (six iPhone photos shrunk and compressed three ways — a big copy saved at q78 then
+shrunk and re-saved; shrunk then saved at q62 and re-saved; shrunk twice with a low-quality save between — so the
+true 4× picture is known; 18 cases; PSNR of brightness, SSIM, and "halo" = pixels outside the truth's local range):
+
+| | PSNR | SSIM | colour PSNR | halo |
+|---|---|---|---|---|
+| plain Lanczos enlargement | 27.23 dB | 0.7595 | 33.34 | 0.38 % |
+| the upscaling network alone (Real-ESRGAN general ×4) | 25.59 | 0.7389 | 34.05 | 4.29 % |
+| Real-ESRGAN x4plus alone | 25.65 | 0.7166 | | 3–5 % |
+| restorer at full strength, then the engine | 27.50 | 0.7598 | 35.54 | 0.04 % |
+| colour-only cleaning, then the engine | 27.74 | 0.7687 | 35.57 | 0.29 % |
+| **the engine as shipped (Auto, Natural)** | **27.81** | **0.7727** | **35.57** | **0.08 %** |
+| Auto, Faithful / Crisp | 27.79 / 27.58 | 0.7730 / 0.7674 | | 0.07 / 0.16 % |
+
+So: a super-resolution network by itself is *further* from the true picture than a plain enlargement — it drifts
+from the photo and draws halos, which is exactly the "AI look" (hair in strokes, waxy skin, a bright line round
+dark edges). And a restoration network at full strength removes real fine detail (freckles went on one example).
+Both are useful only held on a short lead.
+
+**The algorithm** (`enhance`):
+1. **Restore** at the photo's own size with SCUNet "real PSNR" (trained for fidelity; it removes, it doesn't
+   invent) — but only in part (`cleaned_mix`): the **colour** entirely (colour blotches are never detail: +2 dB of
+   colour accuracy on every kind), the **brightness** by how much the photo's 8 × 8 blocks show (`blockiness` →
+   `clean_for`: nothing on a photo without them, at most `CLEAN_MOST` = 0.7), and a little more beside strong
+   edges (`edge_zone`, `edges_for`) — only on blocky photos; on unblocky ones edge cleaning cost 0.2 dB.
+   The file's own JPEG quality is useless for this (the examples were last saved at q ≈ 92–95 with the damage
+   already in), so the damage is measured from the pixels. `blockiness` caps each step (`BLOCK_STEP`) so a real
+   edge on a block line doesn't read as a block.
+2. **Enlarge twice**: Lanczos (faithful, soft) and Real-ESRGAN general ×4 (crisp, drifts).
+3. **Tame the network** (`fuse`): its picture is made to agree with the photo (shrunk back, the difference
+   enlarged and added); the result is the plain enlargement plus a share (`Look.detail`) of what the network adds
+   over it; every pixel is kept within the range of the photo's own pixels around it (± `Look.margin`) — nothing
+   can ring. 2× and 3× are cut from the 4×.
+4. **Grain** (`Look.grain`): very fine, brightness only, least in shadows and highlights, less on a photo that
+   has its own — smooth areas don't read as plastic and the 8-bit PNG doesn't band.
+
+No sharpening filter anywhere. **No face model, on purpose**: face restorers redraw a face from what faces look
+like; this keeps the person's face as the photo had it.
+
+**Per photo** (`read` → `plan`): Auto size brings the long side nearest `TARGET_LONG` (2,800 px: 360 × 480 → 4×,
+768 × 1022 → 3×, 665 × 1182 → 2×); a photo over `MAX_SOURCE_PIXELS` (4.2 MP) is "already large" and left out.
+
+**The models** (`MODELS`, both permissively licensed — SCUNet Apache-2.0, Real-ESRGAN BSD-3) are downloaded on
+first use from huggingface.co — 82 MB, once — pinned by commit, each checked against its SHA-256, into Application
+Support/…/Restore Models; they run through onnxruntime (already there for People) on the Mac's processor. Nothing
+is uploaded. Without them (or onnxruntime) the window offers **the plain way**: guided-filter clean + Lanczos,
+nothing sharpened — and says so in the result.
+
+**What the PNG keeps** (`png_bytes`): the EXIF block *as it is in the file* in the PNG's `eXIf` chunk — every
+tag, maker note, GPS, time zone — with only the orientation (pixels are upright now; the embedded thumbnail is
+unlinked when the photo was stored turned) and the stated pixel size changed in place; the ICC profile; the XMP
+(its pixel size fixed — or made from the EXIF when the photo had none: date with zone, GPS, camera, caption, so a
+reader that ignores EXIF in a PNG still finds them); PNG text. Then `batch_crop.write_beside(…, ext=".png")`
+(new `ext=`): the original's extended attributes and created + modified dates. Tags: `tag_store().carry` +
+"upscaled".
+
+**Constraints.**
+- Change `CLEAN_MOST`, `BLOCKS_*`, `EDGE_*`, a `Look`, or swap a model only against the table above (the cases and
+  scripts weren't kept in the repo — rebuild them the same way: known large photos, three kinds of damage).
+  Looking sharper is not the measure; closer to the truth with no halos is.
+- Never let the network's output through unfused, and never add a sharpening pass or a face model.
+- **Never name a `QDialog` attribute `done`** — it replaces `QDialog.done()`, which close / Cancel / Esc go
+  through, and the dialog can't be closed. Found here; **`webp_window.py` had it** (its Cancel and close button
+  did nothing) — fixed (`on_done`).
+- A dialog with word-wrapped notes under fixed-size pictures must keep itself tall enough
+  (`RestoreDialog._fit`): Qt sizes it from the layout's minimum, which counts a wrapped note as one line.
+
+**Speed** (here, 4 slow cores): 5–11 s for a 360-px photo, about 40 s for 768 × 1022. Not measured on a Mac.
+
+**Not verified:** nothing was run on a Mac — the model download through `net_fetch` there, onnxruntime inside the
+built app, the created date (`put_dates` is macOS-only), speed. Whether the iPhone shows a PNG's `eXIf` date and
+place wasn't tested on a device (the XMP is the second way in). The measurements used landscape, food and object
+photos; photos of people were judged by eye on the seven examples.
+
 ## 6bq. Folder Info — a folder's links — `mac/folder_info.py`, `mac/folder_info_window.py`, `FolderLinks.swift` (Dec 3, 2026)
 
 **Asked for:** a section in each folder's info holding its Instagram, TikTok and Facebook profiles, SimpCity

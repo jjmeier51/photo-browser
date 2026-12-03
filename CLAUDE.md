@@ -611,6 +611,18 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   count from `_tally` — never walk `found` per click, an album holds tens of thousands.
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
+- **Restore and Upscale to PNG (Mac, §6br)** — small, compressed photos made larger and clearer **without the AI
+  look**, in bulk, each a new "name (upscaled).png" with the original's EXIF block byte for byte (only orientation
+  + pixel size patched), ICC, XMP, xattrs, both dates and tags + "upscaled" (`mac/photo_restore.py`,
+  `mac/photo_restore_window.py`; right-click photos ▸ Edit ▸ / a folder ▸ Photos Inside ▸ / Photos ▸ Retouch ▸).
+  A restoration network (SCUNet) cleans only in part — colour fully, brightness by measured blockiness
+  (`cleaned_mix`, `clean_for`) — and the upscaling network (Real-ESRGAN general) is only a source of detail:
+  made to agree with the photo, a share of its detail taken, every pixel clamped to the photo's local range
+  (`fuse`). **Never let a network's output through unfused, never add sharpening or a face model, and change a
+  threshold or model only against §6br's table** (the network alone measured 1.6 dB *worse* than Lanczos).
+  Models downloaded on first use (82 MB, SHA-checked, onnxruntime), else "the plain way".
+  `batch_crop.write_beside(…, ext=)` saves a result in another format. **Never name a `QDialog` attribute `done`**
+  (it replaces `QDialog.done()` and the dialog can't close — `webp_window.py` had it).
 - **Folder Info — a folder's links** (`mac/folder_info.py`, `mac/folder_info_window.py` ↔ `FolderLinks.swift`, §6bq):
   Instagram / TikTok / Facebook profile, SimpCity thread, LinkedIn, free-text More, per folder, in the drive's
   `.Photo Browser Metadata/folder-info.json` (`folders` → rel → field → `{"value", "at", "auto"}`; **later `at` wins

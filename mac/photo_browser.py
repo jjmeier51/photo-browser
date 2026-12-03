@@ -9372,6 +9372,7 @@ class Pane(QWidget):
             if photos:
                 edit.addSeparator()
                 edit.addAction("AI Upscale 2×…", lambda: self.ai_upscale(photos))
+                edit.addAction("Restore and Upscale to PNG…", lambda: self.restore_upscale(photos))
                 edit.addAction("Erase Area…", lambda: self.erase_area(photos))
                 edit.addAction("Remove Watermark…", lambda: self.remove_watermark(photos))
                 if len(photos) == 1:
@@ -9411,6 +9412,7 @@ class Pane(QWidget):
             inside = menu.addMenu("Photos Inside")
             inside.addAction("Remove Watermark…", lambda: self.remove_watermark(folders))
             inside.addAction("Convert WebP to JPEG…", lambda: self.convert_webp(folders))
+            inside.addAction("Restore and Upscale to PNG…", lambda: self.restore_upscale(folders))
         texts = [p for p in paths if os.path.splitext(p)[1].lower() in (".txt", ".text", ".md", ".markdown", ".rtf")
                  and not os.path.isdir(p)]
         if texts:
@@ -10048,6 +10050,48 @@ class Pane(QWidget):
                                         lanes=ai_upscale.lanes(len(photos)), allow_large=choice.allow_large)
         run.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         run.open()
+
+    # -- Restore and Upscale to PNG (photo_restore_window.py / photo_restore.py — small, compressed photos)
+    def restore_upscale(self, paths: list[str]) -> None:
+        """Right-click photos (or folders) ▸ Restore and Upscale to PNG…: the small, compressed photos among them
+        cleaned of compression damage and enlarged without the "AI look", each saved as a new PNG beside it with
+        the original's EXIF, profile, XMP and dates (photo_restore's notes). Here the PNGs get their originals'
+        tags, and "upscaled"; the originals are left as they are."""
+        import photo_restore
+        import photo_restore_window
+        targets = [p for p in paths if os.path.isdir(p) or photo_restore.can_restore(p)]
+        if not targets:
+            QMessageBox.information(self.window(), "Restore and Upscale to PNG", "None of these can be read here — "
+                                    "JPEG, PNG, WebP, HEIC, TIFF and BMP photos can (HEIC needs pillow-heif; run "
+                                    "mac/run.sh once).")
+            return
+
+        def done(made: list[tuple[str, str]], skipped: list[tuple[str, str]], failed: list[tuple[str, str]],
+                 secs: float, plain_way: int) -> None:
+            if made:
+                try:
+                    tag_store().carry(made)                                  # the PNG has its original's tags…
+                    tag_store().add([new for _src, new in made], [photo_restore.TAG])       # …and "upscaled"
+                except OSError as e:
+                    QMessageBox.warning(self.window(), "Restore and Upscale to PNG", f"Couldn't save the tags: {e}")
+                tags_changed()
+            self.grid.viewport().update()
+            self.list.viewport().update()
+            n = len(made)
+            note = f"Restored and upscaled {n:,} photo{'s' if n != 1 else ''} — PNG{'s' if n != 1 else ''} saved " \
+                   f"beside the original{'s' if n != 1 else ''}"
+            if n:
+                note += f" in {secs / 60:.0f} min {secs % 60:.0f} s" if secs >= 60 else f" in {secs:.0f} s"
+            if plain_way:
+                note += f"; {plain_way:,} the plain way (no models)"
+            if skipped:
+                note += f"; {len(skipped):,} already large (left out)"
+            if failed:
+                note += f"; {len(failed):,} couldn't be"
+            self._airdrop_noted(note + ".")
+
+        dlg = photo_restore_window.RestoreDialog(self.window(), targets, self.settings, done)
+        dlg.open()
 
     # -- video upscale (video_upscale_window.py / video_tools.py — the iPhone app's 1080p / 4K upscale)
     def upscale_videos(self, paths: list[str]) -> None:

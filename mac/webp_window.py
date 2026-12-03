@@ -23,7 +23,8 @@ class WebPDialog(QDialog):
     def __init__(self, parent, paths: list[str], settings, trash, done) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.paths, self.settings, self.trash, self.done = paths, settings, trash, done
+        # (not `self.done`: that's QDialog's own method, which closing the window calls — the window couldn't be closed)
+        self.paths, self.settings, self.trash, self.on_done = paths, settings, trash, done
         self.bridge = _Bridge()
         self.bridge.call.connect(lambda cb, value: cb(value))
         self.found: dict[bool, list[str]] = {}
@@ -150,7 +151,7 @@ class WebPDialog(QDialog):
         self.running = False
         self.bar.setVisible(False)
         self.cancel.setText("Close")
-        self.done(result, moved)
+        self.on_done(result, moved)
         n = len(result.converted)
         text = f"Made {n:,} JPEG{'s' if n != 1 else ''}"
         if moved and result.trashed:

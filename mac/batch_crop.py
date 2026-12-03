@@ -562,13 +562,15 @@ def _replace_bytes(path: str, data: bytes) -> None:
         pass
 
 
-def write_beside(path: str, data: bytes, label: str) -> str:
+def write_beside(path: str, data: bytes, label: str, ext: str | None = None) -> str:
     """A new photo beside `path` holding `data` — “name (label).ext”, or “name (label 2).ext” when that's
     taken — with the original's extended attributes (not its tag marker: the new photo's tags go through
-    the tag store) and its created and modified dates. Never replaces anything. Returns the new path."""
+    the tag store) and its created and modified dates. Never replaces anything. Returns the new path.
+    `ext` (".png") is the new photo's when `data` is another kind of file than the original."""
     st = os.stat(path)
     folder, name = os.path.split(path)
-    stem, ext = os.path.splitext(name)
+    stem, own = os.path.splitext(name)
+    ext = ext or own
 
     def names():
         n = 1
