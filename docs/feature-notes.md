@@ -2495,6 +2495,67 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6br-2. Restore and Upscale: the results were too clean — fine texture put back, measured (Dec 3, 2026)
+
+**Said of the first version:** "a little too clean … the photos lose a lot of their natural texture. Skin looks
+flat and too smooth, and not grainy or textured at all."
+
+**Measured, and true.** On the 18 cases with a known large photo, brightness was split into bands of detail
+(`OCTAVES`: blurs of 0.7 / 1.4 / 2.8 / 5.6 px of the result) and each band's local variation read in the calm
+areas (away from edges), in 8-bit levels:
+
+| | finest band | 2nd | 3rd | 4th (the small photo still holds it) |
+|---|---|---|---|---|
+| the real large photo | 1.25 | 0.78 | 0.79 | 0.99 |
+| the first version's result | **0.13** | 0.19 | 0.47 | 0.86 |
+
+A tenth of a real photo's fine variation. It isn't the networks' doing so much as arithmetic: a small photo holds
+nothing finer than its own pixels, so anything enlarged from it is smooth between them — and the fuse step
+(rightly) refuses the detail a network would invent there. The old grain was 1.1 levels of uniform speckle scaled
+down further; it didn't register.
+
+**What real photos do** (the same cases, pixel by pixel in calm areas): the fine bands' strength goes with how
+textured the photo is at that place (correlation of the logs 0.5–0.77 with the result's own coarse band). That
+relation is the table in the code — `TEXTURE_HAS` (the coarse band's strength in a result) → `TEXTURE_REAL` (the
+median strength of each of the three finer bands in the real photo beside it).
+
+**The fix — `add_texture`** (replaces `add_grain`; `Look.grain`, `Plan.grain`, `Reading.grain`, `grain_of` are gone):
+- how textured each place is: `_texture_here` — the coarse band's strength, taken as the *least* within ±16 px and
+  then smoothed. (Read plainly, an edge's own strength counted as texture for the plain wall beside it: grain
+  gathered in a ring round every edge, and in patches following compression's blocks. Seen on the 4× examples.)
+- band by band, each place is given the grain it is **short of** against the table (energy: wanted² − has²) — so
+  edges and real detail, which already have that much, get none; skin and fabric get more than a plain wall;
+- the bands are differences of blurs and overlap (`_spill`: grain made for the 2nd band shows more in the finest
+  band's measure than in its own), so the three amounts are settled together (`TEXTURE_SWEEPS` passes);
+- brightness only, fading out in black and white, the same every run for a photo (seeded).
+
+It is grain with a real photo's statistics, **not recovered detail** — and a choice: **Texture** None / Light (0.6)
+/ **Natural** (1.0, the default) / Grainy (1.7) in the window (`TEXTURES`, `restore/texture`).
+
+| Texture | finest | 2nd | 3rd | PSNR | SSIM |
+|---|---|---|---|---|---|
+| the real photo | 1.25 | 0.78 | 0.79 | | |
+| None | 0.13 | 0.19 | 0.47 | 27.81 | 0.7728 |
+| Light | 0.80 | 0.53 | 0.57 | 27.75 | 0.7607 |
+| **Natural** | 1.41 | 0.98 | 0.84 | 27.51 | 0.7261 |
+| Grainy | 2.48 | 1.74 | 1.39 | 26.62 | 0.6340 |
+
+(plain Lanczos: 27.23 / 0.7595.) Natural sits a little over the per-photo medians because the table holds
+*conditional* medians; pooled over every calm pixel the quartiles are 0.76 / 1.37 / 2.01 against the real 0.67 /
+1.17 / 2.07 in the finest band. Grain costs closeness by definition (it can't be the *same* grain as the real
+photo's): 0.3 dB at Natural, still nearer the truth than a plain enlargement; SSIM, which punishes any grain,
+falls below the plain enlargement's. Per photo the match is rough — a truly smooth scene gets more than it had.
+
+**Also:** `CLEAN_MOST` 0.7 → 0.5 (the first table's "blocks × 0.5" row: the same closeness, more of the photo's own
+texture left).
+
+**Constraints.** Change the table, `OCTAVES` or `TEXTURE_AREA` only together and against these measures (the
+table is only valid for the band filters it was measured with). Don't measure "how textured" without the
+least-nearby step. The texture stays brightness-only and after the fuse — never fed to a network.
+
+**Not verified:** on a Mac; on photos of people beyond the seven examples (judged by eye: skin reads as a photo's
+again at Natural). The 2× and 3× sizes use the table measured at 4×.
+
 ## 6br. Mac: Restore and Upscale to PNG — small, compressed photos made larger without the AI look — `mac/photo_restore.py`, `mac/photo_restore_window.py` (Dec 3, 2026)
 
 **Asked for:** seven example photos (360 × 374 … 768 × 1022: copies handed back by a social site, saved more than
@@ -2531,7 +2592,7 @@ Both are useful only held on a short lead.
 1. **Restore** at the photo's own size with SCUNet "real PSNR" (trained for fidelity; it removes, it doesn't
    invent) — but only in part (`cleaned_mix`): the **colour** entirely (colour blotches are never detail: +2 dB of
    colour accuracy on every kind), the **brightness** by how much the photo's 8 × 8 blocks show (`blockiness` →
-   `clean_for`: nothing on a photo without them, at most `CLEAN_MOST` = 0.7), and a little more beside strong
+   `clean_for`: nothing on a photo without them, at most `CLEAN_MOST` — 0.7 here, 0.5 since §6br-2), and a little more beside strong
    edges (`edge_zone`, `edges_for`) — only on blocky photos; on unblocky ones edge cleaning cost 0.2 dB.
    The file's own JPEG quality is useless for this (the examples were last saved at q ≈ 92–95 with the damage
    already in), so the damage is measured from the pixels. `blockiness` caps each step (`BLOCK_STEP`) so a real
@@ -2541,8 +2602,8 @@ Both are useful only held on a short lead.
    enlarged and added); the result is the plain enlargement plus a share (`Look.detail`) of what the network adds
    over it; every pixel is kept within the range of the photo's own pixels around it (± `Look.margin`) — nothing
    can ring. 2× and 3× are cut from the 4×.
-4. **Grain** (`Look.grain`): very fine, brightness only, least in shadows and highlights, less on a photo that
-   has its own — smooth areas don't read as plastic and the 8-bit PNG doesn't band.
+4. **Texture** (`add_texture`): the fine texture an enlargement lacks, put back as grain in proportion — see
+   §6br-2 (the first version's grain was too faint to register; this step was rebuilt).
 
 No sharpening filter anywhere. **No face model, on purpose**: face restorers redraw a face from what faces look
 like; this keeps the person's face as the photo had it.

@@ -28,8 +28,13 @@ through four steps, and the network is used only for what it's good at:
      network adds over it — edges firm up without being redrawn;
    - *no halos*: every pixel is kept within the range of the photo's own pixels around it (a little over),
      so nothing can ring or glow along an edge, however hard the network pushed.
-4. **Grain** (`Look.grain`): a very fine, brightness-only grain, least in shadows and highlights — it stops
-   smooth areas reading as plastic, and it dithers the 8-bit PNG so enlarged gradients don't band.
+4. **Texture** (`add_texture`): a small photo holds nothing finer than its own pixels, so an enlargement is
+   smooth between them — skin and walls come out flat, with about a tenth of the fine variation a real photo
+   of that size has. Real photos were measured: how strongly each fine band of detail varies goes with how
+   textured the photo is at that place. So each place is given, band by band, the grain it is short of —
+   none on edges and real detail (they already have it), more on skin and fabric than on a plain wall,
+   brightness only. It is grain with a real photo's statistics, not recovered detail, and it's a choice
+   (`TEXTURES`: None / Light / Natural / Grainy).
 
 No sharpening filter is applied anywhere. Nothing is recognised or redrawn: there is no face model, and the
 networks see pixels only — a face comes out as the photo had it, clearer, never "improved".
@@ -99,26 +104,39 @@ class Stopped(RestoreError):
 @dataclass(frozen=True)
 class Look:
     """How far the result goes from a plain enlargement: `detail` — the share of the network's added detail
-    taken (0 = none of it); `margin` — how far past the photo's own nearby pixels a result may go (halos);
-    `grain` — the fine grain's strength, in 8-bit levels."""
+    taken (0 = none of it); `margin` — how far past the photo's own nearby pixels a result may go (halos)."""
     key: str
     name: str
     about: str
     detail: float
     margin: float
-    grain: float
 
 
 LOOKS = (
-    Look("faithful", "Faithful", "Cleaned and enlarged; the least added. Softest.", 0.35, 0.008, 0.8),
-    Look("natural", "Natural", "Clearer edges and detail, nothing over-drawn. The one to start with.", 0.6, 0.012, 1.1),
-    Look("crisp", "Crisp", "The most detail that still holds to the photo. Can look processed on faces.", 0.85, 0.02, 1.2),
+    Look("faithful", "Faithful", "Cleaned and enlarged; the least added. Softest.", 0.35, 0.008),
+    Look("natural", "Natural", "Clearer edges and detail, nothing over-drawn. The one to start with.", 0.6, 0.012),
+    Look("crisp", "Crisp", "The most detail that still holds to the photo. Can look processed on faces.", 0.85, 0.02),
 )
 DEFAULT_LOOK = "natural"
 
 
 def look(key: str) -> Look:
     return next((k for k in LOOKS if k.key == key), LOOKS[1])
+
+
+# How much fine texture the result is given (`add_texture`): 1.0 = what real photos of this size were measured to
+# have beside the same coarse texture. An enlargement has about a tenth of it, which is what reads as "too clean".
+TEXTURES = (
+    ("none", "None", "nothing added: smooth, the way an enlargement comes out.", 0.0),
+    ("light", "Light", "a little fine texture.", 0.6),
+    ("natural", "Natural", "as much fine texture as a real photo of this size has.", 1.0),
+    ("grainy", "Grainy", "more than that: visible grain, like film or a high-ISO photo.", 1.7),
+)
+DEFAULT_TEXTURE = "natural"
+
+
+def texture_amount(key: str) -> float:
+    return next((t[3] for t in TEXTURES if t[0] == key), 1.0)
 
 
 # ----------------------------------------------------------------------------- the models
@@ -306,7 +324,6 @@ class Reading(NamedTuple):
     width: int
     height: int
     blocks: float           # how much its 8 × 8 compression blocks show: 1.0 = not at all (`blockiness`)
-    grain: float            # the fine variation in its flat areas, in 8-bit levels (`grain_of`)
 
 
 class Plan(NamedTuple):
@@ -315,7 +332,6 @@ class Plan(NamedTuple):
     height: int
     clean: float            # the share of the restorer's cleaning its brightness gets everywhere (0…1)
     edges: float            # …and the further share it gets beside strong edges, where compression's smear sits
-    grain: float            # how much of the look's grain it gets (a photo with grain of its own: less)
 
 
 def _luma(a: np.ndarray) -> np.ndarray:
@@ -351,24 +367,8 @@ def blockiness(a: np.ndarray) -> float:
     return worst
 
 
-def grain_of(a: np.ndarray) -> float:
-    """The fine variation in the photo's flattest areas, in 8-bit levels (a robust spread of what a 3 × 3 average
-    leaves, over the calmest third of the picture). Compression flattens these areas (≈ 0.3–0.8); a photo that
-    still has grain or fine texture everywhere reads 1.5 and up."""
-    y = _luma(a)
-    if y.shape[0] < 12 or y.shape[1] < 12:
-        return 0.0
-    fine = y - _box3(y)
-    gy, gx = np.abs(np.diff(y, axis=0, prepend=y[:1])), np.abs(np.diff(y, axis=1, prepend=y[:, :1]))
-    busy = _box3(_box3(gy + gx))
-    calm = np.abs(fine[busy <= np.quantile(busy, 0.33)])
-    if calm.size < 64:
-        return 0.0
-    return float(np.median(calm) * 1.4826 * 255.0 / 0.943)       # (a 3 × 3 average keeps 1/9 of a pixel's own noise)
-
-
 def read(a: np.ndarray) -> Reading:
-    return Reading(a.shape[1], a.shape[0], blockiness(a), grain_of(a))
+    return Reading(a.shape[1], a.shape[0], blockiness(a))
 
 
 def auto_factor(w: int, h: int) -> int:
@@ -414,14 +414,13 @@ def plan(reading: Reading, factor: int = 0, clean: str = "auto") -> Plan:
     else:
         share = clean_for(reading.blocks)
         edges = edges_for(reading.blocks)
-    own = float(np.clip(1.4 - reading.grain / 1.5, 0.35, 1.0))
-    return Plan(f, w * f, h * f, share, edges, own)
+    return Plan(f, w * f, h * f, share, edges)
 
 
 # ----------------------------------------------------------------------------- the picture itself
 
 BLOCKS_NONE, BLOCKS_FULL = 1.04, 1.20           # blockiness: none to see … compressed hard
-CLEAN_MOST = 0.7                               # the most of the restorer's cleaning Auto gives a photo's brightness
+CLEAN_MOST = 0.5                               # the most of the restorer's cleaning Auto gives a photo's brightness
 BLOCK_STEP = 0.04                              # the most one step between pixels counts towards blockiness
 EDGE_SHARE = 0.6                               # the cleaning's share beside strong edges, on a blocky photo
 EDGE_FROM, EDGE_FULL, EDGE_REACH = 0.035, 0.11, 2      # an edge: this steep (brightness a pixel); the smear's reach, px
@@ -431,7 +430,18 @@ CLEANING = (
     ("strong", "Strong", "everything the restorer finds. Smoothest; skin can lose its texture."),
 )
 DEFAULT_CLEANING = "auto"
-GRAIN_SOFT = 0.6                               # px the grain is softened by: film's grain, not a sensor's speckle
+# Texture (`add_texture`), measured on photos whose true large version is known — 8-bit levels of local variation,
+# away from edges. `OCTAVES`: the blur widths (px of the result) that split brightness into bands, finest first;
+# the last band is one the small photo still holds. `TEXTURE_HAS`: that band's strength in a result; `TEXTURE_REAL`:
+# what the three finer bands of the real photo measured beside it (medians). Docs: feature-notes §6br-2.
+OCTAVES = (0.7, 1.4, 2.8, 5.6)
+TEXTURE_HAS = (0.07, 0.28, 0.50, 0.76, 1.14)
+TEXTURE_REAL = ((0.64, 0.96, 1.40, 1.82, 1.93),
+                (0.31, 0.55, 0.90, 1.31, 1.55),
+                (0.20, 0.43, 0.76, 1.14, 1.59))
+TEXTURE_AREA = 6.0                             # px: the neighbourhood a place's texture is measured over
+TEXTURE_COARSE, TEXTURE_REACH = 4, 4           # `_texture_here`: worked at 1/4 size; the least within ±16 px
+TEXTURE_SWEEPS = 3                             # passes that settle how much grain each band gets (`_spill`)
 
 
 def _resize(a: np.ndarray, size: tuple[int, int], how) -> np.ndarray:
@@ -486,26 +496,91 @@ def fuse(small: np.ndarray, net: np.ndarray, factor: int, detail: float, margin:
     return np.clip(np.minimum(np.maximum(out, lo), hi), 0.0, 1.0)
 
 
-def add_grain(a: np.ndarray, levels: float, seed: int) -> np.ndarray:
-    """A fine grain in the brightness only (the same on the three channels: no colour speckle), strongest in the
-    mid-tones and fading to nothing in black and white. `seed` makes it the same each time for a photo."""
-    if levels <= 0:
-        return a
+def _bands(y: np.ndarray) -> list[np.ndarray]:
+    """Brightness split by `OCTAVES` into bands of detail, finest first."""
     import photo_edit as pe
-    h, w = a.shape[:2]
-    noise = np.random.default_rng(seed).standard_normal((h, w), dtype=F32)
-    noise = pe.gauss(noise, GRAIN_SOFT)
-    noise *= F32(levels / 255.0) / max(1e-6, float(noise.std()))
-    y = _luma(a)
+    blurred = [y] + [pe.gauss(y, s) for s in OCTAVES]
+    return [blurred[i] - blurred[i + 1] for i in range(len(OCTAVES))]
+
+
+def _strength(band: np.ndarray) -> np.ndarray:
+    """How strongly a band varies around each pixel, in 8-bit levels."""
+    import photo_edit as pe
+    return np.sqrt(np.maximum(pe.gauss(band * band, TEXTURE_AREA), 0.0)) * F32(255.0)
+
+
+_SPILL: list[list[float]] | None = None
+
+
+def _spill() -> list[list[float]]:
+    """How the bands overlap: [j][k] = the share of band k's grain (its energy) that shows when band j is
+    measured. The bands are differences of blurs, so they overlap a good deal — grain made for one band is
+    counted in its finer neighbours too, and only part of it in its own."""
+    global _SPILL
+    if _SPILL is None:
+        grain = _bands(np.random.default_rng(1).standard_normal((512, 512), dtype=F32))
+        _SPILL = [[float((_bands(g / F32(g.std()))[j] ** 2).mean()) for g in grain] for j in range(len(grain))]
+    return _SPILL
+
+
+def _texture_here(band: np.ndarray) -> np.ndarray:
+    """How textured the photo is around each pixel, in 8-bit levels of its coarse band — as an *area's* quality:
+    the least found nearby (an edge's own strength mustn't count as texture for the plain wall beside it — the
+    grain gathered in a ring round every edge), then smoothed wide (so it can't follow compression's blocks in
+    patches). Worked at a quarter of the size; it varies slowly."""
+    import photo_edit as pe
+    h, w = band.shape
+    sw, sh = max(2, w // TEXTURE_COARSE), max(2, h // TEXTURE_COARSE)
+    small = np.asarray(Image.fromarray(_strength(band), "F").resize((sw, sh), Image.Resampling.BOX))[..., None]
+    for _ in range(TEXTURE_REACH):
+        small = _around(small, np.minimum)
+    small = pe.gauss(np.ascontiguousarray(small[..., 0]), float(TEXTURE_REACH))
+    return np.asarray(Image.fromarray(small, "F").resize((w, h), Image.Resampling.BILINEAR))
+
+
+def add_texture(a: np.ndarray, amount: float, seed: int) -> np.ndarray:
+    """The fine texture an enlargement lacks, put back in proportion (module notes, step 4). A small photo holds
+    nothing finer than its own pixels, so its enlargement is smooth between them — skin and walls come out flat,
+    with about a tenth of a real photo's fine variation. Real photos were measured: how strongly each fine band
+    varies goes with how strongly the photo's coarse texture varies at that place (`TEXTURE_REAL` against
+    `TEXTURE_HAS`). So, band by band, each place is given the grain it is **short of** — none where the result
+    already has that much (edges, real detail), most where the photo is textured, a little where it's plain.
+    Brightness only (no colour speckle), fading out in black and white; `amount` scales the measured amount
+    (1 = a real photo's); `seed` makes it the same each time for a photo. It is grain with a real photo's
+    statistics — not recovered detail."""
+    if amount <= 0:
+        return a
+    y = np.ascontiguousarray(_luma(a))
+    bands = _bands(y)
+    has = np.clip(_texture_here(bands[-1]), TEXTURE_HAS[0], TEXTURE_HAS[-1])
+    grain = _bands(np.random.default_rng(seed).standard_normal(y.shape, dtype=F32))
+    spill = _spill()
+    n = len(TEXTURE_REAL)
+    short = []                                                     # the energy each band is short of, per pixel
+    for j in range(n):
+        want = np.interp(has, TEXTURE_HAS, TEXTURE_REAL[j]).astype(F32) * F32(amount)
+        short.append(np.maximum(want * want - _strength(bands[j]) ** 2, 0.0))
+    energy = [np.zeros_like(y) for _ in range(n)]                  # the grain each band is given
+    for _ in range(TEXTURE_SWEEPS):                                # each band's grain shows in its neighbours too
+        for j in range(n - 1, -1, -1):
+            rest = short[j].copy()
+            for k in range(n):
+                if k != j:
+                    rest -= F32(spill[j][k]) * energy[k]
+            energy[j] = np.maximum(rest, 0.0) / F32(spill[j][j])
+    add = np.zeros_like(y)
+    for j in range(n):
+        add += grain[j] * (np.sqrt(energy[j]) / F32(255.0 * max(1e-6, float(grain[j].std()))))
     weight = np.clip(4.0 * y * (1.0 - y), 0.0, 1.0) ** F32(0.5)
-    return np.clip(a + (noise * weight)[..., None], 0.0, 1.0)
+    return np.clip(a + (add * weight)[..., None], 0.0, 1.0)
 
 
 Progress = Callable[[str, float], None]
 
 
 def enhance(a: np.ndarray, pl: Plan, lk: Look, net: Nets | None, seed: int = 0,
-            progress: Progress | None = None, stop: Callable[[], bool] | None = None) -> tuple[np.ndarray, str]:
+            progress: Progress | None = None, stop: Callable[[], bool] | None = None,
+            texture: float = 1.0) -> tuple[np.ndarray, str]:
     """`a` (h, w, 3 — 0…1, the photo's own colour encoding) restored and enlarged by its plan: (the result,
     "networks" or "plain" — how it was made). `progress(stage, 0…1)`; `stop()` ends it (Stopped)."""
     say = progress or (lambda _s, _d: None)
@@ -515,7 +590,7 @@ def enhance(a: np.ndarray, pl: Plan, lk: Look, net: Nets | None, seed: int = 0,
         im = Image.fromarray(np.clip(a * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
         big = np.asarray(_plain_clean(im, f), dtype=F32) / F32(255.0)
         say("enlarge", 1.0)
-        return add_grain(big, lk.grain * pl.grain, seed), "plain"
+        return add_texture(big, texture, seed), "plain"
     say("restore", 0.0)
     cleaned = np.clip(_tiled(net.restore, a, RESTORE_TILE, RESTORE_OVERLAP, 1, RESTORE_GRID,
                              lambda d: say("restore", d), stop), 0.0, 1.0)
@@ -528,7 +603,7 @@ def enhance(a: np.ndarray, pl: Plan, lk: Look, net: Nets | None, seed: int = 0,
                       Image.Resampling.BOX if NET_SCALE % f == 0 else Image.Resampling.LANCZOS)
     say("finish", 0.0)
     out = fuse(small, big, f, lk.detail, lk.margin)
-    return add_grain(out, lk.grain * pl.grain, seed), "networks"
+    return add_texture(out, texture, seed), "networks"
 
 
 def _plain_clean(im: "Image.Image", factor: int) -> "Image.Image":
@@ -765,11 +840,13 @@ def _arrays(src: "batch_crop.Source") -> tuple[np.ndarray, "Image.Image | None",
 
 
 def render(src: "batch_crop.Source", factor: int, lk: Look, net: Nets | None, progress: Progress | None = None,
-           stop: Callable[[], bool] | None = None, clean: str = DEFAULT_CLEANING) -> tuple["Image.Image", Plan, str]:
+           stop: Callable[[], bool] | None = None, clean: str = DEFAULT_CLEANING,
+           texture: str = DEFAULT_TEXTURE) -> tuple["Image.Image", Plan, str]:
     """The photo opened as `src`, restored and enlarged: (the new picture, its plan, how it was made)."""
     a, alpha, grey = _arrays(src)
     pl = plan(read(a), factor, clean)
-    out, how = enhance(a, pl, lk, net, _seed(src.path, (pl.width, pl.height)), progress, stop)
+    out, how = enhance(a, pl, lk, net, _seed(src.path, (pl.width, pl.height)), progress, stop,
+                       texture_amount(texture))
     im = Image.fromarray(np.clip(out * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
     if grey:
         im = im.convert("L")
@@ -780,7 +857,7 @@ def render(src: "batch_crop.Source", factor: int, lk: Look, net: Nets | None, pr
 
 def restore_file(path: str, factor: int = 0, look_key: str = DEFAULT_LOOK, net: Nets | None = None,
                  progress: Progress | None = None, stop: Callable[[], bool] | None = None,
-                 clean: str = DEFAULT_CLEANING) -> Made:
+                 clean: str = DEFAULT_CLEANING, texture: str = DEFAULT_TEXTURE) -> Made:
     """One photo restored, enlarged and saved as a new PNG beside it — "name (upscaled).png", never over
     anything — with the original's metadata, extended attributes and dates. Raises Skipped (already large),
     Stopped, RestoreError or OSError; the original is never touched."""
@@ -788,7 +865,7 @@ def restore_file(path: str, factor: int = 0, look_key: str = DEFAULT_LOOK, net: 
         src = batch_crop.open_upright(path)
     except batch_crop.CropError as e:
         raise RestoreError(str(e)) from e
-    im, pl, how = render(src, factor, look(look_key), net, progress, stop, clean)
+    im, pl, how = render(src, factor, look(look_key), net, progress, stop, clean, texture)
     if progress:
         progress("save", 0.0)
     data, kept = png_bytes(src, im)
@@ -823,7 +900,7 @@ def busiest(a: np.ndarray, side: int) -> tuple[int, int]:
 
 def preview_at(path: str, factor: int = 0, look_key: str = DEFAULT_LOOK, clean: str = DEFAULT_CLEANING,
                net: Nets | None = None, spot: tuple[float, float] | None = None, shown: int = 384,
-               thumb: int = 150) -> Preview:
+               thumb: int = 150, texture: str = DEFAULT_TEXTURE) -> Preview:
     """A piece of the photo both ways, for looking at before a long run. The piece is as much of the photo as
     fills `shown` px once enlarged, centred on `spot` (fractions of the photo) — or, with none, on the busiest
     part. It's worked with some of the photo round it, and the photo's plan is the whole photo's, so the piece
@@ -845,7 +922,8 @@ def preview_at(path: str, factor: int = 0, look_key: str = DEFAULT_LOOK, clean: 
     x1, y1 = x0 + side, y0 + side
     pad = 32
     px0, py0, px1, py1 = max(0, x0 - pad), max(0, y0 - pad), min(w, x1 + pad), min(h, y1 + pad)
-    out, how = enhance(a[py0:py1, px0:px1], pl, look(look_key), net, _seed(src.path, (pl.width, pl.height)))
+    out, how = enhance(a[py0:py1, px0:px1], pl, look(look_key), net, _seed(src.path, (pl.width, pl.height)),
+                       texture=texture_amount(texture))
     cut = ((x0 - px0) * f, (y0 - py0) * f, (x1 - px0) * f, (y1 - py0) * f)
     to_im = lambda arr: Image.fromarray(np.clip(arr * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")  # noqa: E731
     after = to_im(out).crop(cut)

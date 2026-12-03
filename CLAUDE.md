@@ -620,6 +620,11 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   made to agree with the photo, a share of its detail taken, every pixel clamped to the photo's local range
   (`fuse`). **Never let a network's output through unfused, never add sharpening or a face model, and change a
   threshold or model only against §6br's table** (the network alone measured 1.6 dB *worse* than Lanczos).
+  **Texture (§6br-2)**: an enlargement has a tenth of a real photo's fine variation ("too clean", flat skin), so
+  `add_texture` gives each place the grain it is short of, band by band, against a table measured on real photos
+  (`TEXTURE_HAS` → `TEXTURE_REAL`, valid only with `OCTAVES` as they are); how textured a place is comes from
+  `_texture_here` (the least nearby, smoothed — else grain rings every edge); a choice in the window
+  (None / Light / Natural / Grainy). It is grain, not detail — brightness only, after the fuse.
   Models downloaded on first use (82 MB, SHA-checked, onnxruntime), else "the plain way".
   `batch_crop.write_beside(…, ext=)` saves a result in another format. **Never name a `QDialog` attribute `done`**
   (it replaces `QDialog.done()` and the dialog can't close — `webp_window.py` had it).

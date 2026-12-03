@@ -128,13 +128,19 @@ class RestoreDialog(QDialog):
         for key, name, about in pr.CLEANING:
             self.clean.addItem(f"{name} — {about}", key)
         self.clean.setCurrentIndex(max(0, self.clean.findData(self._get("clean", pr.DEFAULT_CLEANING))))
-        for box, key in ((self.size_box, "factor"), (self.look, "look"), (self.clean, "clean")):
+        self.texture = QComboBox()
+        for key, name, about, _amount in pr.TEXTURES:
+            self.texture.addItem(f"{name} — {about}", key)
+        self.texture.setCurrentIndex(max(0, self.texture.findData(self._get("texture", pr.DEFAULT_TEXTURE))))
+        for box, key in ((self.size_box, "factor"), (self.look, "look"), (self.clean, "clean"),
+                         (self.texture, "texture")):
             box.currentIndexChanged.connect(lambda _i, box=box, key=key: (self._set(key, str(box.currentData())),
                                                                          self._preview()))
         form = QFormLayout()
         form.addRow("Size", self.size_box)
         form.addRow("Look", self.look)
         form.addRow("Clean-up", self.clean)
+        form.addRow("Texture", self.texture)
 
         self.spot = _Spot()
         self.spot.picked.connect(self._moved)
@@ -176,7 +182,8 @@ class RestoreDialog(QDialog):
         how = QLabel("Each photo becomes a new PNG beside it — “name (upscaled).png” — with its EXIF (date, place, "
                      "camera), colour profile, XMP, created and modified dates and tags; the original is not "
                      "touched. Nothing is sharpened and no face is redrawn: the photo is cleaned of compression "
-                     "damage and enlarged, and only detail that agrees with the photo is kept.")
+                     "damage and enlarged, only detail that agrees with the photo is kept, and the fine texture "
+                     "an enlargement lacks is put back as grain — as much as real photos of this size have.")
         how.setWordWrap(True)
         how.setStyleSheet("color: gray")
         self.models = QLabel("")
@@ -218,8 +225,9 @@ class RestoreDialog(QDialog):
         if self.settings is not None:
             self.settings.setValue(f"restore/{key}", value)
 
-    def choice(self) -> tuple[int, str, str]:
-        return int(self.size_box.currentData() or 0), str(self.look.currentData()), str(self.clean.currentData())
+    def choice(self) -> tuple[int, str, str, str]:
+        return (int(self.size_box.currentData() or 0), str(self.look.currentData()), str(self.clean.currentData()),
+                str(self.texture.currentData()))
 
     # -- which photos
     def _count(self) -> None:
@@ -310,7 +318,7 @@ class RestoreDialog(QDialog):
         if not photos or self.running or self.closed:
             return
         path = photos[self.at]
-        factor, look_key, clean = self.choice()
+        factor, look_key, clean, texture = self.choice()
         self.asked += 1
         asked = self.asked
         self.which.setText(f"{self.at + 1:,} of {len(photos):,}\n{os.path.basename(path)}")
@@ -319,7 +327,7 @@ class RestoreDialog(QDialog):
 
         def work() -> None:
             try:
-                value = pr.preview_at(path, factor, look_key, clean, pr.nets(), spot, PIECE)
+                value = pr.preview_at(path, factor, look_key, clean, pr.nets(), spot, PIECE, texture=texture)
             except pr.RestoreError as e:
                 value = str(e)
             except Exception as e:  # noqa: BLE001 — a preview is a courtesy; the run reports its own failures
@@ -377,8 +385,8 @@ class RestoreDialog(QDialog):
             fetch = False
         self.running, self.stopping = True, False
         self.asked += 1
-        factor, look_key, clean = self.choice()
-        for w in (self.go, self.deep, self.size_box, self.look, self.clean, self.prev, self.next):
+        factor, look_key, clean, texture = self.choice()
+        for w in (self.go, self.deep, self.size_box, self.look, self.clean, self.texture, self.prev, self.next):
             w.setEnabled(False)
         self.cancel.setText("Stop")
         self.bar.setVisible(True)
@@ -401,7 +409,7 @@ class RestoreDialog(QDialog):
                 if self.stopping:
                     break
                 try:
-                    m = pr.restore_file(path, factor, look_key, net, clean=clean,
+                    m = pr.restore_file(path, factor, look_key, net, clean=clean, texture=texture,
                                         progress=lambda stage, done, i=i, path=path: self.bridge.call.emit(
                                             self._progress, (i, len(photos), path, stage, done)),
                                         stop=lambda: self.stopping)
@@ -437,7 +445,7 @@ class RestoreDialog(QDialog):
             self.on_done(made, skipped, failed, secs, plain_way)
         if problem:
             self.status.setText(problem)
-            for w in (self.go, self.deep, self.size_box, self.look, self.clean, self.prev, self.next):
+            for w in (self.go, self.deep, self.size_box, self.look, self.clean, self.texture, self.prev, self.next):
                 w.setEnabled(True)
             return
         n = len(made)

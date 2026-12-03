@@ -1181,7 +1181,10 @@ photo:
 2. the photo is enlarged plainly and by the network;
 3. the network's picture is made to agree with the photo, only part of its extra detail is taken, and every
    pixel is kept within the range of the photo's own pixels around it — no halos;
-4. a very fine grain is added so smooth areas don't look plastic.
+4. the fine texture an enlargement lacks is put back as grain. A small photo holds nothing finer than its own
+   pixels, so its enlargement is smooth between them — skin comes out flat, with about a tenth of the fine
+   variation a real photo of that size has. Each place gets the grain it's short of, measured against real
+   photos: none on edges, more on skin and fabric than on a plain wall, brightness only.
 
 Nothing is sharpened, and there is no face model: a face comes out as the photo had it.
 
@@ -1189,6 +1192,8 @@ Nothing is sharpened, and there is no face model: a face comes out as the photo 
   Photos over 4.2 MP are left out — this is for the small ones.
 - **Look**: Faithful (closest to the photo), Natural (the default), Crisp (more of the network's detail).
 - **Clean-up**: Auto, Colour only (brightness left exactly as it is), Strong (for badly blocked photos).
+- **Texture**: None (smooth), Light, **Natural** (as much fine texture as a real photo of this size — the
+  default), Grainy (visible grain, like film). It is grain, not recovered detail.
 - **Preview**: a piece of a photo plainly enlarged beside the result; click the thumbnail to move the piece,
   ‹ › for the other photos. Nothing is written until **Restore**.
 - **Kept**: the whole EXIF block (date, time zone, place, camera, maker's notes — only orientation and pixel size
@@ -1198,7 +1203,7 @@ Nothing is sharpened, and there is no face model: a face comes out as the photo 
   general). They run on this Mac — no photo is sent anywhere. Without them the window offers the plain way
   (cleaned and enlarged, no network detail).
 
-Measurements, the reasons and the limits: `docs/feature-notes.md` §6br.
+Measurements, the reasons and the limits: `docs/feature-notes.md` §6br, §6br-2.
 
 ### Convert WebP to JPEG (`webp_window.py`, `webp_convert.py`)
 
