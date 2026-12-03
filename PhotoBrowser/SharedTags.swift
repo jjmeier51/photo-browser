@@ -418,6 +418,8 @@ extension Library {
         guard rootURL?.path == root.path, !waitingForDrive else { tagSyncRunning = false; return }
         // Folder covers, likewise: Photo Browser for Mac's choices in, this phone's out (`FolderCovers.swift`).
         await syncFolderCovers()
+        // …and single files' own thumbnails — a video's cover in Photo Browser for Mac (`ItemCovers.swift`).
+        await syncItemCovers()
         guard rootURL?.path == root.path, !waitingForDrive else { tagSyncRunning = false; return }
         let rootPath = root.path
         let prefix = Self.canonicalPath(rootPath) + "/"

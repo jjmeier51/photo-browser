@@ -122,6 +122,8 @@ class Hooks:
     age_of: Callable[[str, float | None], str] | None = None   # (path, when taken) → "27 · born …" (folder birthdays)
     set_cover: Callable[[str, float | None], str] | None = None   # (path, a video's seconds) → what to say
     gif_cover: Callable[[str, float], None] | None = None     # (video, the moment it's at) → the Create GIF window
+    video_cover: Callable[[str, float | None], str] | None = None   # (video, seconds — None: remove) → what to say
+    has_video_cover: Callable[[str], bool] | None = None      # whether a cover was chosen for the video
     edit_photo: Callable[[str], None] | None = None           # the photo → the photo editor
     edit_with_ai: Callable[[str], None] | None = None         # the photo → Edit with AI (ai_window.py)
     shown: Callable[[str], None] | None = None                # the viewer moved to this file (the pane's highlight follows)
@@ -1732,6 +1734,13 @@ class MediaViewer(QWidget):
         self.cover_act.setToolTip("This photo — or the frame the video is on — as the cover of the folder it's in "
                                   "(on the iPhone too)")
         self.cover_act.setVisible(self.hooks.set_cover is not None)
+        self.vcover_act = menu.addAction("Use as Video Cover", self.use_as_video_cover)
+        self.vcover_act.setToolTip("The frame the video is on as the picture its tile shows — the video's own "
+                                   "cover, not the folder's (on the iPhone too)")
+        self.vcover_act.setVisible(False)
+        self.vcover_off_act = menu.addAction("Remove Video Cover", lambda: self.use_as_video_cover(remove=True))
+        self.vcover_off_act.setVisible(False)
+        menu.aboutToShow.connect(self._video_cover_title)
         self.gif_act = menu.addAction("Create GIF Cover…", self.create_gif_cover)
         self.gif_act.setToolTip("A few seconds from here as the moving cover of the folder the video is in")
         self.gif_act.setVisible(False)
@@ -1939,6 +1948,8 @@ class MediaViewer(QWidget):
         self.frame_btn.setEnabled(video)
         self.loop_act.setVisible(video)
         self.gif_act.setVisible(video and self.hooks.gif_cover is not None)
+        self.vcover_act.setVisible(video and self.hooks.video_cover is not None)
+        self.vcover_off_act.setVisible(False)              # (looked up when the menu opens: `_video_cover_title`)
         self.edit_act.setVisible(not video and self.hooks.edit_photo is not None)
         self.ai_act.setVisible(not video and self.hooks.edit_with_ai is not None)
         if self.hooks.shown is not None:                    # the pane's highlight follows the file on show
@@ -2748,6 +2759,21 @@ class MediaViewer(QWidget):
         at = self.video.position_s()
         self.video.pause()
         self.hooks.gif_cover(self.current, at)
+
+    def _video_cover_title(self) -> None:
+        on = False
+        if self.paths and is_video(self.current) and self.hooks.video_cover and self.hooks.has_video_cover:
+            try:
+                on = bool(self.hooks.has_video_cover(self.current))
+            except Exception:  # noqa: BLE001 — the entry is a nicety
+                on = False
+        self.vcover_off_act.setVisible(on)
+
+    def use_as_video_cover(self, remove: bool = False) -> None:
+        """⋯ ▸ Use as Video Cover: the frame on screen becomes what this video's tile shows (item_covers.py)."""
+        if self.hooks.video_cover is None or not self.paths or not is_video(self.current):
+            return
+        self.say(self.hooks.video_cover(self.current, None if remove else self.video.position_s()))
 
     def use_as_cover(self) -> None:
         if self.hooks.set_cover is None or not self.paths:

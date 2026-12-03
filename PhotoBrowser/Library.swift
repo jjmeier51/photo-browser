@@ -666,6 +666,10 @@ final class Library {
     /// Item file path → custom-thumbnail filename (stored under Application Support/itemThumbs).
     /// A per-item override of the auto-generated grid thumbnail — the item equivalent of a folder cover.
     var itemThumbnails: [String: String] = (FilePrefs.shared.dictionary(forKey: "photoBrowser.itemThumbnails") as? [String: String]) ?? [:]
+    /// Item file path → when its thumbnail was set (positive) or reset (negative), Unix time. Shared with
+    /// Photo Browser for Mac — where it's a video's cover — through the drive's `item-covers.json`, where the
+    /// later choice wins; see `ItemCovers.swift`.
+    var itemCoverStamps: [String: Double] = (FilePrefs.shared.dictionary(forKey: "photoBrowser.itemCoverStamps") as? [String: Double]) ?? [:]
     /// Drive file path → originating Photos-library asset identifier (for imports).
     var photoOrigins: [String: String] = Library.migrateBulk("photoOrigins", legacyKey: "photoBrowser.photoOrigins") {
         (UserDefaults.standard.dictionary(forKey: $0) as? [String: String]) ?? [:]
@@ -807,6 +811,7 @@ final class Library {
             try data.write(to: itemThumbsDirectory.appendingPathComponent(name))
             itemThumbnails[url.path] = name
             FilePrefs.shared.set(itemThumbnails, forKey: "photoBrowser.itemThumbnails")
+            noteItemThumbnailChanged(for: url, removed: false)
         } catch {}
     }
 
@@ -817,6 +822,7 @@ final class Library {
         }
         itemThumbnails[url.path] = nil
         FilePrefs.shared.set(itemThumbnails, forKey: "photoBrowser.itemThumbnails")
+        noteItemThumbnailChanged(for: url, removed: true)
     }
 
     // MARK: - Photos-library origin tracking (for imports)
@@ -3389,6 +3395,11 @@ final class Library {
             FilePrefs.shared.set(coverStamps, forKey: FolderCovers.stampsKey)
         }
         itemThumbnails = remapKeys(itemThumbnails, remap)
+        let movedItemStamps = remapKeys(itemCoverStamps, remap)
+        if movedItemStamps != itemCoverStamps {         // a renamed file's thumbnail is still the one chosen then
+            itemCoverStamps = movedItemStamps
+            FilePrefs.shared.set(itemCoverStamps, forKey: ItemCovers.stampsKey)
+        }
         photoOrigins = remapKeys(photoOrigins, remap)
         igPostedBy = remapKeys(igPostedBy, remap)
         igLastHandle = remapKeys(igLastHandle, remap)

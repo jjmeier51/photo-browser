@@ -1035,6 +1035,20 @@ off on either side reaches the other, as tags do. Like the app's, they stay with
 copied, follow it when Photo Browser for Mac moves it to the SSD, and go when it's moved to the Trash. Items on the Mac's
 own disk keep theirs in Photo Browser for Mac's own file. A file moved by Finder (not Photo Browser for Mac) leaves its labels behind.
 
+### A video's own cover (`item_covers.py`)
+
+What a video's tile shows, apart from the cover of the folder it's in. Open the video, pause on the frame you
+want, **⋯ ▸ Use as Video Cover** — or right-click the video ▸ **Video Cover ▸ Choose Picture… / Use First
+Frame / Remove Video Cover**, or select one video and one photo ▸ **Use Photo as the Video's Cover** (all in
+Photos ▸ Video too; each can be undone). It's the same thing as the iPhone's **Set as Thumbnail**, and the two
+share it through the drive (`.Photo Browser Metadata/item-covers.json`): a cover chosen on either shows on both.
+
+Without choosing anything, a video also shows: a picture saved beside it as its cover (`clip.mp4` +
+`clip-Cover.jpg`), artwork kept inside the file, and — for a video brought back from CapCut — its first frame,
+which is where CapCut's phone app puts a chosen cover. Import from CapCut also takes a cover CapCut saved beside
+the export. How CapCut stores covers isn't documented and this was written without CapCut to try it on; if a
+cover still doesn't show, Use as Video Cover always does (feature-notes §6bp).
+
 ### Crop Out Screenshot Bars — the picture inside a screenshot, found by itself (`smart_crop_window.py`, `smart_crop.py`)
 
 A screenshot of a photo in the Photos viewer, or of an Instagram story, is the picture with black round it — bars

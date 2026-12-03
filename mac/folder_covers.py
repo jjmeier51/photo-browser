@@ -84,7 +84,7 @@ def _rel(base: str, folder: str) -> str:
 
 
 def local_dir() -> Path:
-    return app_identity.support() / "Folder Covers"
+    return FolderCovers.local_dir()
 
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
@@ -107,7 +107,16 @@ def _parse(raw) -> dict[str, Entry]:
 
 
 class FolderCovers:
-    """`settings`: a QSettings (or anything with value/setValue) for folders that aren't on such a drive."""
+    """`settings`: a QSettings (or anything with value/setValue) for folders that aren't on such a drive.
+
+    The class attributes say which shared file, pictures folder and backup entry it keeps — item_covers.py keeps
+    the covers of single videos the same way, in files of its own."""
+    FILE = FILE_NAME                 # the shared file in .Photo Browser Metadata
+    DIR = COVERS_DIR                 # …and the folder beside it holding the pictures
+    DOC = FORMAT
+    LOCAL_KEY = SETTINGS_KEY         # this Mac's settings, for what isn't on such a drive
+    LOCAL_DIR = "Folder Covers"      # …and its pictures, in the app's support folder
+    BACKUP_KEY = "folderCovers"      # the entry of the iPhone's backup (metadata.json) holding its choices
 
     def __init__(self, settings=None) -> None:
         self.settings = settings
@@ -120,7 +129,12 @@ class FolderCovers:
         self._local_cache: dict[str, Entry] | None = None
 
     # -- where
-    def _base(self, folder: str) -> str | None:
+    def _base(self, path: str) -> str | None:
+        """The drive root `path`'s choice is kept on (None: on this Mac). Here `path` is a folder; item_covers.py
+        keeps files, and looks from the folder a file is in."""
+        return self._drive(path)
+
+    def _drive(self, folder: str) -> str | None:
         hit = self._bases.get(folder)
         now = time.monotonic()
         if hit and now - hit[0] < 30:
@@ -131,13 +145,17 @@ class FolderCovers:
         self._bases[folder] = (now, base)
         return base
 
-    @staticmethod
-    def _file(base: str) -> Path:
-        return Path(base) / METADATA / FILE_NAME
+    @classmethod
+    def _file(cls, base: str) -> Path:
+        return Path(base) / METADATA / cls.FILE
 
-    @staticmethod
-    def covers_dir(base: str) -> Path:
-        return Path(base) / METADATA / COVERS_DIR
+    @classmethod
+    def covers_dir(cls, base: str) -> Path:
+        return Path(base) / METADATA / cls.DIR
+
+    @classmethod
+    def local_dir(cls) -> Path:
+        return app_identity.support() / cls.LOCAL_DIR
 
     @staticmethod
     def _stamp(path: Path) -> tuple | None:
@@ -164,7 +182,7 @@ class FolderCovers:
             doc, how = net_fetch.load_json(file)            # a torn file is read from its .bak, never taken for "no covers"
             if how == "corrupt":
                 self._unreadable.add(base)                  # …and with no .bak either, it's set aside before any write
-            if doc.get("format") == FORMAT:
+            if doc.get("format") == self.DOC:
                 entries = _parse(doc.get("covers"))
         self._files[base] = (now, stamp, entries)
         self._answers.clear()
@@ -181,7 +199,7 @@ class FolderCovers:
         if stamp is not None:
             try:
                 doc = json.loads(file.read_bytes().decode("utf-8"))
-                raw = doc.get("folderCovers") if isinstance(doc, dict) else None
+                raw = doc.get(self.BACKUP_KEY) if isinstance(doc, dict) else None
                 if isinstance(raw, dict):
                     found = {unicodedata.normalize("NFC", str(k)): v for k, v in raw.items()
                              if isinstance(v, str) and _SAFE_NAME.match(v)}
@@ -194,7 +212,7 @@ class FolderCovers:
     def _write(self, base: str, entries: dict[str, Entry]) -> None:
         import spare_folders
         file = self._file(base)
-        doc = {"format": FORMAT, "version": 1, "updated": round(time.time(), 3), "by": app_identity.APP_NAME,
+        doc = {"format": self.DOC, "version": 1, "updated": round(time.time(), 3), "by": app_identity.APP_NAME,
                "covers": {k: {"file": entries[k][0], "at": entries[k][1]} for k in sorted(entries)}}
         data = json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         _set_aside(file, base in self._unreadable)
@@ -208,7 +226,7 @@ class FolderCovers:
             raw = {}
             if self.settings is not None:
                 try:
-                    raw = json.loads(str(self.settings.value(SETTINGS_KEY, "") or "{}"))
+                    raw = json.loads(str(self.settings.value(self.LOCAL_KEY, "") or "{}"))
                 except ValueError:
                     raw = {}
             self._local_cache = _parse(raw)
@@ -218,7 +236,7 @@ class FolderCovers:
         self._local_cache = dict(entries)
         self._answers.clear()
         if self.settings is not None:
-            self.settings.setValue(SETTINGS_KEY, json.dumps({k: {"file": v[0], "at": v[1]} for k, v in entries.items()}))
+            self.settings.setValue(self.LOCAL_KEY, json.dumps({k: {"file": v[0], "at": v[1]} for k, v in entries.items()}))
 
     # -- asking
     def _look(self, folder: str) -> tuple[tuple[str, float] | None, bool]:
@@ -231,7 +249,7 @@ class FolderCovers:
         with self._lock:
             base = self._base(folder)
             if base is None:
-                entry, where = self._local().get(folder), local_dir()
+                entry, where = self._local().get(folder), self.local_dir()
             else:
                 rel = _rel(base, folder)
                 entry, where = self._read(base).get(rel), self.covers_dir(base)
@@ -282,7 +300,7 @@ class FolderCovers:
         name = uuid.uuid4().hex.upper() + ext
         with self._lock:
             base = self._base(folder)
-            where = local_dir() if base is None else self.covers_dir(base)
+            where = self.local_dir() if base is None else self.covers_dir(base)
             if not where.is_dir():
                 if base is None:
                     where.mkdir(parents=True, exist_ok=True)
@@ -319,7 +337,7 @@ class FolderCovers:
                 self._save_local(entries)
                 if old and old[0]:
                     try:
-                        os.remove(local_dir() / old[0])
+                        os.remove(self.local_dir() / old[0])
                     except OSError:
                         pass
             else:
@@ -333,7 +351,7 @@ class FolderCovers:
             by_base: dict[str | None, list[tuple[str, str]]] = {}
             for old, new in pairs:
                 old, new = os.path.abspath(old), os.path.abspath(new)
-                base = self._base(os.path.dirname(new)) or self._base(os.path.dirname(old))
+                base = self._drive(os.path.dirname(new)) or self._drive(os.path.dirname(old))
                 by_base.setdefault(base, []).append((old, new))
             for base, moves in by_base.items():
                 if base is None:

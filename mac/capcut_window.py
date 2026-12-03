@@ -47,6 +47,7 @@ class CapCutHooks:
     store: object | None = None                                    # the tag store (tags, add)
     settings: object | None = None                                 # QSettings
     imported: Callable[[list[str]], None] | None = None            # files brought onto the drive
+    cover: Callable[[str, str], None] | None = None                # (video on the drive, the cover CapCut saved)
 
 
 class _Bridge(QObject):
@@ -126,11 +127,12 @@ class _Importer:
             try:
                 for i, (export, folder, session) in enumerate(jobs, 1):
                     date = capcut.earliest_taken(session.clips) if dated and session else None
+                    cover = capcut.cover_of(export)        # looked for first: a move takes the video from beside it
                     try:
                         dest, why = capcut.bring_in(export, folder, move, date, tool), ""
                     except OSError as e:
                         dest, why = "", str(e) or type(e).__name__
-                    results.append((export, dest, session, why))
+                    results.append((export, dest, session, why, cover))
                     self.bridge.call.emit(each, (i, len(jobs), export, dest, why))
             finally:
                 if tool is not None:
@@ -146,10 +148,15 @@ class _Importer:
         results, tagged, done = value
         self.running = False
         written = []
-        for export, dest, session, _why in results:
+        for export, dest, session, _why, cover in results:
             if not dest:
                 continue
             written.append(dest)
+            if cover and self.hooks.cover is not None:      # the cover chosen in CapCut is the video's cover here
+                try:
+                    self.hooks.cover(dest, cover)
+                except Exception:  # noqa: BLE001 — a cover that can't be kept: the video still came in
+                    pass
             self.record.note_imported(export, dest)
             tags = [capcut.TAG] + (capcut.clip_tags(self.hooks.store, session.clips) if tagged and session else [])
             if self.hooks.store is not None:
@@ -575,7 +582,7 @@ class CapCutTray(QWidget):
             return
         ok = [r for r in results if r[1]]
         bad = [r for r in results if not r[1]]
-        for export, dest, _s, _w in ok:
+        for export, *_rest in ok:
             self.shown.pop(export.key, None)
         text = f"Brought {len(ok)} video{'s' if len(ok) != 1 else ''} into “{os.path.basename(self.dest)}”, tagged " \
                f"“{capcut.TAG}”" + (" with the clips' tags" if ok else "") + "."

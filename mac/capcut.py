@@ -358,6 +358,17 @@ def exports(folders: list[str], since: float = 0.0) -> list[Export]:
     return out
 
 
+def cover_of(export: Export) -> str | None:
+    """The picture CapCut saved as this export's cover, when it saved one beside the video (item_covers.py:
+    named for the video, or a "cover" picture made within minutes of it) — else None. A cover CapCut put
+    *inside* the file needs nothing here: it travels with the video and its tile shows it."""
+    try:
+        import item_covers
+        return item_covers.cover_beside(export.path)
+    except Exception:  # noqa: BLE001 — a folder that can't be read just has no cover
+        return None
+
+
 def earliest_taken(clips: list[str]) -> float | None:
     """The date the earliest clip was taken — what an edit made of them is dated, when wanted."""
     dates = [t for t in (taken(c) for c in clips if os.path.exists(c)) if t]

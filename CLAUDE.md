@@ -611,6 +611,18 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   count from `_tally` — never walk `found` per click, an album holds tens of thousands.
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
+- **A video's own cover** (`mac/item_covers.py` ↔ `ItemCovers.swift`, §6bp) — what its tile shows, apart from the
+  folder's cover; the iPhone's "Set as Thumbnail" (`Library.itemThumbnails`), now shared through the drive's
+  `.Photo Browser Metadata/item-covers.json` + `itemThumbs/` (`ItemCovers` = `FolderCovers` with other file names;
+  later `at` wins, `""` = removed; the iPhone stamps in `itemCoverStamps` — **any new setter calls
+  `noteItemThumbnailChanged`**; merged in `syncItemCovers` from `syncDriveTags`). Mac: viewer ⋯ ▸ Use as Video Cover,
+  right-click ▸ Video Cover ▸, one video + one photo ▸ Use Photo as the Video's Cover; undoable. **Every thumbnail is
+  asked for through `photo_browser.shown_as(path, mtime)`** (key, source file, how) — never `thumb_key` alone for a
+  file's tile: chosen cover → a picture beside the video named `-Cover` → artwork inside the file (`embedded`: `covr` /
+  QuickTime artwork) → the first frame of a video tagged "capcut". Found off the window's thread (facts "video-art",
+  "video-sides"). Covers follow renames (`rename_tools._item_choices`), copies and moves (`ItemCovers.carry`) and
+  Import from CapCut (`capcut.cover_of`). **How CapCut stores a cover is unconfirmed** — don't narrow the three
+  automatic sources to one without seeing a real export.
 - **Set Dates from File Names / Restore Capture Dates (Mac, Nov 16)** — right-click ▸ Dates ▸ … / Photos menu
   (`mac/name_dates.py`, `mac/name_dates_window.py`): the date in a name (`name_2026_11_16_<id>`, camera names,
   `metadata_edit.date_from_name`; no time = noon) becomes the file's created + modified date (`clone_drive.set_dates`)

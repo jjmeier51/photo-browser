@@ -2495,6 +2495,71 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bp. A video's own cover — `mac/item_covers.py`, `ItemCovers.swift` (Dec 3, 2026)
+
+**Asked for:** the Mac app should show the cover chosen for a video made in CapCut (it showed a frame from a
+moment in instead), and a "Use as Cover" for a video's *own* thumbnail, apart from the album's cover.
+
+**What a video's tile shows now** (`photo_browser.shown_as(path, mtime)` → cache key, the file the picture is
+made from, how — asked for every tile; nothing is read on the window's thread):
+
+1. **A cover chosen for it** ("cover"). Viewer ⋯ ▸ **Use as Video Cover** (the frame on screen) / Remove Video
+   Cover; right-click a video ▸ **Video Cover ▸** Choose Picture… / Use First Frame / Remove Video Cover; one
+   video + one photo selected ▸ **Use Photo as the Video's Cover**; the same four in Photos ▸ Video. Each is one
+   undo step (`Pane._video_cover_set`; the store's `entry` / `put_back`).
+2. **A picture beside it named as its cover** ("side"): `clip.mp4` + `clip-Cover.jpg` (also `_cover`, ` cover`,
+   `.cover`, `thumb`, `thumbnail`, `poster`, `封面`; JPEG / PNG / HEIC / WebP) — `item_covers.sidecars`.
+3. **Artwork inside the file** ("art"): an MP4's `covr` item or QuickTime's `com.apple.quicktime.artwork`,
+   read by walking the file's boxes with seeks (`item_covers.embedded` — a handful of small reads, the artwork
+   itself the only large one). Checked against ffmpeg-made (`attached_pic`) and ExifTool-made
+   (`ItemList:CoverArt`, `Keys:Artwork`) files.
+4. **Its first frame, for a video tagged "capcut"** ("first") — one brought back by Import from CapCut. CapCut's
+   phone app puts a chosen cover at the very start of the video (Photos shows a video by its first frame), and
+   our tiles are otherwise made a second in — never the cover.
+
+**How CapCut stores a cover is not documented and was not checked against CapCut** (no Mac here). Forum reports
+say the desktop app saves the cover as a separate picture beside the export; 2–4 cover the three ways it could
+be. Whichever it is, 1 always works. If CapCut's covers still don't show, the thing to look at is what CapCut
+leaves in its export folder next to the video (and its name) — `COVER_WORDS` / `cover_beside` is where a new
+name goes.
+
+**The store** is `FolderCovers` with other file names — `folder_covers.FolderCovers` got class attributes
+(`FILE`, `DIR`, `DOC`, `LOCAL_KEY`, `LOCAL_DIR`, `BACKUP_KEY`) and `_base` → `_drive` so `ItemCovers` can look
+from the folder a file is in. On a drive the iPhone has opened: the picture in
+`.Photo Browser Metadata/itemThumbs/<name>` (where the iPhone's backups already keep its custom thumbnails),
+the choice in `.Photo Browser Metadata/item-covers.json` (`photobrowser-item-covers`; file, drive-relative →
+`{"file", "at"}`; later `at` wins; `""` = removed). Off such a drive: settings + Application Support/…/Item
+Covers. **The iPhone already had this** — viewer ⋯ ▸ Set as Thumbnail / Reset Thumbnail
+(`Library.itemThumbnails`) — but only in its sandbox. Now:
+
+- The Mac reads the iPhone's backup list (`metadata.json` → `itemThumbnails`) until the shared file exists, so
+  thumbnails set on the iPhone show on the Mac with no change on the phone (photos too).
+- `ItemCovers.swift` merges the phone's thumbnails with `item-covers.json` in `syncDriveTags` (after
+  `syncFolderCovers`), copying the pictures each side lacks. `Library.itemCoverStamps` (path → +set / −reset
+  time, re-keyed in `itemsMoved`) — **any new setter must call `noteItemThumbnailChanged`**. A thumbnail from
+  before stamps counts as chosen long ago (`unstamped` = 1). Entries for files that are gone are dropped.
+  **Not compiled.**
+
+**Thumbnails.** A chosen cover or a picture beside the video is cached *as that picture* (its own path and
+date: nothing to invalidate when it changes); artwork and first frames are cached under the video's key +
+`|art` / `|first`, so a video found to have one is made again once and every other video keeps the thumbnail
+it had. What isn't known is found off the window's thread and kept in `facts.sqlite`: "video-art" by (file,
+modified), "video-sides" by (folder, the folder's modified — so a cover saved beside a video later is noticed).
+`_ThumbJob` takes `how`; `Thumbnails.forget` drops all three keys; `Pane.cover_picture` (Use as Album Cover from
+a video) uses the video's own cover.
+
+**Following the file.** `rename_tools.apply` / `apply_bulk` → `_item_choices` (every rename, not only folders);
+copies and moves → `ItemCovers.carry` from `_carry_tags` (across drives the picture is copied); **Import from
+CapCut** looks for the export's cover before the video is moved (`capcut.cover_of` → `item_covers.cover_beside`:
+the named one, else a "cover" picture made within ten minutes and not another video's) and keeps it as the
+video's chosen cover (`CapCutHooks.cover`) — the picture itself stays on the Mac.
+
+**Tested** (`t_vcover.py`, 37 checks, offscreen): each of the four sources by the colour of the tile it makes;
+chosen beats beside; undo; the drive's file and picture; the folder's cover untouched; menus and menu-bar
+commands; rename; copies on and off the drive; CapCut's cover found and carried; the viewer's two entries.
+**Not tested:** anything against CapCut itself; the Mac's own frame maker (the sandbox has none — plain video
+tiles can't be made here, so only which picture is *chosen* was checked for them); the Swift.
+
 ## 6bo-3. Crops of HEIC and HDR photos: only a crop — measured on real iPhone files (Dec 3, 2026)
 
 **Asked for:** "Can you please test HEIC / HDR photos? To ensure you are just cropping them and not altering their

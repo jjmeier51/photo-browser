@@ -486,6 +486,7 @@ def apply_bulk(plan: list[Rename], tags=None, progress=lambda done, total: None,
                 tags.renamed([(x.old, x.new) for x in steps])
             except OSError:
                 pass
+        _item_choices([(x.old, x.new) for x in steps])
         _folder_choices([(x.old, x.new) for x in steps if x.is_dir])
         note_renames(steps)
     return Result(done, failed, [])
@@ -659,9 +660,22 @@ def apply(plan: list[Rename], tags=None, progress=lambda done, total: None, stop
                 tags.renamed([(r.old, r.new) for r in done])
             except OSError:
                 pass
+        _item_choices([(r.old, r.new) for r in done])
         _folder_choices([(r.old, r.new) for r in done if r.is_dir])
         note_renames(done)
     return Result(done, failed, skipped or [])
+
+
+def _item_choices(pairs: list[tuple[str, str]]) -> None:
+    """A renamed video keeps the cover chosen for it — and so does every video in a renamed folder
+    (item_covers.py)."""
+    if not pairs:
+        return
+    try:
+        import item_covers
+        item_covers.default().renamed(pairs)
+    except Exception:  # noqa: BLE001 — best effort: a cover lost is chosen again
+        pass
 
 
 def _folder_choices(pairs: list[tuple[str, str]]) -> None:

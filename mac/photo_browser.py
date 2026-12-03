@@ -1470,6 +1470,101 @@ def thumb_key(path: str, mtime: float) -> str:
     return f"{path}|{int(mtime)}"
 
 
+# A video's own cover (item_covers.py): the picture its tile shows instead of a frame.
+VIDEO_ART: "_Facts | None" = None        # (video, modified) → "e" when the file holds artwork, "" when it doesn't
+VIDEO_SIDES: "_Facts | None" = None      # (folder, modified) → {video name: [the picture beside it, its modified]}
+_FOLDER_STAMPS: dict[str, tuple[float, int | None]] = {}
+_ITEM_COVERS = None
+
+
+def video_cover_facts() -> "tuple[_Facts, _Facts]":
+    """Made on the window's thread, at start (`MainWindow`) — until then no video is looked into for a cover."""
+    global VIDEO_ART, VIDEO_SIDES
+    if VIDEO_ART is None:
+        VIDEO_ART = _Facts(_read_video_art, workers=2, kind="video-art")
+        VIDEO_SIDES = _Facts(_read_video_sides, workers=2, kind="video-sides")
+    return VIDEO_ART, VIDEO_SIDES
+
+
+def _read_video_art(key) -> str:
+    import item_covers
+    return "e" if item_covers.embedded(key[0]) else ""
+
+
+def _read_video_sides(key) -> dict:
+    import item_covers
+    out = {}
+    for video, picture in item_covers.sidecars_in(key[0]).items():
+        try:
+            out[video] = [picture, os.stat(os.path.join(key[0], picture)).st_mtime]
+        except OSError:
+            continue
+    return out
+
+
+def _folder_stamp(folder: str) -> int | None:
+    """A folder's modified time, looked at again every few seconds at most (asked for every video tile painted)."""
+    now = time.monotonic()
+    hit = _FOLDER_STAMPS.get(folder)
+    if hit is not None and now - hit[0] < 3.0:
+        return hit[1]
+    try:
+        stamp = int(os.stat(folder).st_mtime)
+    except OSError:
+        stamp = None
+    if len(_FOLDER_STAMPS) > 4000:
+        _FOLDER_STAMPS.clear()
+    _FOLDER_STAMPS[folder] = (now, stamp)
+    return stamp
+
+
+def item_cover_store():
+    global _ITEM_COVERS
+    if _ITEM_COVERS is None:
+        import item_covers
+        _ITEM_COVERS = item_covers.default()
+    return _ITEM_COVERS
+
+
+def shown_as(path: str, mtime: float) -> tuple[str, str, str]:
+    """(the thumbnail's cache key, the file its picture is made from, how) for the file at `path`.
+
+    Nearly always (`thumb_key(path, mtime)`, the file itself, ""). A file with a cover of its own
+    (item_covers.py, in this order) shows that instead: one chosen for it — here or on the iPhone — ("cover": the
+    cover picture, cached as that picture); for a video, a picture beside it named as its cover ("side"),
+    artwork inside the file ("art"), and for a video that came back from CapCut its first frame ("first") —
+    the last two cached under the video's own key with a suffix, so a video found to have one is made again once.
+    Nothing is read here: what isn't known yet is asked for off the window's thread, and the tile is painted
+    again when it's in."""
+    video = False
+    try:
+        ext = os.path.splitext(path)[1].lower()
+        video = ext in VIDEO_EXT
+        if video or ext in IMAGE_EXT:
+            got = item_cover_store().cover(path)
+            if got:
+                return thumb_key(got[0], got[1]), got[0], "cover"
+    except Exception:  # noqa: BLE001 — a store that can't be read: the file shows itself
+        pass
+    if video and VIDEO_ART is not None and VIDEO_SIDES is not None:
+        folder, name = os.path.split(path)
+        stamp = _folder_stamp(folder)
+        if stamp is not None:
+            beside = VIDEO_SIDES.get((folder, stamp))
+            hit = beside.get(name) if beside else None
+            if hit:
+                side = os.path.join(folder, hit[0])
+                return thumb_key(side, hit[1]), side, "side"
+        if ext in (".mp4", ".mov", ".m4v") and VIDEO_ART.get((path, int(mtime))) == "e":
+            return thumb_key(path, mtime) + "|art", path, "art"
+        try:
+            if any(t.casefold() == capcut.TAG for t in tag_store().tags(path, fresh=False)):
+                return thumb_key(path, mtime) + "|first", path, "first"
+        except Exception:  # noqa: BLE001
+            pass
+    return thumb_key(path, mtime), path, ""
+
+
 def thumb_file(key: str) -> Path:
     h = hashlib.sha1(key.encode("utf-8", "surrogateescape")).hexdigest()
     return thumb_cache_dir() / h[:2] / (h + ".jpg")
@@ -1805,10 +1900,11 @@ class _ThumbJob(QRunnable):
     to Quick Look's batch runner. A prefetch job from a listing the user has left is skipped."""
 
     def __init__(self, key: str, path: str, signals: _ThumbSignals, ql: "_QuickLookRunner | None",
-                 owner: "Thumbnails", gen: int | None, frames: "_FrameRunner | None" = None) -> None:
+                 owner: "Thumbnails", gen: int | None, frames: "_FrameRunner | None" = None, how: str = "") -> None:
         super().__init__()
         self.key, self.path, self.signals, self.ql, self.owner, self.gen = key, path, signals, ql, owner, gen
         self.frames = frames
+        self.how = how                  # `shown_as`: "art" / "first" — a video shown by its own cover
         self.setAutoDelete(True)
 
     def run(self) -> None:
@@ -1837,7 +1933,47 @@ class _ThumbJob(QRunnable):
             img = QImage()
         self.signals.done.emit(self.key, img)
 
+    @staticmethod
+    def _of(im, path: str | None = None) -> QImage:
+        """A Pillow picture as a thumbnail: upright, at THUMB_PX, in the screen's colours."""
+        im.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
+        im = ImageOps.exif_transpose(im)
+        im.thumbnail((THUMB_PX, THUMB_PX))
+        if path is not None:
+            # In the screen's colours: an HDR photo (PQ / HLG) brought to standard range, a wide-colour
+            # one out of Display P3 — as they came they made flat, washed-out tiles (thumb_color.py).
+            im = thumb_color.standard(im, path)
+        im = im.convert("RGBA")
+        data = im.tobytes("raw", "RGBA")
+        return QImage(data, im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
+
+    def _own_cover(self) -> QImage:
+        """A video's picture when it isn't a frame from a moment in (`shown_as`): the artwork inside the file,
+        or — a video back from CapCut — its very first frame. Null when that can't be had: the usual frame then."""
+        if not PIL_OK:
+            return QImage()
+        try:
+            if self.how == "art":
+                import io
+                import item_covers
+                data = item_covers.embedded(self.path)
+                if data:
+                    with Image.open(io.BytesIO(data)) as im:
+                        return self._of(im)
+            elif self.how == "first":
+                import frame_export
+                im = frame_export.frame_image(self.path, 0.0)
+                if im is not None:
+                    return self._of(im)
+        except Exception:  # noqa: BLE001
+            pass
+        return QImage()
+
     def _load(self) -> QImage:
+        if self.how in ("art", "first"):
+            img = self._own_cover()
+            if not img.isNull():
+                return img
         kind = kind_of(self.path)
         ext = os.path.splitext(self.path)[1].lower()
         if kind != "image" or ext in RAW_EXT:
@@ -1845,15 +1981,7 @@ class _ThumbJob(QRunnable):
         if PIL_OK:
             try:
                 with Image.open(self.path) as im:
-                    im.draft("RGB", (THUMB_PX * 2, THUMB_PX * 2))
-                    im = ImageOps.exif_transpose(im)
-                    im.thumbnail((THUMB_PX, THUMB_PX))
-                    # In the screen's colours: an HDR photo (PQ / HLG) brought to standard range, a wide-colour
-                    # one out of Display P3 — as they came they made flat, washed-out tiles (thumb_color.py).
-                    im = thumb_color.standard(im, self.path)
-                    im = im.convert("RGBA")
-                    data = im.tobytes("raw", "RGBA")
-                    return QImage(data, im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
+                    return self._of(im, self.path)
             except Exception:  # noqa: BLE001
                 pass
         reader = QImageReader(self.path)
@@ -1915,7 +2043,7 @@ class Thumbnails(QObject):
         """How far a thumbnail has faded in: 1 once it's settled (and always, with Reduce Motion on)."""
         if not self._arrived:
             return 1.0
-        at = self._arrived.get(thumb_key(path, mtime))
+        at = self._arrived.get(shown_as(path, mtime)[0])
         if at is None:
             return 1.0
         t = (time.monotonic() - at) / self.FADE
@@ -1923,7 +2051,7 @@ class Thumbnails(QObject):
 
     def failed(self, path: str, mtime: float) -> bool:
         """The file was tried and has no thumbnail (a damaged file, an odd format) — not one still coming."""
-        key = thumb_key(path, mtime)
+        key = shown_as(path, mtime)[0]
         return key in self._cache and self._cache[key] is None
 
     def _fade_step(self) -> None:
@@ -1935,18 +2063,18 @@ class Thumbnails(QObject):
             self._fade.stop()
 
     def get(self, path: str, mtime: float, px: int = 0) -> QPixmap | None:
-        key = thumb_key(path, mtime)
+        key, source, how = shown_as(path, mtime)
         if key in self._cache:
             self._cache.move_to_end(key)
             return self._cache[key]
-        self._request(key, path, gen=None, priority=1)
+        self._request(key, source, gen=None, priority=1, how=how)
         return None
 
     def prefetch(self, items: list[tuple[str, float]]) -> None:
         for path, mtime in items:
-            key = thumb_key(path, mtime)
+            key, source, how = shown_as(path, mtime)
             if key not in self._cache:
-                self._request(key, path, gen=self.generation, priority=0)
+                self._request(key, source, gen=self.generation, priority=0, how=how)
 
     def new_listing(self) -> None:
         """The pane moved on: prefetches still queued for the old listing are skipped as they come up."""
@@ -1960,14 +2088,14 @@ class Thumbnails(QObject):
         queued = 0
         for path in paths:
             try:
-                key = thumb_key(path, os.stat(path).st_mtime)
+                key, source, how = shown_as(path, os.stat(path).st_mtime)
             except OSError:
                 continue
             if key in self._cache or key in self._pending or thumb_file(key).is_file():
                 continue
             self._pending.add(key)
             self._warm.add(key)
-            job = _ThumbJob(key, path, self._signals, self._ql, self, WARM, self._frames)
+            job = _ThumbJob(key, source, self._signals, self._ql, self, WARM, self._frames, how)
             job.setAutoDelete(False)                   # kept so a tile's ask can take it back (tryTake)
             self._warm_jobs[key] = job
             self._warm_pool.start(job, 0)
@@ -2000,7 +2128,7 @@ class Thumbnails(QObject):
                 dropped += 1
         return dropped
 
-    def _request(self, key: str, path: str, gen: int | None, priority: int) -> None:
+    def _request(self, key: str, path: str, gen: int | None, priority: int, how: str = "") -> None:
         if key in self._pending:
             if key in self._warm:
                 self._wanted.add(key)                  # a tile is waiting for one being made ahead: it's kept…
@@ -2011,7 +2139,7 @@ class Thumbnails(QObject):
                 self._frames.promote(key)                  # on screen now: ahead of the prefetches
             return
         self._pending.add(key)
-        self._pool.start(_ThumbJob(key, path, self._signals, self._ql, self, gen, self._frames), priority)
+        self._pool.start(_ThumbJob(key, path, self._signals, self._ql, self, gen, self._frames, how), priority)
 
     def _done(self, key: str, img: QImage) -> None:
         self._pending.discard(key)
@@ -2041,14 +2169,15 @@ class Thumbnails(QObject):
         on disk, go, so they're made again from the new pixels."""
         for path in paths:
             try:
-                key = thumb_key(path, os.stat(path).st_mtime)
+                plain = thumb_key(path, os.stat(path).st_mtime)
             except OSError:
                 continue
-            self._bytes -= self._size(self._cache.pop(key, None))
-            try:
-                thumb_file(key).unlink()
-            except OSError:
-                pass
+            for key in (plain, plain + "|art", plain + "|first"):     # (a video's own-cover tiles: `shown_as`)
+                self._bytes -= self._size(self._cache.pop(key, None))
+                try:
+                    thumb_file(key).unlink()
+                except OSError:
+                    pass
         self._tick.start()
 
     @staticmethod
@@ -2545,6 +2674,7 @@ def covers_changed() -> None:
     for w in QApplication.topLevelWidgets():
         for pane in w.findChildren(Pane):
             pane.grid.viewport().update()
+            pane.list.viewport().update()
             pane.bubbles.refresh()
 
 
@@ -5112,7 +5242,9 @@ class Pane(QWidget):
         self.photo_gap = max(0, min(12, int(settings.value(f"{role}/photoGap", 2))))   # the Photos view's, in pixels
         self.folder_covers = str(settings.value("folderCovers/show", "true")).lower() != "false"
         import folder_covers
+        import item_covers
         folder_covers.default(settings)
+        item_covers.default(settings)
         self.active = False
         self.searches: dict[str, SearchRun] = {}               # location → what was searched, and where
         self._search_n = 0
@@ -6532,7 +6664,13 @@ class Pane(QWidget):
         import folder_covers
         if kind_of(path) == "image" and os.path.splitext(path)[1].lower() not in RAW_EXT:
             return folder_covers.picture_of(path)
-        f = thumb_file(thumb_key(path, os.stat(path).st_mtime))
+        key, source, how = shown_as(path, os.stat(path).st_mtime)
+        if how in ("cover", "side"):                       # a video with a cover of its own: that picture
+            try:
+                return folder_covers.picture_of(source)
+            except Exception:  # noqa: BLE001 — one that can't be read: the tile's picture, below
+                pass
+        f = thumb_file(key)
         if not f.is_file():
             return None
         with Image.open(f) as im:
@@ -6584,6 +6722,92 @@ class Pane(QWidget):
             return f"The cover couldn't be set: {e}"
         covers_changed()
         return f"That's the cover of “{name}” now."
+
+    # -- a video's own cover (item_covers.py): what its tile shows, apart from the folder's cover
+    def has_video_cover(self, video: str) -> bool:
+        """Whether a cover was chosen for it (here or on the iPhone) — not one found beside or inside the file."""
+        import item_covers
+        try:
+            return item_covers.default(self.settings).cover(video) is not None
+        except OSError:
+            return False
+
+    def _video_cover_set(self, video: str, change, done: str, title: str, quiet: bool = False) -> str:
+        """Runs `change` (which sets or removes `video`'s cover) and makes it one undo step. Returns what to say
+        — said here too unless `quiet` (the viewer says it itself)."""
+        import item_covers
+        store = item_covers.default(self.settings)
+        try:
+            before = store.entry(video)
+            change(store)
+        except Exception as e:  # noqa: BLE001 — a picture that can't be read, a drive that can't be written
+            line = f"The video's cover couldn't be changed: {e}"
+            if not quiet:
+                self.note(line)
+            return line
+        covers_changed()
+
+        def undo() -> str:
+            store.put_back(video, before)
+            covers_changed()
+            return f"“{os.path.basename(video)}” shows what it did before."
+        win = self.window()
+        if quiet:
+            if isinstance(win, MainWindow):
+                win.undo.push(title, undo)
+        else:
+            self._undoable(title, undo, done)
+        return done
+
+    def video_cover_from_viewer(self, path: str, seconds: float | None) -> str:
+        """The viewer's ⋯ ▸ Use as Video Cover: the frame the video is on becomes the picture its tile shows —
+        here and on the iPhone. `seconds` None: the chosen cover is removed instead. Returns what to say."""
+        if seconds is None:
+            return self._video_cover_set(path, lambda store: store.clear(path),
+                                         "This video shows a frame of itself again.", "Remove Video Cover", quiet=True)
+        import frame_export
+        picture = frame_export.frame_image(path, seconds)
+        if picture is None:
+            return "That frame couldn't be read."
+        return self._video_cover_set(path, lambda store: store.set(path, picture),
+                                     "That frame is this video's cover now.", "Video Cover", quiet=True)
+
+    def set_video_cover(self, video: str, picture_path: str) -> None:
+        """A picture (a photo on the drive, or any picture file) as `video`'s cover."""
+        import folder_covers
+        name = os.path.basename(video)
+        self._video_cover_set(video, lambda store: store.set(video, folder_covers.picture_of(picture_path)),
+                              f"“{os.path.basename(picture_path)}” is the cover of “{name}” now.", "Video Cover")
+
+    def choose_video_cover(self, video: str) -> None:
+        exts = " ".join(f"*{e}" for e in sorted(IMAGE_EXT - RAW_EXT))
+        path, _ = QFileDialog.getOpenFileName(self, f"Cover for “{os.path.basename(video)}”", os.path.dirname(video),
+                                              f"Pictures ({exts})")
+        if path:
+            self.set_video_cover(video, path)
+
+    def video_cover_first_frame(self, video: str) -> None:
+        import frame_export
+        picture = frame_export.frame_image(video, 0.0)
+        if picture is None:
+            self.note("The video's first frame couldn't be read.")
+            return
+        self._video_cover_set(video, lambda store: store.set(video, picture),
+                              f"“{os.path.basename(video)}” shows its first frame now.", "Video Cover")
+
+    def remove_video_cover(self, video: str) -> None:
+        self._video_cover_set(video, lambda store: store.clear(video),
+                              f"“{os.path.basename(video)}” shows a frame of itself again.", "Remove Video Cover")
+
+    @staticmethod
+    def cover_pair(paths: list[str]) -> tuple[str, str] | None:
+        """(video, photo) when exactly one of each is selected — the photo can be made the video's cover."""
+        if len(paths) != 2 or any(os.path.isdir(p) for p in paths):
+            return None
+        kinds = {kind_of(p): p for p in paths}
+        if set(kinds) != {"video", "image"} or os.path.splitext(kinds["image"])[1].lower() in RAW_EXT:
+            return None
+        return kinds["video"], kinds["image"]
 
     def gif_cover(self, video: str, at: float = 0.0) -> None:
         """Create GIF Cover… (gif_window.py): a few seconds of the video, chosen in a looping preview, as the
@@ -6648,6 +6872,11 @@ class Pane(QWidget):
     def _cover_menu(self, menu: QMenu, paths: list[str]) -> None:
         import folder_covers
         if len(paths) > 1:                                 # several folders: all of them into highlights at once
+            pair = self.cover_pair(paths)
+            if pair:
+                a = menu.addAction("Use Photo as the Video's Cover", lambda: self.set_video_cover(*pair))
+                a.setToolTip(f"“{os.path.basename(pair[1])}” as what “{os.path.basename(pair[0])}” shows — here and "
+                             "on the iPhone")
             if all(os.path.isdir(p) for p in paths):
                 plain, albums = self.highlightable(paths, True), self.highlightable(paths, False)
                 if plain:
@@ -6675,6 +6904,15 @@ class Pane(QWidget):
             folder = os.path.dirname(path)
             a = menu.addAction("Use as Album Cover", lambda: self.set_cover(folder, path))
             a.setToolTip(f"The cover of “{os.path.basename(folder) or folder}” — here and on the iPhone")
+            if kind_of(path) == "video":
+                sub = menu.addMenu("Video Cover")
+                sub.setToolTipsVisible(True)
+                a = sub.addAction("Choose Picture…", lambda: self.choose_video_cover(path))
+                a.setToolTip("A picture as what this video shows — its own cover, not the folder's. For a frame of "
+                             "the video: open it, pause there, ⋯ ▸ Use as Video Cover")
+                sub.addAction("Use First Frame", lambda: self.video_cover_first_frame(path))
+                if self.has_video_cover(path):
+                    sub.addAction("Remove Video Cover", lambda: self.remove_video_cover(path))
 
     def use_view_everywhere(self) -> int:
         """Every folder shown before is shown this way from now on (icons, list or Photos) — and so is every
@@ -7409,6 +7647,7 @@ class Pane(QWidget):
             set_tag=lambda p, tag, on: self.set_tag([p], tag, on),
             age_of=self._age_of,
             set_cover=self.cover_from_viewer, gif_cover=self.gif_cover, edit_photo=self.edit_photo,
+            video_cover=self.video_cover_from_viewer, has_video_cover=self.has_video_cover,
             edit_with_ai=self.ai_edit, shown=self._follow_viewer, live_motion=live_motion_of,
             review=review, triage=triage, extra={"frame_note": frame_export.engine_note})
         # Opens over Photo Browser for Mac's window, as tall as its display, and takes each item's shape within that.
@@ -9410,8 +9649,16 @@ class Pane(QWidget):
             n = len(paths)
             self._airdrop_noted(f"Brought {n:,} video{'s' if n != 1 else ''} in from CapCut, tagged “{capcut.TAG}”.")
 
+        def cover(video: str, picture: str) -> None:
+            """The cover CapCut saved beside an export is the cover of the video brought in (the picture itself
+            stays on the Mac, so it's kept as a chosen cover)."""
+            import folder_covers
+            import item_covers
+            item_covers.default(self.settings).set(video, folder_covers.picture_of(picture))
+            covers_changed()
+
         return capcut_window.CapCutHooks(thumb=thumb, thumbs_ready=THUMBS.ready if THUMBS is not None else None,
-                                         store=tag_store(), settings=self.settings, imported=imported)
+                                         store=tag_store(), settings=self.settings, imported=imported, cover=cover)
 
     def send_to_capcut(self, paths: list[str]) -> None:
         """Right-click ▸ Send to CapCut: CapCut opened, and beside it a small tray with the clips in timeline order —
@@ -11163,7 +11410,7 @@ class MainWindow(QMainWindow):
         THUMBS.ready.connect(lambda: (self.src.grid.viewport().update(), self.dst.grid.viewport().update(),
                                       self.src.bubbles.refresh(), self.dst.bubbles.refresh()))
         THUMBS.fading.connect(lambda: (self.src.grid.viewport().update(), self.dst.grid.viewport().update()))
-        for f in facts():                                  # video lengths, folder covers (the Photos view)
+        for f in (*facts(), *video_cover_facts()):         # video lengths, folder covers, videos' own covers
             f.ready.connect(lambda: (self.src.grid.viewport().update(), self.dst.grid.viewport().update()))
         tag_events().changed.connect(self._tags_changed)
         tag_events().scores.connect(lambda: [pane.on_scores_changed() for pane in (self.src, self.dst)])
@@ -11706,6 +11953,11 @@ class MainWindow(QMainWindow):
             tag_store().forget(gone)
             # People's faces go with a moved photo too (a copy is a new photo: the next scan finds its faces).
             _people_do(lambda store: (store.renamed(went), store.forget_files(gone)))
+            try:                                           # a video's chosen cover goes with it, copy or move
+                import item_covers
+                item_covers.default(self.settings).carry(placed)
+            except Exception:  # noqa: BLE001 — best effort: a cover lost is chosen again
+                pass
         except OSError as e:
             self.panel.log.appendPlainText(f"   couldn't carry the tags over: {e}")
             return
