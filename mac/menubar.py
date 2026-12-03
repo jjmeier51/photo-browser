@@ -461,6 +461,10 @@ def install(win, sf) -> None:
     def cover_source():
         s = sel()
         return s[0] if len(s) == 1 and not os.path.isdir(s[0]) and sf.kind_of(s[0]) != "other" else None
+    act(t, "Folder Info…", lambda: pane().folder_info(folder_target()), "Ctrl+Alt+I",
+        lambda: folder_target() is not None,
+        "The folder's Instagram, TikTok, Facebook, SimpCity and LinkedIn links and a note — filled in from the "
+        "downloads where they're known; shared with the iPhone")
     act(t, "Use as Album Cover", lambda: pane().set_cover(os.path.dirname(cover_source()), cover_source()), None,
         cover_source, "The selected photo or video as the cover of the folder it's in — here and on the iPhone")
     def one_folder():

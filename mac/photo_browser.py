@@ -6893,6 +6893,9 @@ class Pane(QWidget):
         path = paths[0]
         if os.path.isdir(path):
             import birthdays
+            a = menu.addAction("Folder Info…", lambda: self.folder_info(path))
+            a.setToolTip("Its Instagram, TikTok, Facebook, SimpCity and LinkedIn links, and a note — filled in "
+                         "from the downloads where they're known")
             born = birthdays.default(self.settings).own(path)
             menu.addAction(f"Birthday: {time.strftime('%-d %b %Y', time.localtime(born))}…" if born else "Set Birthday…",
                            lambda: self.set_birthday(path))
@@ -8130,6 +8133,33 @@ class Pane(QWidget):
             return f"{years}" + (f"  ·  born {time.strftime('%-d %b %Y', time.localtime(found[0]))}" if found else "")
         except Exception:  # noqa: BLE001 — an Age is a nicety
             return ""
+
+    def folder_info(self, folder: str) -> None:
+        """Right-click a folder ▸ Folder Info…: its Instagram, TikTok, Facebook, SimpCity and LinkedIn links and
+        a free note (folder_info.py — kept on the drive, shared with the iPhone). Opening it fills in what the
+        downloads already say."""
+        import folder_info
+        import folder_info_window
+        store = folder_info.default(self.settings)
+        name = os.path.basename(folder.rstrip("/")) or folder
+
+        def save(where: str, values: dict) -> None:
+            try:
+                before = store.put(where, values)
+            except OSError as e:
+                QMessageBox.warning(self.window(), "Folder Info", f"Couldn't save it to the drive: {e.strerror or e}")
+                return
+
+            def undo() -> str:
+                store.restore(where, before)
+                return f"“{name}”'s info is as it was."
+            titles = dict((k, n) for k, n, _p in folder_info.FIELDS)
+            what = ", ".join(titles[k] for k in folder_info.KEYS if k in values)
+            self._undoable("Folder Info", undo, f"Saved “{name}”'s info ({what}).")
+
+        dlg = folder_info_window.FolderInfoDialog(self.window(), folder, store, save)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.open()
 
     def set_birthday(self, folder: str) -> None:
         """Right-click a folder ▸ Set Birthday…: its photos and videos (and those in its folders) show an Age —

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// "Get Info" for a folder: counts, size, dates, labels, its own tags, and content year span.
+/// "Get Info" for a folder: counts, size, dates, labels, its own tags, content year span, and its
+/// links (the person's profiles — `FolderLinksSection`).
 struct FolderInfoView: View {
     @Environment(Library.self) private var library
     let folder: URL
@@ -42,6 +43,9 @@ struct FolderInfoView: View {
                         Text(tagNote ?? "The folder's own tags — it shows up under them in the Tags filter. "
                              + "You're asked whether the items inside get them too.")
                     }
+                    // Instagram / TikTok / Facebook / SimpCity / LinkedIn / More — kept on the drive, shared
+                    // with Photo Browser for Mac (`FolderLinks.swift`).
+                    FolderLinksSection(folder: folder)
                 } else {
                     HStack(spacing: 10) {
                         ProgressView()

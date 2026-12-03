@@ -611,6 +611,15 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   count from `_tally` — never walk `found` per click, an album holds tens of thousands.
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
+- **Folder Info — a folder's links** (`mac/folder_info.py`, `mac/folder_info_window.py` ↔ `FolderLinks.swift`, §6bq):
+  Instagram / TikTok / Facebook profile, SimpCity thread, LinkedIn, free-text More, per folder, in the drive's
+  `.Photo Browser Metadata/folder-info.json` (`folders` → rel → field → `{"value", "at", "auto"}`; **later `at` wins
+  field by field**, every write re-reads the file first). Mac: right-click a folder ▸ Folder Info… (⌥⌘I), Open
+  buttons (`links`), undoable; **opening it fills unset fields from the downloaders' records** (`known`: the folder and
+  the folders directly inside it, plus the iPhone's backup tables — files on the drive only, off the window's
+  thread) as `auto` values with `at` 0: typed text always wins, a cleared field stays cleared. iPhone: Get Info ▸ Links
+  (`FolderLinksSection`), no `Library` copy — reads/writes the drive's file directly; `itemsMoved` →
+  `FolderLinks.moved`. Keep `folder_info.FIELDS` and `FolderLinks.fields` in step.
 - **A video's own cover** (`mac/item_covers.py` ↔ `ItemCovers.swift`, §6bp) — what its tile shows, apart from the
   folder's cover; the iPhone's "Set as Thumbnail" (`Library.itemThumbnails`), now shared through the drive's
   `.Photo Browser Metadata/item-covers.json` + `itemThumbs/` (`ItemCovers` = `FolderCovers` with other file names;

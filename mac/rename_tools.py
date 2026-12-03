@@ -698,6 +698,11 @@ def _folder_choices(pairs: list[tuple[str, str]]) -> None:
         folder_covers.default().renamed(pairs)
     except Exception:  # noqa: BLE001 — best effort: a cover lost is chosen again
         pass
+    try:
+        import folder_info
+        folder_info.default().renamed(pairs)
+    except Exception:  # noqa: BLE001 — best effort: the links are filled in again from the downloads
+        pass
 
 
 def fix_finals(done: list[Rename], failed: list[tuple[Rename, str]]) -> None:

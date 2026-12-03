@@ -1035,6 +1035,20 @@ off on either side reaches the other, as tags do. Like the app's, they stay with
 copied, follow it when Photo Browser for Mac moves it to the SSD, and go when it's moved to the Trash. Items on the Mac's
 own disk keep theirs in Photo Browser for Mac's own file. A file moved by Finder (not Photo Browser for Mac) leaves its labels behind.
 
+### Folder Info — a folder's links (`folder_info_window.py`, `folder_info.py`)
+
+Right-click a folder ▸ **Folder Info…** (Photos ▸ Folder Info…, ⌥⌘I): the person's **Instagram**, **TikTok** and
+**Facebook** profiles, their **SimpCity thread**, their **LinkedIn**, and **More** — a box for anything else.
+Type or paste an address, or just a name (`@name`); **Open** beside each line opens it in the browser. Save is
+undoable.
+
+The first time a folder's panel is opened, the fields are **filled in from what the downloaders already know**
+— the Instagram / TikTok / Facebook profile and SimpCity thread that folder (or a folder directly inside it) was
+downloaded from, read from the records on the drive; nothing is looked up online. A filled-in line says where
+it came from; type over it to change it, clear it and it stays empty. LinkedIn is never filled in (there's no
+downloader for it). The info is kept on the drive (`.Photo Browser Metadata/folder-info.json`) and the iPhone
+app's Get Info shows and edits the same fields under **Links** (feature-notes §6bq).
+
 ### A video's own cover (`item_covers.py`)
 
 What a video's tile shows, apart from the cover of the folder it's in. Open the video, pause on the frame you

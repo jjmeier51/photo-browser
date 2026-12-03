@@ -2495,6 +2495,58 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bq. Folder Info — a folder's links — `mac/folder_info.py`, `mac/folder_info_window.py`, `FolderLinks.swift` (Dec 3, 2026)
+
+**Asked for:** a section in each folder's info holding its Instagram, TikTok and Facebook profiles, SimpCity
+thread, LinkedIn profile and a free-text "More" — editable, and filled in on the Mac from what's already known.
+
+**The panel (Mac).** Right-click a folder ▸ **Folder Info…** (first in the folder's cover / birthday group),
+Photos ▸ Folder Info… (⌥⌘I — the folder selected, else the one you're in). One line per link with an **Open**
+button (`folder_info.links`: a full address, `site.com/…`, or for the profile fields a bare `name` / `@name`;
+several separated by commas → "Open 2"), **More** as a box, Save / Cancel (⌘S). Save is one undo step
+(`Pane.folder_info` → `FolderInfo.put` / `restore`) and a toast naming the fields saved.
+
+**Filled in from what's known** (`folder_info.known`, run off the window's thread when the panel opens — a
+record can be megabytes): the downloaders' own records in the folder **and the folders directly inside it** (a
+person's folder holds one folder per profile) — `.instagram.json` / `.tiktok.json` `handle`,
+`.facebook.json` `profile_url` (else `profile_id`), `.simpcity.json` threads (most recently read first) — and the
+iPhone app's backup on the drive (`metadata.json` → `instagramFolders`, `tiktokFolders`, `facebookFolders`,
+`igLastHandle`, `lastTikTokHandleByFolder`, for the folder and its direct children). Stored as full addresses.
+**Only files on the drive are read; no site is asked anything.** LinkedIn has no downloader and is never filled.
+A filled field says "From the Instagram download — type over it to change it."
+
+**The rules of a found value** (`FolderInfo.fill`): kept with `"auto": true` and `at` 0. So: anything typed —
+on either device — replaces it; it follows its record if that changes (a new handle) while nobody has typed;
+a field **cleared by hand stays empty** (an empty value with a time), and what was typed is never overwritten
+by a later look. Fill happens when the panel is opened, per folder — there is no whole-drive pass (nothing
+would show for it; say if one is wanted, e.g. for searching by profile).
+
+**The store**: `<drive>/.Photo Browser Metadata/folder-info.json`
+
+    {"format": "photobrowser-folder-info", "version": 1,
+     "folders": {"People/Jane": {"instagram": {"value": "https://www.instagram.com/jane/", "at": 0, "auto": true},
+                                 "more": {"value": "…", "at": 1764770000.0}}}}
+
+**later `at` wins field by field** — every write re-reads the file first (`_change`), so a field the other app
+set meanwhile is kept. Read with `net_fetch.load_json`, `.bak` kept before a write, exFAT written in place.
+Off such a drive: settings (`folderInfo/local`) by full path. Renames: `rename_tools._folder_choices` →
+`FolderInfo.renamed`.
+
+**iPhone** (`FolderLinks.swift`, not compiled): Get Info gets a **Links** section (`FolderLinksSection` in
+`FolderInfoView`) — the same six fields, an open button beside each profile, "From the download" under a value
+the Mac found; saved on submit, with Save Links, and when Get Info closes. No copy in `Library` and no sync
+step: it reads the drive's file when Get Info opens and `FolderLinks.write` re-reads, changes the edited fields
+and writes back (`DriveWriter.writeDataSync`, under a `BackgroundTaskHolder`). `Library.itemsMoved` →
+`FolderLinks.moved` re-keys the file when a folder is renamed or moved on the phone. The iPhone does not fill
+anything in itself — that's the Mac's job (the phone's own tables reach the Mac through its backup).
+
+**Tested** (`t_finfo.py`, 26 checks, offscreen): `known` from records and from the backup; nothing for folders
+without downloads; `links`; the panel filling four fields and saying where from; the drive's file; Open;
+type → Save → kept as typed; a later look not overwriting; ⌘Z; a cleared field staying cleared; a found value
+following its record; a value written by the other app kept across a save; rename; off-drive; menus.
+**Not tested:** the Swift; real download records from a real drive (the test's records are written to the
+documented shapes: `handle`, `profile_url` / `profile_id`, `threads`).
+
 ## 6bp. A video's own cover — `mac/item_covers.py`, `ItemCovers.swift` (Dec 3, 2026)
 
 **Asked for:** the Mac app should show the cover chosen for a video made in CapCut (it showed a frame from a

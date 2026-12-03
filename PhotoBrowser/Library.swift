@@ -3330,6 +3330,16 @@ final class Library {
     /// frame and the watchdog killed the app before the success message.
     func itemsMoved(_ moves: [(from: URL, to: URL)]) {
         guard !moves.isEmpty else { return }
+        if let root = rootURL {                         // a renamed folder keeps its links (`FolderLinks.swift`)
+            let pairs = moves.compactMap { m -> (String, String)? in
+                guard let old = FolderLinks.relative(m.from, root: root),
+                      let new = FolderLinks.relative(m.to, root: root) else { return nil }
+                return (old, new)
+            }
+            if !pairs.isEmpty {
+                Task.detached(priority: .utility) { FolderLinks.moved(pairs, root: root) }
+            }
+        }
         var exact: [String: String] = [:]
         var folders: [(old: String, oldSlash: String, new: String)] = []
         for m in moves {
