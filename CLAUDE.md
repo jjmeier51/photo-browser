@@ -682,7 +682,9 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   re-keyed/pruned/persisted with `folderBirthdays`), `syncBirthdays()` in `syncDriveTags`. Mac: `mac/birthdays.py`
   (falls back to the phone's `metadata.json` backup), right-click a folder ▸ Set Birthday…, viewer Info ▸ Age,
   Go ▸ Folder Birthdays…; renames carry them. **Any new birthday setter on the iPhone must stamp
-  `birthdayStamps`.** §6ap.
+  `birthdayStamps`.** §6ap. **The Age is shown just left of the resolution in both viewers** (§6bu): iPhone —
+  `ViewerBadges(age:quality:)` in the photo, video and WebM pages, the age worked out once per page by `PageView`
+  (no file read unless a folder above has a birthday); Mac — `MediaViewer.age_badge` from `Hooks.age`.
 - **Live Photos on the Mac** (`mac/live_photo.py`, `mac/live_window.py`, `mac/live_helper.swift`; §6ax) — the
   iPhone's arrangement (`FileActions.makeLivePhoto`): a still + a same-named `.mov` with **matching identifiers**
   (maker note 0x0011 / `com.apple.quicktime.content.identifier`); names alone never make a pair. Such a pair is

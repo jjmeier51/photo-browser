@@ -7670,7 +7670,7 @@ class Pane(QWidget):
             set_label=lambda p, label, on: self.set_label([p], label, on), remove_objects=self.remove_objects,
             set_to_delete=lambda p, on: self.set_to_delete([p], on, quiet=True),
             set_tag=lambda p, tag, on: self.set_tag([p], tag, on),
-            age_of=self._age_of,
+            age_of=self._age_of, age=age_of_file,
             set_cover=self.cover_from_viewer, gif_cover=self.gif_cover, edit_photo=self.edit_photo,
             video_cover=self.video_cover_from_viewer, has_video_cover=self.has_video_cover,
             edit_with_ai=self.ai_edit, shown=self._follow_viewer, live_motion=live_motion_of,

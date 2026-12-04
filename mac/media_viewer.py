@@ -120,6 +120,7 @@ class Hooks:
     set_to_delete: Callable[[str, bool], None] | None = None   # (path, on): the "to-delete" tag (TO_DELETE_TAG)
     set_tag: Callable[[str, str, bool], None] | None = None   # (path, tag, on): a QUICK_TAGS key's tag
     age_of: Callable[[str, float | None], str] | None = None   # (path, when taken) → "27 · born …" (folder birthdays)
+    age: Callable[[str], int | None] | None = None            # the Age shown beside the resolution (None: no birthday)
     set_cover: Callable[[str, float | None], str] | None = None   # (path, a video's seconds) → what to say
     gif_cover: Callable[[str, float], None] | None = None     # (video, the moment it's at) → the Create GIF window
     video_cover: Callable[[str, float | None], str] | None = None   # (video, seconds — None: remove) → what to say
@@ -1327,6 +1328,7 @@ VIEWER_STYLE = f"""
 #ViewerCount {{ color: #A1A1A6; font-size: 11px; }}
 #ViewerBottom QLabel#ViewerTime {{ color: #C7C7CC; font-size: 11px; }}
 QLabel#ViewerRes {{ color: #A1A1A6; font-size: 11px; font-weight: 600; padding: 1px 3px; }}
+QLabel#ViewerAge {{ color: #A1A1A6; font-size: 11px; font-weight: 600; padding: 1px 3px; }}
 QLabel#ViewerHDR {{ color: #E8C46A; font-size: 11px; font-weight: 700; padding: 1px 3px; }}
 QToolButton#ViewerLive {{ color: #F2F2F7; background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.35);
                           border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 700; }}
@@ -1700,6 +1702,12 @@ class MediaViewer(QWidget):
         self.live_btn.clicked.connect(self.play_live)
         self.live_btn.setVisible(False)
         h.addWidget(self.live_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        h.addSpacing(3)
+        self.age_badge = QLabel()                              # "Age 27", just left of the resolution — only for a
+        self.age_badge.setObjectName("ViewerAge")              # file under a folder that has a birthday
+        self.age_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.age_badge.setVisible(False)
+        h.addWidget(self.age_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         h.addSpacing(3)
         self.res_badge = QLabel()
         self.res_badge.setObjectName("ViewerRes")
@@ -2349,6 +2357,16 @@ class MediaViewer(QWidget):
         self.res_badge.setText(res)
         self.res_badge.setVisible(bool(res))
         self.hdr_badge.setVisible(hdr)
+        age = None
+        if self.hooks.age is not None:
+            try:
+                age = self.hooks.age(path)
+            except Exception:  # noqa: BLE001 — an Age is a nicety
+                age = None
+        self.age_badge.setText(f"Age {age}" if age is not None else "")
+        self.age_badge.setToolTip(f"{age} when this was taken — from the birthday set on its folder"
+                                  if age is not None else "")
+        self.age_badge.setVisible(age is not None)
 
     def _check_hdr(self, path: str) -> None:
         """Whether the photo is HDR, read on a worker thread (the file's first megabyte) → `_hdr_ready`."""

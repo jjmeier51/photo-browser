@@ -2495,6 +2495,26 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bu. Both apps: the Age beside the resolution in the viewer (Dec 4, 2026)
+
+**Asked for:** for folders that have a birthday, the age shown just to the left of the resolution, in the photo
+viewer and the video viewer.
+
+- **iPhone.** `ViewerBadges(age:quality:)` (VideoPage.swift) is now the one top-right badge row of the photo
+  page (`ZoomableImageView`), the video page (`VideoPage`) and the WebM page: "Age 24", then the quality badge the
+  page already had ("4K HDR", "1080p", "RAW", "48MP") — either may be missing. `PageView` (ViewerView.swift) works
+  the age out once per page: only when a folder above the file has a birthday (`Library.birthdayForFile`, no file
+  read otherwise), from `MetadataLoader.captureDate(for:)` (cached per file, time-boxed) through
+  `Library.age(forFile:captureDate:)` — the info panel's Age. Keyed on the item and `labelsVersion`, so a birthday
+  set while the viewer is open shows. A photo's quality badge is only ever RAW / 48MP and a video's needs 720p,
+  so on many items the age is the only badge there.
+- **Mac.** `MediaViewer.age_badge` ("ViewerAge"), in the top bar just before `res_badge`; filled in
+  `_show_badges` from `Hooks.age` = `photo_browser.age_of_file` (birthday above → `taken_of`).
+- No age when the file was taken before the birthday, has no capture date (iPhone), or no folder above it has one.
+
+Tested on the Mac side offscreen (a photo, a video, a photo from before the birthday, a folder without one; the
+badge sits immediately left of the resolution). **The Swift is uncompiled.**
+
 ## 6bt. Mac: Not Her — a photo out of a player's folder, and remembered — `mac/refusals.py` (Dec 4, 2026)
 
 **Asked for** (the volleyball photos): in a folder called Harper Murray, holding photos tagged as hers, be able to

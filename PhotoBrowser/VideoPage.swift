@@ -4,7 +4,8 @@ import UIKit
 import CoreImage
 
 /// A video page that behaves like the Photos player: pinch / double-tap to zoom
-/// and pan, a simple scrubber, plus a resolution/HDR badge. Swipe up = info,
+/// and pan, a simple scrubber, plus a resolution/HDR badge (with the Age to its left when the
+/// folder has a birthday — `ViewerBadges`). Swipe up = info,
 /// swipe down = dismiss (when not zoomed). For one-handed use, the right edge is a
 /// thumb zone: press and hold = play/pause, drag up/down = an invisible fine scrubber.
 struct VideoPage: View {
@@ -14,6 +15,8 @@ struct VideoPage: View {
     var poster: UIImage? = nil
     var coverSource: CoverFrameSource? = nil
     var infoShown: Bool = false
+    /// The Age for this video (its folder has a birthday), shown just left of the quality badge.
+    var age: Int? = nil
     let onDismiss: () -> Void
     let onInfo: () -> Void
     var onZoomChanged: (Bool) -> Void = { _ in }
@@ -32,16 +35,36 @@ struct VideoPage: View {
                           onPrev: onPrev, onNext: onNext, onCaptured: onCaptured)
                 .ignoresSafeArea()
 
-            if let quality {
-                Text(quality)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.top, 50).padding(.trailing, 12)
-            }
+            ViewerBadges(age: age, quality: quality)
         }
         .task(id: url) { quality = await MetadataLoader.videoQuality(url: url) }
+    }
+}
+
+/// The viewer's top-right badges, shared by the photo and video pages: the **Age** — for a file
+/// under a folder that has a birthday (`Library.age(forFile:captureDate:)`, worked out once per page
+/// by `PageView`) — and, to its right, what the page knows of the picture's quality ("4K HDR",
+/// "1080p", "RAW", "48MP"). Either may be missing; with neither, nothing is drawn.
+struct ViewerBadges: View {
+    var age: Int?
+    var quality: String?
+
+    var body: some View {
+        if age != nil || quality != nil {
+            HStack(spacing: 6) {
+                if let age { capsule("Age \(age)") }
+                if let quality { capsule(quality) }
+            }
+            .padding(.top, 50).padding(.trailing, 12)
+        }
+    }
+
+    private func capsule(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(.ultraThinMaterial, in: Capsule())
     }
 }
 

@@ -1563,6 +1563,9 @@ Birthdays…** lists every folder with a birthday, to change or remove one. The 
 they're kept on the drive, so one set on the Mac shows up on the iPhone the next time it opens the drive (or comes
 back to the front), and the iPhone's show up here — including the ones you set on the iPhone before this existed.
 
+In the viewer the age is also shown at the top, just left of the resolution — "Age 24 · 12 MP" — for any photo
+or video under a folder with a birthday (the iPhone app's viewer shows it in the same place).
+
 ### Dates from file names
 
 Right-click photos, videos or folders ▸ **Dates ▸ Set Dates from File Names…** (or the Photos menu). Every photo and

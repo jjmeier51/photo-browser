@@ -12,6 +12,8 @@ struct ZoomableImageView: View {
     /// The grid's thumbnail for this photo, shown on the first frame so opening never flashes black.
     var placeholder: UIImage? = nil
     var coverSource: CoverFrameSource? = nil
+    /// The Age for this photo (its folder has a birthday), shown just left of the RAW / 48MP badge.
+    var age: Int? = nil
     var onDismiss: () -> Void = {}
     var onInfo: () -> Void = {}
     var onZoomChanged: ((Bool) -> Void)? = nil
@@ -46,14 +48,7 @@ struct ZoomableImageView: View {
         }
         .ignoresSafeArea()                 // fill the whole screen, like the video page
         .overlay(alignment: .topTrailing) {
-            if let badge {
-                Text(badge)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.top, 50).padding(.trailing, 12)
-            }
+            ViewerBadges(age: age, quality: badge)
         }
         .task(id: url) {
             detailImage = nil

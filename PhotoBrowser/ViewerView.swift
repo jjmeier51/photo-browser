@@ -436,23 +436,46 @@ private struct PageView: View {
     let onPrev: () -> Void
     let onNext: () -> Void
 
+    /// The item's Age — whole years from the birthday set on a folder above it to its capture date
+    /// (the info panel's "Age") — for the badge beside the resolution. Nil without a birthday there,
+    /// without a capture date, or from before the birthday.
+    @State private var age: Int?
+
     var body: some View {
-        if item.kind == .video, isWebVideo(item.url) {
-            // AVPlayer can't open WebM; WebKit can (see WebMPlayer.swift).
-            WebMPage(url: item.url, onDismiss: onDismiss, onInfo: onInfo, onPrev: onPrev, onNext: onNext)
-                .ignoresSafeArea()
-        } else if item.kind == .video {
-            VideoPage(url: item.url, poster: usePoster ? Thumbnailer.shared.cached(for: item) : nil,
-                      coverSource: coverSource, infoShown: infoShown,
-                      onDismiss: onDismiss, onInfo: onInfo,
-                      onZoomChanged: onZoomChanged, onControlsHidden: onControlsHidden,
-                      onPrev: onPrev, onNext: onNext,
-                      onCaptured: { library.contentDidChange(under: item.url.deletingLastPathComponent()) })
-        } else {
-            ZoomableImageView(url: item.url, placeholder: Thumbnailer.shared.cached(for: item),
-                              coverSource: coverSource, onDismiss: onDismiss, onInfo: onInfo,
-                              onZoomChanged: onZoomChanged, onToggleChrome: onToggleChrome,
-                              onPrev: onPrev, onNext: onNext)
+        Group {
+            if item.kind == .video, isWebVideo(item.url) {
+                // AVPlayer can't open WebM; WebKit can (see WebMPlayer.swift).
+                ZStack(alignment: .topTrailing) {
+                    WebMPage(url: item.url, onDismiss: onDismiss, onInfo: onInfo, onPrev: onPrev, onNext: onNext)
+                        .ignoresSafeArea()
+                    ViewerBadges(age: age, quality: nil).allowsHitTesting(false)
+                }
+            } else if item.kind == .video {
+                VideoPage(url: item.url, poster: usePoster ? Thumbnailer.shared.cached(for: item) : nil,
+                          coverSource: coverSource, infoShown: infoShown, age: age,
+                          onDismiss: onDismiss, onInfo: onInfo,
+                          onZoomChanged: onZoomChanged, onControlsHidden: onControlsHidden,
+                          onPrev: onPrev, onNext: onNext,
+                          onCaptured: { library.contentDidChange(under: item.url.deletingLastPathComponent()) })
+            } else {
+                ZoomableImageView(url: item.url, placeholder: Thumbnailer.shared.cached(for: item),
+                                  coverSource: coverSource, age: age, onDismiss: onDismiss, onInfo: onInfo,
+                                  onZoomChanged: onZoomChanged, onToggleChrome: onToggleChrome,
+                                  onPrev: onPrev, onNext: onNext)
+            }
         }
+        // Only a file under a folder with a birthday is read for its date (cached per file, and
+        // time-boxed, by `MetadataLoader.captureDate`); `labelsVersion` so a birthday set or
+        // changed while the viewer is open shows at once.
+        .task(id: AgeKey(url: item.url, labels: library.labelsVersion)) {
+            guard library.birthdayForFile(item.url) != nil else { age = nil; return }
+            guard let date = await MetadataLoader.captureDate(for: item) else { age = nil; return }
+            age = library.age(forFile: item.url, captureDate: date)
+        }
+    }
+
+    private struct AgeKey: Hashable {
+        let url: URL
+        let labels: Int
     }
 }
