@@ -2495,6 +2495,50 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bt-2. Not Her on the iPhone, sharing `refusals.json` — `Refusals.swift`, `RosterNames.swift` (Dec 4, 2026)
+
+**Asked for:** the same in the iOS app, reading `refusals.json` too.
+
+**The same record, the same key.** `Refusals` (a `nonisolated enum`, all file work, called from `Task.detached`)
+is `mac/refusals.py` again: `pictureKey` / `pictureLength` step over a JPEG's segments and a PNG's chunks exactly
+as `picture_key` / `picture_len` do, and read and write `<drive>/.Photo Browser Metadata/refusals.json` in the
+same shape (re-read before every write, through `DriveWriter.writeDataSync`). **Change one side's key and the
+other's must change with it** — it is one key in one file.
+
+**Whose folder.** The iPhone has no roster of its own, so the names are generated for it:
+`python3 mac/refusals.py --swift` writes `PhotoBrowser/RosterNames.swift` (slug, name, known-as for every player —
+never edited by hand, like `Wallpapers.swift`; a check on the Mac side fails when it's stale). `Refusals.person`
+then gives a player's folder the Mac's `who` ("player:harper-murray") and tags; a folder that isn't a player's
+counts only as a two-word name that is a tag in use, as on the Mac. `Library.refusalPerson(forFolder:)` keeps
+what it found while `labelsVersion` stands (a long-press menu asks for every tile).
+
+**Where it is.**
+- A photo's long-press menu and the selection bar's More menu: **Not Harper…** (`FolderView.notHerButton`) — only
+  when every item is a file in one person's folder. Asked once (`NotHerQuestion` / `.notHerPrompt`).
+- **Randomized Clean Up** (and Clean Up) in such a folder: a fourth answer — swipe **right**, or the orange button
+  (`CleanupDecision.notHer`). As with that screen's delete there is no further question; a right swipe used to do
+  nothing there.
+
+**What it does** (`Library.notHer`): remembers the pictures on the drive first (nothing is removed if that can't
+be written); takes her tag — every way it's written — off the photos and off every file carrying it that is the
+same picture (looked for among `Library.tags`' paths with her tag, by length then key, off the main actor); sends
+the photos to Recently Deleted (`trashItems`), and with them a copy sitting in another folder of hers. Putting
+one back from Recently Deleted brings it back without her tag, still remembered.
+
+**What reading it changes on the iPhone.**
+- A tag put on "a folder and the items inside" (`Library.folderTagQuestion`) leaves out photos remembered as not
+  the person that tag names (`Refusals.withoutRefused`) — and the Mac's same question does now too
+  (`refusals.kept_out`; before, it re-tagged them *and* took the memory back).
+- Putting her tag on a remembered photo by hand takes the memory back (`Library.tagPutOnByHand`, from both
+  `addTag`s) — the later word wins, as on the Mac.
+- Both are free unless something is remembered for that tag: `Library.refusedTags` (the folded tags with anything
+  remembered) is read at each drive sync (`refreshRefusedTags`, from `syncDriveTags`).
+The iPhone has no Identify Players, jersey reader or volleyball downloader, so those uses are the Mac's alone.
+
+**Not verified.** None of the Swift has been compiled or even parsed — fetching a Swift toolchain into the
+sandbox for a syntax check was not allowed. The Mac side of the shared pieces is tested (the generated names are
+current; what the iPhone writes is read; `kept_out`). The two apps' keys have not been compared on a real file.
+
 ## 6bu. Both apps: the Age beside the resolution in the viewer (Dec 4, 2026)
 
 **Asked for:** for folders that have a birthday, the age shown just to the left of the resolution, in the photo
@@ -2576,8 +2620,7 @@ ask=False)`.
 another name / with edited metadata / in another folder of hers, the tag written two ways, learnt faces, the
 downloader's record, Identify Players' and Find Jersey Number's answers, Undo, two at once, re-tagging by hand,
 Clean Up with N and the finish screen, and no fourth answer elsewhere). **Not run on a Mac or against the real
-library.** Not done: the iPhone app doesn't read `refusals.json`, and a photo downloaded again *at another size*
-isn't recognised.
+library.** A photo downloaded again *at another size* isn't recognised. (The iPhone side: §6bt-2.)
 
 ## 6bs. Mac: Find Duplicate PNGs — `mac/png_duplicates.py`, `mac/png_duplicates_window.py` (Dec 4, 2026)
 

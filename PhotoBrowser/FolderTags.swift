@@ -69,7 +69,15 @@ extension Library {
     /// none of the files inside would change — then just `applyTag`; else the question to put.
     func folderTagQuestion(_ tag: String, remove: Bool, targets: [URL], folders: [URL]) async -> FolderTagQuestion? {
         guard !folders.isEmpty else { return nil }
-        let inside = await filesInside(folders).filter { hasTag(tag, $0) == remove }
+        var inside = await filesInside(folders).filter { hasTag(tag, $0) == remove }
+        // Tagging "the items inside" is a statement about the folder, not about each photo in it: one
+        // remembered as *not* the person this tag names (Not Her — `Refusals.swift`) stays untagged.
+        if !remove, let root = rootURL, refusedTags.contains(Refusals.fold(tag)), !inside.isEmpty {
+            let candidates = inside
+            inside = await Task.detached(priority: .userInitiated) {
+                Refusals.withoutRefused(candidates, tag: tag, root: root)
+            }.value
+        }
         guard !inside.isEmpty else { return nil }
         return FolderTagQuestion(tag: tag, remove: remove, targets: targets, folders: folders, inside: inside)
     }

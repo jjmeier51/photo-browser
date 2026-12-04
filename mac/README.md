@@ -1184,7 +1184,10 @@ In **Randomized Clean Up** of such a folder there's a fourth answer under the pi
 Delete it's only a mark; the finish screen shows everything marked and one press does it.
 
 The memory is a file on the drive (`.Photo Browser Metadata/refusals.json`), so it follows the drive to another
-Mac. A copy that was resized or saved again as a new picture isn't recognised as the same one.
+Mac — and to the iPhone app, which has the same command (long-press a photo or the selection bar ▸ **Not
+Harper…**; swipe right in Clean Up) and reads and writes the same file. A copy that was resized or saved again as
+a new picture isn't recognised as the same one. Tagging a *folder* "and the items inside" with her tag leaves
+remembered photos untagged.
 
 ### Find Duplicate PNGs (`png_duplicates_window.py`, `png_duplicates.py`)
 

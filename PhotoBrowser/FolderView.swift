@@ -113,6 +113,7 @@ struct FolderView: View {
     @State private var tagMatchAny = false                         // Tags filter: any of the chosen tags (OR), not all of them
     @State private var tagTargets: [Entry]? = nil                  // "Add Tag…" prompt targets from a long-press (else the selection)
     @State private var folderTagQuestion: FolderTagQuestion?        // a tag on folders: the items inside too?
+    @State private var notHerQuestion: NotHerQuestion?              // photos out of a person's folder: "not her"
     @State private var pendingUpscale: PendingUpscale? = nil       // an upscale waiting on the frame-rate choice
     @State private var showFrameRateChoice = false
     @State private var deepMemo = Memo<[Entry]>()                  // Home: the whole drive's media, for drive-wide filters
@@ -1166,6 +1167,7 @@ struct FolderView: View {
                     Label(library.isAI(entry.url) ? "Remove To AI" : "To AI", systemImage: "sparkles")
                 }
                 tagMenu(for: [entry])
+                notHerButton(for: [entry])
                 Button { saveSingleToPhotos(entry) } label: {
                     Label("Save to Photos", systemImage: "photo.on.rectangle")
                 }
@@ -1421,6 +1423,11 @@ struct FolderView: View {
                 Text("One tag at a time. Items that already have it are left as they are.")
             }
             .folderTagPrompt($folderTagQuestion) { resultMessage = $0 }
+            // Not Her (`Refusals.swift`): asked once, then removed, untagged and remembered.
+            .notHerPrompt($notHerQuestion) { q, line in
+                if !line.isEmpty { resultMessage = line }
+                selection.subtract(q.entries.map(\.url))
+            }
             // Every 1080p / 4K upscale asks this first, then runs in the background (see UpscaleQueue).
             .alert("Frame Rate", isPresented: $showFrameRateChoice) {
                 Button("Keep Source Rate") { startUpscale(frameRate: nil) }
@@ -2844,6 +2851,23 @@ struct FolderView: View {
     /// The items the "Add Tag…" prompt applies to: a long-pressed item, else the selection.
     private var tagTargetEntries: [Entry] { tagTargets ?? selectedEntries() }
 
+    /// "Not Harper…" — only for files that are all in one person's folder (a roster player's, or a
+    /// folder named for a two-word tag): they aren't her. Asked first (`NotHerQuestion`), then they go
+    /// to Recently Deleted, her tag comes off them and their copies, and they're remembered
+    /// (`Library.notHer`, `Refusals.swift` — shared with Photo Browser for Mac).
+    @ViewBuilder private func notHerButton(for entries: [Entry]) -> some View {
+        if let person = library.refusalPerson(for: entries) {
+            Button(role: .destructive) {
+                // (from a menu: put the question a moment later, or the menu's closing swallows it)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    notHerQuestion = NotHerQuestion(person: person, entries: entries)
+                }
+            } label: {
+                Label("Not \(person.first)…", systemImage: "person.fill.xmark")
+            }
+        }
+    }
+
     /// A tag row in `tagMenu`: adds the tag to every target, or removes it from all of them when they
     /// already all carry it.
     private func toggleTag(_ tag: String, on entries: [Entry]) {
@@ -3335,6 +3359,7 @@ struct FolderView: View {
                     } label: { Label(customLabelMenuTitle, systemImage: "tag") }
                 }
                 tagMenu(for: selected)
+                notHerButton(for: selected)
                 // Several folders at once into album highlights (a profile's folder and Instagram's own
                 // highlights are bubbles by what they are, and are left out).
                 let plainFolders = selected.filter { canBeAlbumHighlight($0) && !library.isAlbumHighlight($0.url) }

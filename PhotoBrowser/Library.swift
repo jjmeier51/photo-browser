@@ -648,6 +648,10 @@ final class Library {
     /// User tags per file ("portrait", "beach", …), keyed by path — edited in the info panel below the
     /// caption, filtered on in FolderView across a folder and its subfolders. Bulk-stored like captions.
     var tags: [String: [String]] = Library.loadBulk("tags") ?? [:]
+    /// Not Her (`Refusals.swift`): the folded tags of everyone something is remembered about on this
+    /// drive (read at each drive sync), and which folders are a person's — neither is state a view draws.
+    @ObservationIgnored var refusedTags: Set<String> = []
+    @ObservationIgnored let refusalPeople = RefusalPeopleCache()
     /// Shared with Photo Browser for Mac through the drive (see `SharedTags`): what the store and each drive's
     /// shared tag file agreed on at the last sync, by the file's id.
     @ObservationIgnored var tagSyncBases: [String: SharedTags.Base] = Library.loadBulk("tagSyncBase") ?? [:]
@@ -1005,6 +1009,7 @@ final class Library {
         scheduleBulkSave(tags, "tags")
         noteTagsEdited()
         labelsVersion += 1
+        tagPutOnByHand(tag, [url])
     }
 
     func removeTag(_ tag: String, from url: URL) {
@@ -1023,14 +1028,17 @@ final class Library {
         let tag = Self.normalizedTag(raw)
         guard !tag.isEmpty, !urls.isEmpty else { return 0 }
         var added = 0
+        var gained: [URL] = []
         for url in urls {
             var list = tags[url.path] ?? []
             if list.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) { continue }
             list.append(tag)
             tags[url.path] = list
             added += 1
+            gained.append(url)
         }
         if added > 0 { scheduleBulkSave(tags, "tags"); noteTagsEdited(); labelsVersion += 1 }
+        tagPutOnByHand(tag, gained)                 // (a photo remembered as "not her": the later word wins)
         return added
     }
 

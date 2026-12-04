@@ -415,6 +415,7 @@ extension Library {
         // Each folder's own choices ("Videos at the Top"), shared with Photo Browser for Mac the same way.
         await syncFolderOptions()
         await syncBirthdays()
+        await refreshRefusedTags()                  // Not Her: what the Mac has remembered since (`Refusals.swift`)
         guard rootURL?.path == root.path, !waitingForDrive else { tagSyncRunning = false; return }
         // Folder covers, likewise: Photo Browser for Mac's choices in, this phone's out (`FolderCovers.swift`).
         await syncFolderCovers()

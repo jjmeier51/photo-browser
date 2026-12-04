@@ -10633,6 +10633,10 @@ class Pane(QWidget):
             return None if yes is None else inside if yes else []
 
         def apply(items: list[str], inside: list[str]) -> None:
+            if not remove and inside:                      # "and the items inside" is about the folder: a photo
+                import refusals                            # remembered as not this person stays untagged
+                out = refusals.kept_out(inside, [name])
+                inside = [p for p in inside if p not in out]
             targets = items + inside
             if not targets:
                 return
@@ -10643,7 +10647,7 @@ class Pane(QWidget):
                 QMessageBox.warning(self.window(), "Tags", f"Couldn't save the tags: {e}")
                 return
             if not remove:
-                tagged_by_hand(targets, [name])
+                tagged_by_hand(items, [name])              # (only what was tagged itself is "the later word")
             tags_changed()
             what = f"{n:,} item{'s' if n != 1 else ''}"
             if not n:

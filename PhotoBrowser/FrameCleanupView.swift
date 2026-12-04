@@ -3,7 +3,7 @@ import AVFoundation
 import UIKit
 
 /// A clean-up swipe decision, shared by the view and its flash overlay.
-private enum CleanupDecision { case delete, keep, favorite }
+private enum CleanupDecision { case delete, keep, favorite, notHer }
 
 /// "Tinder"-style clean-up for a folder: one card at a time — swipe left to
 /// delete (red flash), swipe up to keep (green flash), swipe down to favorite
@@ -15,6 +15,11 @@ private enum CleanupDecision { case delete, keep, favorite }
 /// `randomized` presents the same items in a shuffled order (the "Randomized Clean
 /// Up" entry point) rather than the caller's order; it shares the same per-folder
 /// review progress, so the two modes complement each other.
+///
+/// In a folder named for a person (`Library.refusalPerson` — a roster player's, or a two-word tag's)
+/// there is a fourth answer, **Not her**: swipe right, or the orange button. The photo goes to
+/// Recently Deleted like a delete, and besides that her tag comes off its copies and the picture is
+/// remembered as not her, on the Mac too (`Library.notHer`, `Refusals.swift`).
 struct FrameCleanupView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -40,6 +45,8 @@ struct FrameCleanupView: View {
                                          "Mrs. McCarthy", "Leighanne", "Kim Murphy", "Tyler Haas",
                                          "Riley Fergus", "Tori Eshbach", "Megan Puleo"]
     private var isIMessage: Bool { folder.lastPathComponent == "iMessage" }
+    /// The person this folder is named for, when it is — then "Not her" is offered.
+    private var person: Refusals.Person? { library.refusalPerson(forFolder: folder) }
 
     init(folder: URL, items: [Entry], randomized: Bool = false) {
         self.folder = folder
@@ -167,6 +174,7 @@ struct FrameCleanupView: View {
             RoundedRectangle(cornerRadius: 20).fill(.red).opacity(deleteProgress * 0.35)
             RoundedRectangle(cornerRadius: 20).fill(.green).opacity(keepProgress * 0.35)
             RoundedRectangle(cornerRadius: 20).fill(.pink).opacity(favoriteProgress * 0.35)
+            RoundedRectangle(cornerRadius: 20).fill(.orange).opacity(notHerProgress * 0.35)
         }
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.12)))
         .overlay(alignment: .topLeading) {
@@ -177,6 +185,10 @@ struct FrameCleanupView: View {
         }
         .overlay(alignment: .bottom) {
             stamp("FAVORITE", icon: "heart.fill", color: .pink).opacity(favoriteProgress).padding(.bottom, 26)
+        }
+        .overlay(alignment: .topTrailing) {
+            stamp("NOT \((person?.first ?? "her").uppercased())", icon: "person.fill.xmark", color: .orange)
+                .opacity(notHerProgress).padding(26)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .offset(drag)
@@ -190,6 +202,7 @@ struct FrameCleanupView: View {
                     if t.height < -threshold && abs(t.height) >= abs(t.width) { commit(.keep) }
                     else if t.height > threshold && abs(t.height) >= abs(t.width) { commit(.favorite) }
                     else if t.width < -threshold { commit(.delete) }
+                    else if t.width > threshold, person != nil { commit(.notHer) }
                     else { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { drag = .zero } }
                 }
         )
@@ -243,12 +256,17 @@ struct FrameCleanupView: View {
         guard drag.height > 0, abs(drag.height) >= abs(drag.width) else { return 0 }
         return min(1, Double(drag.height) / Double(threshold))
     }
+    private var notHerProgress: Double {
+        guard person != nil, drag.width > 0, abs(drag.width) > abs(drag.height) else { return 0 }
+        return min(1, Double(drag.width) / Double(threshold))
+    }
 
     // MARK: - Controls / states
 
     private var controls: some View {
-        HStack(spacing: 30) {
+        HStack(spacing: person == nil ? 30 : 20) {
             circleButton("trash.fill", .red) { commit(.delete) }
+            if person != nil { circleButton("person.fill.xmark", .orange) { commit(.notHer) } }
             circleButton("heart.fill", .pink) { commit(.favorite) }
             circleButton("checkmark", .green) { commit(.keep) }
         }
@@ -289,12 +307,13 @@ struct FrameCleanupView: View {
         guard !busy, current != nil else { return }   // ignore a second swipe mid-animation
         busy = true
         flash = Flash(decision: decision)
-        UIImpactFeedbackGenerator(style: decision == .delete ? .rigid : .soft).impactOccurred()
+        UIImpactFeedbackGenerator(style: decision == .delete || decision == .notHer ? .rigid : .soft).impactOccurred()
         withAnimation(.easeIn(duration: 0.16)) {
             switch decision {
             case .delete:   drag = CGSize(width: -900, height: drag.height)
             case .keep:     drag = CGSize(width: drag.width, height: -1100)
             case .favorite: drag = CGSize(width: drag.width, height: 1100)
+            case .notHer:   drag = CGSize(width: 900, height: drag.height)
             }
         }
         Task {
@@ -303,6 +322,7 @@ struct FrameCleanupView: View {
             case .delete:   performDelete()
             case .keep:     performKeep()
             case .favorite: performFavorite()
+            case .notHer:   performNotHer()
             }
             drag = .zero
             cardToken += 1                 // fresh, centered card for the next item
@@ -331,6 +351,17 @@ struct FrameCleanupView: View {
         reviewed.insert(item.url.path)            // recorded so progress survives a restart
         library.markCleanupReviewed(item.url, in: folder)
         items.removeAll { $0.url == item.url }    // gone from disk
+    }
+
+    /// "Not her": out of the queue at once, like a delete; the rest — the note on the drive, her tag off
+    /// its copies, the move to Recently Deleted — follows in `Library.notHer` (file work, off the main
+    /// actor). If the note can't be written nothing is removed, and the library says so.
+    private func performNotHer() {
+        guard let item = current, let person else { return }
+        reviewed.insert(item.url.path)
+        library.markCleanupReviewed(item.url, in: folder)
+        items.removeAll { $0.url == item.url }
+        Task { _ = await library.notHer([item], person: person, notify: false) }
     }
 
     /// Moves the current item to another folder (re-keying its labels), confirms with
@@ -477,9 +508,30 @@ private struct CleanupFlash: View {
         .onAppear { withAnimation(.easeOut(duration: 0.4)) { faded = true } }
     }
 
-    private var color: Color { decision == .delete ? .red : decision == .favorite ? .pink : .green }
-    private var icon: String { decision == .delete ? "trash.fill" : decision == .favorite ? "heart.fill" : "checkmark.circle.fill" }
-    private var text: String { decision == .delete ? "Deleted" : decision == .favorite ? "Favorited" : "Kept" }
+    private var color: Color {
+        switch decision {
+        case .delete: return .red
+        case .favorite: return .pink
+        case .notHer: return .orange
+        case .keep: return .green
+        }
+    }
+    private var icon: String {
+        switch decision {
+        case .delete: return "trash.fill"
+        case .favorite: return "heart.fill"
+        case .notHer: return "person.fill.xmark"
+        case .keep: return "checkmark.circle.fill"
+        }
+    }
+    private var text: String {
+        switch decision {
+        case .delete: return "Deleted"
+        case .favorite: return "Favorited"
+        case .notHer: return "Removed · Remembered"
+        case .keep: return "Kept"
+        }
+    }
 }
 
 /// Async photo for a clean-up card: a fast preview, then the full image.
