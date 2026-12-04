@@ -16,8 +16,10 @@ through four steps, and the network is used only for what it's good at:
    of its cleaning is applied, decided per photo (`cleaned_mix`): the **colour** is always its (colour
    blotches are never detail — +2 dB of colour accuracy on every kind of photo measured); the **brightness**
    by how much the photo's 8 × 8 blocks show (`blockiness` → `clean_for`: none on a photo without them, at
-   most `CLEAN_MOST` on one compressed hard), and a little more beside strong edges, where compression smears
-   (`edge_zone`, `edges_for`). The file's own JPEG quality says nothing here — these photos were saved again
+   most `CLEAN_MOST` on one compressed hard) — and **mostly withheld beside edges** (`edge_zone`,
+   `FEATURE_SPARE`): that is where a photo's small features are — teeth, lashes, an earring, lettering —
+   and the restorer takes their few levels of contrast for the smear compression leaves there (it halved
+   the dip between two teeth). The file's own JPEG quality says nothing here — these photos were saved again
    at high quality after the damage was done — so the damage is measured from the pixels.
 2. **Enlarge twice**: a plain Lanczos enlargement of the restored photo (faithful, soft), and a
    super-resolution network's (Real-ESRGAN general: crisp, but it drifts and over-draws).
@@ -330,7 +332,7 @@ class Plan(NamedTuple):
     width: int              # the result's
     height: int
     clean: float            # the share of the restorer's cleaning its brightness gets everywhere (0…1)
-    edges: float            # …and the further share it gets beside strong edges, where compression's smear sits
+    spare: float            # …and how much of that is withheld beside edges, where the small features are (0…1)
 
 
 def _luma(a: np.ndarray) -> np.ndarray:
@@ -383,18 +385,11 @@ def _blocky(blocks: float) -> float:
 
 
 def clean_for(blocks: float) -> float:
-    """The share of the restorer's cleaning a photo's brightness gets everywhere, from how much its blocks show:
+    """The share of the restorer's cleaning a photo's brightness gets in the open, from how much its blocks show:
     none for a photo without them (there the restorer takes real fine detail — freckles, fabric — for damage,
     and measured against the truth it costs more than it mends), `CLEAN_MOST` of it for one compressed hard —
     never all: even there, part of what it removes was the photo."""
     return CLEAN_MOST * _blocky(blocks)
-
-
-def edges_for(blocks: float) -> float:
-    """The cleaning's share beside strong edges, where compression smears: it comes in twice as early as the
-    cleaning everywhere (a lightly blocked photo is mended at its edges first), and not at all for a photo with
-    no blocks — there it measured a loss."""
-    return EDGE_SHARE * min(1.0, 2.0 * _blocky(blocks))
 
 
 def plan(reading: Reading, factor: int = 0, clean: str = "auto") -> Plan:
@@ -407,13 +402,13 @@ def plan(reading: Reading, factor: int = 0, clean: str = "auto") -> Plan:
     while f > FACTORS[0] and w * f * h * f > MAX_RESULT_PIXELS:
         f -= 1
     if clean == "strong":
-        share, edges = 1.0, 1.0
+        share, spare = 1.0, 0.0
     elif clean == "colour":
-        share, edges = 0.0, 0.0
+        share, spare = 0.0, 0.0
     else:
         share = clean_for(reading.blocks)
-        edges = edges_for(reading.blocks)
-    return Plan(f, w * f, h * f, share, edges)
+        spare = FEATURE_SPARE
+    return Plan(f, w * f, h * f, share, spare)
 
 
 # ----------------------------------------------------------------------------- the picture itself
@@ -421,7 +416,7 @@ def plan(reading: Reading, factor: int = 0, clean: str = "auto") -> Plan:
 BLOCKS_NONE, BLOCKS_FULL = 1.04, 1.20           # blockiness: none to see … compressed hard
 CLEAN_MOST = 0.5                               # the most of the restorer's cleaning Auto gives a photo's brightness
 BLOCK_STEP = 0.04                              # the most one step between pixels counts towards blockiness
-EDGE_SHARE = 0.6                               # the cleaning's share beside strong edges, on a blocky photo
+FEATURE_SPARE = 0.7                            # of the brightness cleaning, the part withheld beside edges
 EDGE_FROM, EDGE_FULL, EDGE_REACH = 0.035, 0.11, 2      # an edge: this steep (brightness a pixel); the smear's reach, px
 CLEANING = (
     ("auto", "Auto", "measured for each photo: blocky ones cleaned, fine detail kept."),
@@ -454,8 +449,9 @@ def _around(a: np.ndarray, op) -> np.ndarray:
 
 
 def edge_zone(y: np.ndarray) -> np.ndarray:
-    """0…1 for every pixel: how surely it is beside a strong edge — where compression rings and smears, and where
-    cleaning costs nothing real."""
+    """0…1 for every pixel: how surely it is beside an edge. Compression smears there — and a photo's small
+    features (teeth, lashes, lettering) are there too, a few levels of contrast the restorer can't tell from
+    the smear. So the brightness cleaning is mostly withheld here (`cleaned_mix`)."""
     import photo_edit as pe
     gy, gx = np.gradient(y)
     g = np.hypot(gx, gy)[..., None]
@@ -464,12 +460,13 @@ def edge_zone(y: np.ndarray) -> np.ndarray:
     return np.clip((pe.gauss(np.ascontiguousarray(g[..., 0]), 1.2) - EDGE_FROM) / (EDGE_FULL - EDGE_FROM), 0.0, 1.0)
 
 
-def cleaned_mix(a: np.ndarray, cleaned: np.ndarray, share: float, edges: float) -> np.ndarray:
+def cleaned_mix(a: np.ndarray, cleaned: np.ndarray, share: float, spare: float) -> np.ndarray:
     """The photo with the restorer's cleaning applied in part (module notes, step 1): its **colour** entirely
-    (compression's colour blotches are never detail), its **brightness** by `share` everywhere and by `edges`
-    beside strong edges — whichever is more at each pixel."""
+    (compression's colour blotches are never detail), its **brightness** by `share` in the open — skin, walls,
+    sky, where blocks show and nothing small is lost — and by only `share × (1 − spare)` beside edges, where
+    the photo's small features are."""
     y, yc = _luma(a), _luma(cleaned)
-    m = np.maximum(F32(share), F32(edges) * edge_zone(yc)) if edges > share else F32(share)
+    m = F32(share) * (1.0 - F32(spare) * edge_zone(yc)) if share > 0 and spare > 0 else F32(share)
     return np.clip(cleaned + ((1.0 - m) * (y - yc))[..., None], 0.0, 1.0)
 
 
@@ -528,7 +525,7 @@ def enhance(a: np.ndarray, pl: Plan, lk: Look, net: Nets | None, seed: int = 0,
     say("restore", 0.0)
     cleaned = np.clip(_tiled(net.restore, a, RESTORE_TILE, RESTORE_OVERLAP, 1, RESTORE_GRID,
                              lambda d: say("restore", d), stop), 0.0, 1.0)
-    small = cleaned_mix(a, cleaned, pl.clean, pl.edges)
+    small = cleaned_mix(a, cleaned, pl.clean, pl.spare)
     say("enlarge", 0.0)
     big = np.clip(_tiled(net.enlarge, small, ENLARGE_TILE, ENLARGE_OVERLAP, NET_SCALE, 1,
                          lambda d: say("enlarge", d), stop), 0.0, 1.0)

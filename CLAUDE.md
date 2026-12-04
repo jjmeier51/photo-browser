@@ -616,7 +616,9 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   + pixel size patched), ICC, XMP, xattrs, both dates and tags + "upscaled" (`mac/photo_restore.py`,
   `mac/photo_restore_window.py`; right-click photos ▸ Edit ▸ / a folder ▸ Photos Inside ▸ / Photos ▸ Retouch ▸).
   A restoration network (SCUNet) cleans only in part — colour fully, brightness by measured blockiness
-  (`cleaned_mix`, `clean_for`) — and the upscaling network (Real-ESRGAN general) is only a source of detail:
+  (`cleaned_mix`, `clean_for`) and **mostly withheld beside edges** (`FEATURE_SPARE`, §6br-4: teeth, lashes and
+  lettering sit there, and cleaning harder beside edges had turned a row of teeth into a white bar; don't
+  "boost" fine detail either — at that size it is the same as the compression noise) — and the upscaling network (Real-ESRGAN general) is only a source of detail:
   made to agree with the photo, a share of its detail taken, every pixel clamped to the photo's local range
   (`fuse`). **Never let a network's output through unfused, never add sharpening or a face model, and change a
   threshold or model only against §6br's table** (the network alone measured 1.6 dB *worse* than Lanczos).

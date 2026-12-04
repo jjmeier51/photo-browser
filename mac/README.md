@@ -1177,7 +1177,8 @@ further from the truth than a plain enlargement. Here the network is only a sour
 photo:
 
 1. compression damage is cleaned at the photo's own size — colour blotches always, brightness only as much as
-   the photo's blocks show (measured per photo), so freckles and fabric stay;
+   the photo's blocks show (measured per photo), so freckles and fabric stay — and hardly at all beside edges,
+   where the small features are: teeth, lashes, an earring, lettering;
 2. the photo is enlarged plainly and by the network;
 3. the network's picture is made to agree with the photo, only part of its extra detail is taken, and every
    pixel is kept within the range of the photo's own pixels around it — no halos;
@@ -1203,7 +1204,7 @@ Nothing is sharpened, and there is no face model: a face comes out as the photo 
   general). They run on this Mac — no photo is sent anywhere. Without them the window offers the plain way
   (cleaned and enlarged, no network detail).
 
-Measurements, the reasons and the limits: `docs/feature-notes.md` §6br, §6br-2, §6br-3.
+Measurements, the reasons and the limits: `docs/feature-notes.md` §6br … §6br-4.
 
 ### Convert WebP to JPEG (`webp_window.py`, `webp_convert.py`)
 

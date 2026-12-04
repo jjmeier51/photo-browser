@@ -2495,6 +2495,48 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6br-4. Restore and Upscale: small features kept — the clean-up withheld beside edges (Dec 4, 2026)
+
+**Asked:** "add back in certain features, but do so gently" — in the photo of two women, "their teeth are smoothed
+out, and look like a solid white bar. Ideally you can see their actual teeth, at least a little bit."
+
+**Where they went** (the mouths followed through every stage, and the pixel values read): the photo is 360 × 480
+and a row of teeth in it is **2 px tall and about 12 wide**. In one of them the photo does hold the teeth — a dip
+of 24 levels between two of them (…200 **222 198** 215…) — and the *clean-up* halved it (…206 **219 206** 215…):
+the restorer took it for the smear compression leaves beside an edge, and §6br had it clean **harder** exactly
+there (`edges_for`, up to 0.6 beside edges on a blocky photo). The enlarging network and the fuse then had a
+flat bar to work from. The share of the network's detail (`Look.detail` 0.6 / 0.35 / 0) made no difference to it.
+
+That "harder beside edges" rule was the wrong way round for people: teeth, lashes, the rim of an eye, an earring,
+lettering all sit beside strong edges. And it had bought almost nothing (§6br's table: +0.01 dB on the
+hard-compressed kind, a loss on the others).
+
+**Now** (`cleaned_mix(a, cleaned, share, spare)`, `Plan.spare`, `FEATURE_SPARE` 0.7; `edges_for` and `EDGE_SHARE`
+are gone): the brightness cleaning is `share` in the open — skin, walls, sky, where blocks show and nothing
+small is lost — and only `share × (1 − 0.7)` beside edges (`edge_zone`). Colour is still cleaned everywhere.
+Clean-up ▸ Strong still cleans everything, edges included.
+
+| 18 cases | PSNR | SSIM | halo |
+|---|---|---|---|
+| plain enlargement | 27.23 | 0.7595 | 0.38 % |
+| before (edges cleaned harder) | 27.81 | 0.7728 | 0.09 % |
+| **now (edges spared)** | 27.78 | 0.7705 | 0.21 % |
+| now + Natural grain | 27.65 | 0.7576 | 0.27 % |
+
+The cost is all on the hard-compressed kind (27.17 → 27.05 dB, halo 0.19 → 0.53 % — a plain enlargement has
+0.90 %); the other two kinds don't move.
+
+**Tried and not kept — a boost of the photo's own finest detail** (so the teeth would show *more* than the photo
+has them): everywhere, only beside edges, only right beside strong edges, each soft-limited so strong edges got
+nothing. Against the truth it helped the soft, twice-resized kind (+0.11 dB at a gain of 0.3) and hurt the other
+two; on the example it showed the teeth marginally more and roughened the skin and the jaw line, because at 2 px a
+tooth gap and compression noise are the same size and strength. **Don't add one**: a photo's features can be
+kept, not amplified, without amplifying its damage.
+
+**What this can't do:** the second mouth in that photo is a flat 228–232 across its teeth *in the photo* — nothing
+was recorded, so nothing comes back. Showing teeth there would mean a face model drawing teeth that aren't
+theirs, which this tool doesn't do (§6br).
+
 ## 6br-3. Restore and Upscale: grain like a camera's, evenly — the "texture" step replaced (Dec 4, 2026)
 
 **Said of §6br-2's texture:** "The texture looks unnatural and too rough. Also, it wasn't applied to areas like
@@ -2600,8 +2642,9 @@ Both are useful only held on a short lead.
 1. **Restore** at the photo's own size with SCUNet "real PSNR" (trained for fidelity; it removes, it doesn't
    invent) — but only in part (`cleaned_mix`): the **colour** entirely (colour blotches are never detail: +2 dB of
    colour accuracy on every kind), the **brightness** by how much the photo's 8 × 8 blocks show (`blockiness` →
-   `clean_for`: nothing on a photo without them, at most `CLEAN_MOST` — 0.7 here, 0.5 since §6br-2), and a little more beside strong
-   edges (`edge_zone`, `edges_for`) — only on blocky photos; on unblocky ones edge cleaning cost 0.2 dB.
+   `clean_for`: nothing on a photo without them, at most `CLEAN_MOST` — 0.7 here, 0.5 since §6br-2), and — since §6br-4 —
+   mostly *withheld* beside edges (`edge_zone`, `FEATURE_SPARE`), where a photo's small features are. (At first it
+   cleaned harder there; that flattened teeth and lashes.)
    The file's own JPEG quality is useless for this (the examples were last saved at q ≈ 92–95 with the damage
    already in), so the damage is measured from the pixels. `blockiness` caps each step (`BLOCK_STEP`) so a real
    edge on a block line doesn't read as a block.
