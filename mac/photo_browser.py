@@ -8053,6 +8053,50 @@ class Pane(QWidget):
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
         win.show()
 
+    def find_duplicate_pngs(self, folder: str | list[str]) -> None:
+        """Find Duplicate PNGs… (png_duplicates_window.py — the iPhone's Compare PNGs, one way round): the PNGs
+        in `folder` that it also has as a JPEG, HEIC or RAW photo; the confirmed ones are moved into a
+        "Duplicate PNGs" folder beside them, with their tags, and Undo puts them back."""
+        import png_duplicates
+        import png_duplicates_window
+        import rename_tools
+
+        def thumb(p: str) -> QPixmap | None:
+            try:
+                return THUMBS.get(p, os.stat(p).st_mtime) if THUMBS is not None else None
+            except OSError:
+                return None
+
+        def follow(pairs: list[tuple[str, str]]) -> None:
+            self._names_changed(rename_tools.Result([rename_tools.Rename(a, b, False, b) for a, b in pairs], [], []))
+            sizer().clear()
+            self.refresh_results()
+
+        def set_aside(pngs: list[str]):
+            moved = png_duplicates.set_aside(pngs, tag_store())
+            if not moved.done:
+                return moved
+            follow(moved.done)
+            n = len(moved.done)
+
+            def undo() -> str:
+                back = png_duplicates.put_back(moved, tag_store())
+                follow(back.done)
+                k = len(back.done)
+                return (f"Put {k:,} PNG{'s' if k != 1 else ''} back." if k else "The PNGs couldn't be put back.") + \
+                    (f" {len(back.failed):,} stayed in {png_duplicates.FOLDER}." if back.failed and k else "")
+            self._undoable(f"Move {n:,} PNG{'s' if n != 1 else ''} to {png_duplicates.FOLDER}", undo,
+                           f"Moved {n:,} PNG{'s' if n != 1 else ''} to {png_duplicates.FOLDER}.")
+            return moved
+
+        hooks = png_duplicates_window.PngHooks(
+            thumb=thumb, set_aside=set_aside, thumbs_ready=THUMBS.ready if THUMBS is not None else None,
+            view=lambda paths, start: self.view_media(start, among=paths), reveal=self._reveal_from_viewer)
+        win = png_duplicates_window.PngDuplicatesWindow(folder, hooks, self.window())
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+
     # -- cloud AI (astria.py / ai_window.py — the iPhone's Edit with AI, Create with AI, Astria.ai Browser)
     def _ai_hooks(self):
         import ai_window
@@ -9408,6 +9452,8 @@ class Pane(QWidget):
             self._folder_tools(menu, folder)
         elif len(paths) > 1 and len(folders) == len(paths):
             menu.addAction(f"Find Duplicates in These {len(paths)} Folders…", lambda: self.find_duplicates(paths))
+            menu.addAction(f"Find Duplicate PNGs in These {len(paths)} Folders…",
+                           lambda: self.find_duplicate_pngs(paths))
         if folders:
             inside = menu.addMenu("Photos Inside")
             inside.addAction("Remove Watermark…", lambda: self.remove_watermark(folders))
@@ -9457,6 +9503,8 @@ class Pane(QWidget):
         so the commands say "Here" rather than "Inside"."""
         menu.addAction("Find Duplicates in This Folder…" if here else "Find Duplicates…",
                        lambda: self.find_duplicates(folder))
+        menu.addAction("Find Duplicate PNGs in This Folder…" if here else "Find Duplicate PNGs…",
+                       lambda: self.find_duplicate_pngs(folder))
         menu.addAction("Cache Thumbnails Here…" if here else "Cache Thumbnails…",
                        lambda: self.cache_thumbnails(folder))
         menu.addAction("Crop Out Screenshot Bars Here…" if here else "Crop Out Screenshot Bars…",

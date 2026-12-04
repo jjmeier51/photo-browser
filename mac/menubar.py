@@ -500,6 +500,9 @@ def install(win, sf) -> None:
         "iPhone app's Randomized Clean Up. Nothing is deleted until you finish and say so")
     act(t, "Find Duplicates…", lambda: pane().find_duplicates(dup_target()), None, dup_target,
         "Likely copies in the selected folder or folders (or this one)")
+    act(t, "Find Duplicate PNGs…", lambda: pane().find_duplicate_pngs(dup_target()), None, dup_target,
+        "PNGs that the folder also has as a JPEG, HEIC or RAW photo — the ones you confirm are moved into a "
+        "“Duplicate PNGs” folder beside them")
     act(t, "Identify Players…", lambda: pane().find_players(folder_target()), None, folder_target,
         "Who on the Nebraska volleyball roster (2023 on) is in each photo of this folder — from captions, faces and "
         "jersey numbers, each with a confidence; you check the unsure ones, then tag every player's photos")

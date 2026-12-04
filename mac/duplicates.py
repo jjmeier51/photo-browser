@@ -216,7 +216,9 @@ class HashCache:
             return None
         return f"{path}|{st.st_mtime_ns}|{st.st_size}"
 
-    def get(self, path: str) -> int | None:
+    def get(self, path: str, how: Callable[[str], tuple[int | None, bool]] | None = None) -> int | None:
+        """`how` reads a file Pillow can't (a RAW, through its preview): → (hash or None, whether a None is only
+        for now)."""
         k = self.key(path)
         if k is None:
             return None
@@ -225,7 +227,7 @@ class HashCache:
             if k in self.data:
                 v = self.data[k]
                 return None if v < 0 else v
-        h, passing = _dhash(path)
+        h, passing = (how or _dhash)(path)
         if passing:                                # couldn't be *read* (the drive hiccuped, no permission) isn't
             return None                            # "isn't a picture": only the second is worth remembering
         with self.lock:

@@ -1164,6 +1164,24 @@ its format can hold (JPEG 65,500 px, WebP 16,383 px), isn't attempted, and the w
 
 (The iPhone app's "AI Upscale" is not a neural network — it's Lanczos with denoise and sharpen.)
 
+### Find Duplicate PNGs (`png_duplicates_window.py`, `png_duplicates.py`)
+
+Right-click a folder ▸ **Find Duplicate PNGs…** (or Photos ▸ Find Duplicate PNGs…): every PNG that its folder
+also has as a JPEG, HEIC or RAW photo — a screenshot of the photo, an export, an old conversion — listed beside
+that photo, with why they were matched. It's the iPhone app's Compare PNGs, with the same rules: the pictures
+look alike (and have the same shape), or the names line up ("IMG_2225.png" ↔ "IMG_2225.jpg",
+"IMG_2225_402c6dbe.png"). Each folder is looked at by itself; turn on **Include subfolders** to go through a
+whole tree.
+
+- **Ticked to begin with**: the same picture, and the PNG no larger than the photo.
+- **Listed, not ticked**: a PNG *larger* than its photo — an upscale you made on purpose — and a match by name
+  only.
+- **Move to Duplicate PNGs** puts each ticked PNG into a "Duplicate PNGs" folder beside it. Nothing is deleted;
+  tags go with the PNG; **Undo** (⌘Z in the main window) puts them back.
+- Double-click a picture to see both in the viewer; right-click a row ▸ **Not the Same Picture** and that pair
+  isn't shown again.
+- Frames ("Frame 97.png") are never matched with a photo, as on the iPhone.
+
 ### Restore and Upscale to PNG (`photo_restore.py`, `photo_restore_window.py`)
 
 For small, compressed photos — the copy a social site hands back, a screenshot of a photo, an old phone picture

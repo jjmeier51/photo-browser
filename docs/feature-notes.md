@@ -2495,6 +2495,46 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bs. Mac: Find Duplicate PNGs — `mac/png_duplicates.py`, `mac/png_duplicates_window.py` (Dec 4, 2026)
+
+**Asked for:** what the iPhone app does about duplicate PNGs, on the Mac — find where there is a PNG and also a
+JPEG, HEIC or RAW of the same picture (exact or similar), and when confirmed put the PNG into a Duplicate PNGs
+folder.
+
+**Where.** Right-click a folder ▸ **Find Duplicate PNGs…** (several folders selected: "… in These N Folders";
+right-click empty space: "… in This Folder"), Photos ▸ Find Duplicate PNGs….
+
+**The rules are the iPhone's** (`PNGMatching` in PNGMatchesView.swift, §2a — keep the two in step), asked one
+way round: a PNG against the *photos* of its own folder, never PNG against PNG.
+- *Look alike*: dHash (duplicates.dhash) within `MAX_DISTANCE` 7 bits and the shapes within 1 %.
+- *Same name*: `name_key` + `similar_names` — "(1)" / "copy" off; one name the other plus `_`/`-` and a tag with
+  a letter in it or ≤ 2 digits. "Frame" and "Frame 97" stay apart.
+- Names with "frame" in them are never paired with a photo.
+- Each folder by itself (with Include subfolders too: "IMG_0001" is in every folder). Folders called
+  "Duplicate PNGs" / "DUPLICATES" and hidden ones aren't looked in.
+- **Not the Same Picture** is remembered in Find Duplicates' own list (`duplicates.NotDuplicates`).
+
+**What comes ticked** (`Match.sure`): the same picture *and* the PNG no larger than the photo. Listed but not
+ticked: a PNG with more pixels than its photo (`LARGER` 1.10×) — that's an **upscale**, made on purpose (Restore
+and Upscale to PNG, §6br, makes exactly these, beside the photo and under its name; ticking them would undo that
+work) — and a match by name only (the pictures differ, or the photo couldn't be looked at).
+
+**RAW** (`raw_hash`, cached like every other dHash through `HashCache.get(path, how=)`): Pillow when the file is
+a TIFF inside and what it opens isn't a postage stamp, else the preview ExifTool finds in it, else macOS's
+`sips`; when nothing reads it, it can still match by name ("Same name only", unticked).
+
+**Confirming = Move to Duplicate PNGs** (`set_aside`): each ticked PNG into `Duplicate PNGs/` beside it (the
+iPhone's folder name, `DuplicateDetection.duplicatePNGsFolder`), made by `spare_folders.make_dir`, never onto
+another file ("name 2.png"), moved by `rename_tools.apply` — so tags, labels, a video cover and the note for the
+iPhone follow. Nothing is deleted. One undo step (`put_back`: back beside the photo; a folder made for the move
+is removed again when it's empty — `rmdir`, which refuses anything else). A pair whose files changed since they
+were compared (`Match.changed`) isn't moved.
+
+**Tested** in the sandbox: 26 engine checks (the rules, HEIC, a TIFF standing in for a DNG, an unreadable RAW,
+subfolders, taken names, undo) and the window end to end in the app offscreen (menus, ticks, filter, Not the
+Same, move with a tag, Undo). **Not run on a Mac, and not on a real camera RAW** — the ExifTool and `sips` paths
+are untried.
+
 ## 6br-4. Restore and Upscale: small features kept — the clean-up withheld beside edges (Dec 4, 2026)
 
 **Asked:** "add back in certain features, but do so gently" — in the photo of two women, "their teeth are smoothed

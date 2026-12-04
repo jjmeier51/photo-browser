@@ -611,6 +611,13 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   count from `_tally` — never walk `found` per click, an album holds tens of thousands.
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
+- **Find Duplicate PNGs (Mac, §6bs)** — right-click a folder / Photos menu (`mac/png_duplicates.py`,
+  `mac/png_duplicates_window.py`): PNGs their own folder also has as a JPEG / HEIC / RAW, by the iPhone's
+  `PNGMatching` rules (keep in step: dHash ≤ 7 + shape within 1 %, `similar_names`, frames never, each folder by
+  itself); the confirmed ones are **moved** into `Duplicate PNGs/` beside them through `rename_tools.apply`
+  (tags follow, one undo — `set_aside` / `put_back`), never deleted. Only "same picture and the PNG no larger
+  than the photo" comes ticked: **a larger PNG is an upscale made on purpose** (`Match.larger`) and a name-only
+  match is the person's call. RAW is hashed through its preview (`raw_hash`; untried on a real RAW).
 - **Restore and Upscale to PNG (Mac, §6br)** — small, compressed photos made larger and clearer **without the AI
   look**, in bulk, each a new "name (upscaled).png" with the original's EXIF block byte for byte (only orientation
   + pixel size patched), ICC, XMP, xattrs, both dates and tags + "upscaled" (`mac/photo_restore.py`,
