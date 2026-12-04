@@ -439,6 +439,12 @@ def install(win, sf) -> None:
     to_ai = act(t, "To AI", lambda: pane().toggle_label("ai"), "Ctrl+Shift+A", lambda: bool(sel()),
                 "Mark the selection To AI (or take it off) — the iPhone app's To AI")
 
+    not_her = act(t, "Not Her — Remove and Remember…", lambda: pane().not_her(sel()), None,
+                  lambda: pane().person_of(sel()) is not None,
+                  "For photos in a folder named for someone (a player's): to the Trash, her tag off them and off "
+                  "their copies, and remembered as not her — identifying players or jersey numbers, and "
+                  "downloading, won't bring them back as hers")
+
     def label_titles() -> None:
         """Favorite / Unfavorite and To AI / Remove To AI, as the right-click menu says them."""
         s, store = sel(), sf.tag_store()
@@ -447,6 +453,8 @@ def install(win, sf) -> None:
             fav.setText("Unfavorite" if every("favorite") else "Favorite")
             to_delete.setText("Not To Delete" if sf.Pane._all_to_delete(s) else "To Delete")
             to_ai.setText("Remove To AI" if every("ai") else "To AI")
+            who = pane().person_of(s)
+            not_her.setText(f"Not {who.first} — Remove and Remember…" if who else "Not Her — Remove and Remember…")
         except Exception:  # noqa: BLE001 — the titles are a nicety
             pass
     t.aboutToShow.connect(label_titles)

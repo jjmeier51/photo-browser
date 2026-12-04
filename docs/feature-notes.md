@@ -2495,6 +2495,70 @@ cover) — Cancel closes it.
 Tested on the Mac side offscreen with a four-colour clip (the cover is the corner that was framed; the tile
 and bubble previews show it; Save GIF keeps the whole frame). The Swift is uncompiled, as before.
 
+## 6bt. Mac: Not Her — a photo out of a player's folder, and remembered — `mac/refusals.py` (Dec 4, 2026)
+
+**Asked for** (the volleyball photos): in a folder called Harper Murray, holding photos tagged as hers, be able to
+remove photos that aren't her — delete from the folder, take the tag off, and *remember* that the photo isn't to
+be associated with her; update copies in other folders; so that downloading, face identification and jersey
+numbers don't bring it back. For one photo, a selection, and inside Randomized Clean Up.
+
+**The command.** Right-click photos in a person's folder ▸ **Not Harper — Remove and Remember…** (Photos menu
+too; the title follows the folder). Asked once, saying what will happen; then, as one undo step:
+1. remembered (`refusals.Store.add`);
+2. her tag — every way it's written ("harper", "Harper Murray") — off the photos *and off every copy of them
+   that carries it*, wherever it is;
+3. a copy sitting in another folder of hers goes to the Trash as well;
+4. the faces Identify Players learnt for her from these photos are forgotten (`players.Learnt.drop`);
+5. the Nebraska downloader's record notes them as taken out on purpose (`Record.set_removed` / `have`) — before,
+   a photo whose file was gone was simply fetched again;
+6. the photos go to the Trash (`Pane._trash_now`, which now takes a line of its own and more to undo).
+Undo puts the photos back, the tags back on them and their copies, and takes the memory and the downloader's
+note back. (Forgotten learnt faces aren't restored; they're relearnt.)
+
+**Remembered by the picture, not the file** (`refusals.picture_key`): a SHA-256 of the picture data — a JPEG
+without its APPn / comment segments, a PNG's own image chunks, any other file whole. So a copy is recognised
+under any name in any folder, and after its caption, date or other metadata was edited. `picture_len` — the
+length of that data, found by stepping over the file's segments without reading them — makes asking cheap: only
+a file whose length matches a remembered one is read through. A *re-encoded* copy (resized, saved again) is a
+different picture to this and isn't recognised; that's deliberate — a look-alike test would also catch the next
+frame of a burst, where she may well be.
+
+**Copies are looked for among the files that carry her tag** (`TagStore.files_with`) — those are the ones that
+need changing; an untagged copy needs nothing, the memory already covers it. No walk of the drive.
+
+**Whose folder** (`person_for`): the nearest folder above the photo named for a roster player (her name as the
+roster or the site has it — "Bekka Allick" for Rebekah) → `who` "player:<slug>", which is what binds Identify
+Players and Find Jersey Number; else a folder whose name is a tag in use and reads like a person's (two words or
+more) → "tag:<tag>". The first version took *any* ancestor folder that was also a tag: under a folder called
+"Trip" every Clean Up offered "Not Trip" (the existing Clean Up test caught it).
+
+**The record is on the drive**: `.Photo Browser Metadata/refusals.json` — `who` → label, tags, `photos` → key →
+`{len, name, at, from}`. Read with `net_fetch.load_json`, re-read before every write, `.bak` kept. It is the
+person's word about their photos, like a tag; nothing about a face is in it (learnt faces stay on the Mac).
+
+**Who asks it.**
+- Identify Players: `PlayersWindow._decision` — an answer given in the window first, else "not her" from the
+  record (asked only for players who have something remembered). So she isn't tagged on it, the Tag step takes
+  her tag off it, and its face doesn't teach.
+- Find Jersey Number: `refusals.number_refuser(folder, number)` → not the player who wore that number in the
+  photo's season (None, and no photo looked at, when nothing is remembered about anyone who wore it).
+- The downloader: `Record.have`.
+- **The later word wins**: saying Yes in Identify Players, or putting her tag on a remembered photo by hand
+  (`tagged_by_hand`, from `Pane.set_tag`, the Tags menu and the Tags dialog), takes the memory back.
+
+**In Randomized Clean Up** (§6bb): in a person's folder the bar has a fourth answer, **Not Harper** (N)
+(`media_viewer.Triage.extra`, `cleanup.NOT`). Like Delete it is only a mark — kept with the folder between runs
+(`Store.get_not`) — and nothing happens until the finish screen, which lists both kinds, says how many will be
+remembered, and on its one press sends the plain ones to the Trash and the others through `Pane.not_her(…,
+ask=False)`.
+
+**Tested** in the sandbox: 32 engine checks; the app offscreen end to end (the question, one photo, copies under
+another name / with edited metadata / in another folder of hers, the tag written two ways, learnt faces, the
+downloader's record, Identify Players' and Find Jersey Number's answers, Undo, two at once, re-tagging by hand,
+Clean Up with N and the finish screen, and no fourth answer elsewhere). **Not run on a Mac or against the real
+library.** Not done: the iPhone app doesn't read `refusals.json`, and a photo downloaded again *at another size*
+isn't recognised.
+
 ## 6bs. Mac: Find Duplicate PNGs — `mac/png_duplicates.py`, `mac/png_duplicates_window.py` (Dec 4, 2026)
 
 **Asked for:** what the iPhone app does about duplicate PNGs, on the Mac — find where there is a PNG and also a

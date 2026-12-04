@@ -226,6 +226,12 @@ class JerseyWindow(QMainWindow):
     def _work(self, folder: str, n: str, names: list[str], pictures: bool, inside: bool) -> None:
         stop = self.stop_flag.is_set
         decided = self.decisions.of(folder, n)
+        import refusals
+        refuses = refusals.number_refuser(folder, n)       # photos taken out of this player's folder as "not her"
+
+        def answer(p: str) -> bool | None:
+            said = decided.get(p)
+            return False if said is None and refuses is not None and refuses(p) else said
         photos = jersey.photos_under(folder, inside)
         self._tell("note", f"Reading the captions of {len(photos):,} photos…")
         self._tell("range", len(photos))
@@ -248,7 +254,7 @@ class JerseyWindow(QMainWindow):
         for p in photos:
             ev = jersey.from_caption(captions.get(p, ""), n, learnt)
             if ev or p in decided:
-                found[p] = jersey.Finding(p, ev, captions.get(p, ""), decided.get(p))
+                found[p] = jersey.Finding(p, ev, captions.get(p, ""), answer(p))
                 self._tell("found", found[p])
         if pictures and not stop():
             todo = [p for p in photos if p not in found or found[p].score < jersey.SURE]
@@ -276,7 +282,7 @@ class JerseyWindow(QMainWindow):
                     for i, (p, ev) in enumerate(pool.map(one, todo), 1):
                         self._tell("step", i)
                         if ev:
-                            f = found.get(p) or jersey.Finding(p, [], captions.get(p, ""), decided.get(p))
+                            f = found.get(p) or jersey.Finding(p, [], captions.get(p, ""), answer(p))
                             f.evidence += ev
                             found[p] = f
                             self._tell("found", f)

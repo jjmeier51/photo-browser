@@ -1164,6 +1164,28 @@ its format can hold (JPEG 65,500 px, WebP 16,383 px), isn't attempted, and the w
 
 (The iPhone app's "AI Upscale" is not a neural network — it's Lanczos with denoise and sharpen.)
 
+### Not Her — remove a photo from a player's folder and remember it (`refusals.py`)
+
+In a folder named for a player (or for anyone whose name is also a tag — "Harper Murray"), select the photos
+that aren't her, right-click ▸ **Not Harper — Remove and Remember…** (Photos menu too). After one question:
+
+- the photos go to the Trash;
+- her tag comes off them and off every copy of them that carries it, in whatever folder (a copy in another
+  folder of hers goes to the Trash too);
+- the pictures are **remembered as not her** — by the picture itself, so a copy under another name, or with its
+  caption or date edited, is recognised. Identify Players and Find Jersey Number then treat them as "No" and
+  don't tag them, what Identify Players learnt of her face from them is forgotten, and the Nebraska Volleyball
+  downloader doesn't fetch them again.
+
+One **Undo** (⌘Z) puts all of it back. Tagging a remembered photo as her again by hand, or answering Yes in
+Identify Players, takes the memory back — your later word wins.
+
+In **Randomized Clean Up** of such a folder there's a fourth answer under the picture, **Not Harper** (N). Like
+Delete it's only a mark; the finish screen shows everything marked and one press does it.
+
+The memory is a file on the drive (`.Photo Browser Metadata/refusals.json`), so it follows the drive to another
+Mac. A copy that was resized or saved again as a new picture isn't recognised as the same one.
+
 ### Find Duplicate PNGs (`png_duplicates_window.py`, `png_duplicates.py`)
 
 Right-click a folder ▸ **Find Duplicate PNGs…** (or Photos ▸ Find Duplicate PNGs…): every PNG that its folder

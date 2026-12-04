@@ -51,7 +51,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit, urlunsplit
 
 import app_identity
@@ -622,6 +622,29 @@ class Record:
         name = self.doc["photos"].get(key)
         return name if isinstance(name, str) and (self.folder / name).is_file() else ""
 
+    def have(self, key: str) -> bool:
+        """Whether a photo is not to be fetched: its file is here, or the person took it out on purpose
+        (`removed` — a photo removed from a player's folder as "not her" must not come back by itself)."""
+        return bool(self.file_of(key)) or key in self.doc.get("removed", {})
+
+    def keys_named(self, names: Iterable[str]) -> list[str]:
+        want = set(names)
+        return [k for k, name in self.doc["photos"].items() if isinstance(name, str) and name in want]
+
+    def set_removed(self, keys: Iterable[str], on: bool = True) -> int:
+        """Notes photos as taken out on purpose (or, `on` False, takes the note back): how many changed."""
+        n = 0
+        with self.lock:
+            removed = self.doc.setdefault("removed", {})
+            for k in keys:
+                if on and k not in removed:
+                    removed[k] = round(time.time(), 3)
+                    n += 1
+                elif not on and removed.pop(k, None) is not None:
+                    n += 1
+            self.dirty = self.dirty or bool(n)
+        return n
+
     def add(self, key: str, name: str) -> None:
         with self.lock:
             self.doc["photos"][key] = name
@@ -958,7 +981,7 @@ class Run:
         self.on("progress", g=g, done=0, total=out.total)
         todo = []
         for n, p in enumerate(photos, 1):
-            if self.record.file_of(p.key):
+            if self.record.have(p.key):
                 out.had += 1
             else:
                 todo.append((n, p))

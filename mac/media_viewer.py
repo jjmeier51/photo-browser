@@ -145,6 +145,9 @@ class Triage:
     done: Callable[[], None]                  # Done, the window's close, or the last item answered
     menu: Callable[[QMenu], None] | None = None   # the bar's ⋯: options, filled each time it opens
     title: str = "Clean Up"
+    # a fourth answer, when the folder is one person's (refusals.py): (answer, button, tip, said) — key N.
+    # ("not", "Not Harper", "This isn't her — …", "marked as not Harper")
+    extra: tuple[str, str, str, str] | None = None
 
 
 @dataclass
@@ -1882,7 +1885,7 @@ class MediaViewer(QWidget):
                            ("H", self._key_h), ("3", lambda: self.triage_answer("favorite")),
                            ("A", lambda: self.toggle_tag(QUICK_TAGS["A"])),
                            ("B", lambda: self.toggle_tag(QUICK_TAGS["B"])),
-                           ("Ctrl+Z", self.triage_undo),
+                           ("Ctrl+Z", self.triage_undo), ("N", self._key_n),
                            ("D", self._cmd_d)):                  # To Delete (the bin beside ♡) — a key of its own
             sc = QShortcut(QKeySequence(keys), self)
             sc.activated.connect(slot)
@@ -2047,6 +2050,12 @@ class MediaViewer(QWidget):
             self.triage_forward()
         else:
             self.triage_back()
+
+    def _key_n(self) -> None:
+        """N in Clean Up of a person's folder: "not her" (the bar's fourth answer). Nothing anywhere else."""
+        t = self.hooks.triage
+        if t is not None and t.extra is not None:
+            self.triage_answer(t.extra[0])
 
     def _key_f(self) -> None:
         if self.hooks.triage is not None:
@@ -2569,12 +2578,15 @@ class MediaViewer(QWidget):
         row.addWidget(self.tri_undo)
         row.addStretch(1)
         self.tri_btns: dict[str, QToolButton] = {}
-        for what, text, key, glyph, color, tip in (
-                ("delete", "Delete", "⌫", "bin", TO_DELETE_RED,
-                 "Mark it for the Trash — nothing is deleted until you finish and say so (⌫, X or 1)"),
-                ("keep", "Keep", "→", "check", "#30D158", "Keep it, and on to the next (→, K or 2)"),
-                ("favorite", "Favorite", "F", "heart.fill", FAVORITE_RED,
-                 "Keep it and make it a Favorite — on the iPhone too (F, H or 3)")):
+        answers = [("delete", "Delete", "⌫", "bin", TO_DELETE_RED,
+                    "Mark it for the Trash — nothing is deleted until you finish and say so (⌫, X or 1)"),
+                   ("keep", "Keep", "→", "check", "#30D158", "Keep it, and on to the next (→, K or 2)"),
+                   ("favorite", "Favorite", "F", "heart.fill", FAVORITE_RED,
+                    "Keep it and make it a Favorite — on the iPhone too (F, H or 3)")]
+        extra = self.hooks.triage.extra
+        if extra is not None:                                  # a person's folder: "this isn't her"
+            answers.insert(1, (extra[0], extra[1], "N", "bin", "#FF9F0A", extra[2]))
+        for what, text, key, glyph, color, tip in answers:
             b = QToolButton()
             b.setObjectName("TriAnswer")
             b.setProperty("answer", what)
@@ -2631,14 +2643,18 @@ class MediaViewer(QWidget):
         self.tri_progress.setRange(0, max(1, total))
         self.tri_progress.setValue(decided)
         marked = int(n.get("delete", 0) or 0)
-        self.tri_count.setText(f"{decided:,} of {total:,}" + (f"  ·  {marked:,} to delete" if marked else ""))
+        extra = self.hooks.triage.extra
+        refused = int(n.get(extra[0], 0) or 0) if extra is not None else 0
+        self.tri_count.setText(f"{decided:,} of {total:,}" + (f"  ·  {marked:,} to delete" if marked else "")
+                               + (f"  ·  {refused:,} {extra[1][:1].lower() + extra[1][1:]}" if refused else ""))
         self.tri_count.setToolTip(f"{int(n.get('keep', 0) or 0):,} kept · {int(n.get('favorite', 0) or 0):,} favorites · "
                                   f"{marked:,} marked for the Trash · {int(n.get('left', 0) or 0):,} still to look at")
         self.tri_back.setEnabled(self.index > 0)
         self.tri_undo.setEnabled(can_undo)
         for b in (self.fav_btn, self.del_btn):                    # the bar's Favorite and Delete are the ones here
             b.setVisible(False)
-        said = {"delete": "marked for the Trash", "keep": "kept", "favorite": "kept as a Favorite"}.get(state)
+        said = {"delete": "marked for the Trash", "keep": "kept", "favorite": "kept as a Favorite",
+                **({extra[0]: extra[3]} if extra is not None else {})}.get(state)
         self.title.setText(os.path.basename(self.current) + (f"  —  {said}" if said else ""))
 
     def triage_answer(self, what: str) -> None:
@@ -2654,7 +2670,9 @@ class MediaViewer(QWidget):
             self.say(f"Couldn't do that: {e}")
             return
         said = {"delete": "Marked for the Trash — nothing is deleted until you finish.", "keep": "Kept.",
-                "favorite": "Kept as a Favorite."}[what]
+                "favorite": "Kept as a Favorite.",
+                **({t.extra[0]: t.extra[3][:1].upper() + t.extra[3][1:] + " — nothing happens until you finish."}
+                   if t.extra is not None else {})}[what]
         self._triage_advance(said)
 
     def _triage_advance(self, said: str = "") -> None:

@@ -611,6 +611,17 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   count from `_tally` — never walk `found` per click, an album holds tens of thousands.
   **One-key tags in the viewer**: A = "andi", B = "bergen", H = "harper" (`media_viewer.QUICK_TAGS`,
   `toggle_tag`, `Hooks.set_tag` → `Pane.set_tag`, undoable); pressed again, off; H stays Favorite in Clean Up.
+- **Not Her (Mac, §6bt)** — photos in a folder named for a roster player (or a two-word name that's a tag) that
+  aren't her: right-click ▸ Not <Name> — Remove and Remember… / Photos menu / the fourth answer (N) in Randomized
+  Clean Up (`mac/refusals.py`, `Pane.not_her`, `cleanup.NOT`, `media_viewer.Triage.extra`). To the Trash, her tag
+  off them **and off every copy that carries it**, and remembered **by the picture** (`picture_key`: a JPEG
+  without metadata segments — so copies, renames and metadata edits are the same picture; re-encodes are not, on
+  purpose) in the drive's `.Photo Browser Metadata/refusals.json`. Asked by Identify Players
+  (`PlayersWindow._decision`), Find Jersey Number (`refusals.number_refuser`) and the downloader (`Record.have` —
+  a photo taken out on purpose isn't fetched again). One undo (`_trash_now(…, also=)`); tagging her by hand or
+  answering Yes takes the memory back (`tagged_by_hand`). In Clean Up it is a mark until the finish screen, like
+  Delete. **A folder is a person's only by the roster or a two-word tag name** — any-ancestor-that's-a-tag made
+  "Not Trip" appear under a folder called Trip.
 - **Find Duplicate PNGs (Mac, §6bs)** — right-click a folder / Photos menu (`mac/png_duplicates.py`,
   `mac/png_duplicates_window.py`): PNGs their own folder also has as a JPEG / HEIC / RAW, by the iPhone's
   `PNGMatching` rules (keep in step: dHash ≤ 7 + shape within 1 %, `similar_names`, frames never, each folder by

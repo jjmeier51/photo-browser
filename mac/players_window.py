@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QHBoxLayout, Q
 import app_identity  # noqa: E402
 import jersey  # noqa: E402
 import players  # noqa: E402
+import refusals  # noqa: E402
 
 TILE = 150
 MOST = 1500                 # tiles shown at once (the report and Tag still cover everything)
@@ -74,6 +75,7 @@ class PlayersWindow(QMainWindow):
         self.asked: set[str] = set()
         self.decisions = jersey.Decisions()
         self._decided: dict[str, dict[str, bool]] = {}
+        self._refused_whos: set[str] | None = None
         self._tallied: dict | None = None
         self.running = False
         self.stop_flag = threading.Event()
@@ -262,9 +264,23 @@ class PlayersWindow(QMainWindow):
 
     # -- finding
     def _decision(self, path: str, slug: str) -> bool | None:
+        """The person's word on this photo and player: an answer given here, else "not her" from the photo having
+        been taken out of her folder (refusals.py — by the picture, so it holds for a copy in any folder)."""
         if slug not in self._decided:
             self._decided[slug] = self.decisions.of(self.folder, f"player:{slug}")
-        return self._decided[slug].get(path)
+        said = self._decided[slug].get(path)
+        if said is None and self._refusing(slug) and refusals.refused(f"player:{slug}", path):
+            return False
+        return said
+
+    def _refusing(self, slug: str) -> bool:
+        """Whether anything is remembered as not this player (asked once a look: most players, nothing)."""
+        if self._refused_whos is None:
+            try:
+                self._refused_whos = set(refusals.store_for(self.folder).whos())
+            except Exception:  # noqa: BLE001 — a record that can't be read refuses nothing
+                self._refused_whos = set()
+        return f"player:{slug}" in self._refused_whos
 
     def find(self) -> None:
         if self.running:
@@ -274,6 +290,7 @@ class PlayersWindow(QMainWindow):
             self.settings.setValue(key, value)
         self.found.clear()
         self._decided.clear()
+        self._refused_whos = None
         self._tallied = None
         self.grid.clear()
         self.people.clear()
@@ -590,6 +607,16 @@ class PlayersWindow(QMainWindow):
             else:
                 mine[s.path] = value
         self.decisions.put_many(self.folder, answers)
+        if value is True:                                  # "Yes, it's her" is the later word: a "not her" is taken back
+            for item in items:
+                s = self.found[item.data(KEY)]
+                if self._refusing(s.player.slug):
+                    try:
+                        key = refusals.picture_key(s.path)
+                        if key:
+                            refusals.store_for(s.path).allow(f"player:{s.player.slug}", [key])
+                    except OSError:
+                        pass
         self._tallied = None
         leaving = [i for i in items if not self._shown(self.found[i.data(KEY)])]     # answered out of this list
         staying = [i for i in items if self._shown(self.found[i.data(KEY)])]

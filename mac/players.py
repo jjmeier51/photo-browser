@@ -451,6 +451,25 @@ class Learnt:
             pass
 
     @staticmethod
+    def drop(slug: str, sources: Iterable[str]) -> int:
+        """Forgets the faces learnt for this player from these photos (the person said they aren't her): how
+        many went. The file is edited as it is — whatever model it was learnt with."""
+        gone = set(sources)
+        try:
+            doc = json.loads(Learnt.path().read_text(encoding="utf-8"))
+            rows = doc["faces"].get(slug, [])
+            kept = [r for r in rows if str(r.get("src")) not in gone]
+            if len(kept) == len(rows):
+                return 0
+            doc["faces"][slug] = kept
+            part = Learnt.path().with_suffix(".part")
+            part.write_text(json.dumps(doc), encoding="utf-8")
+            os.replace(part, Learnt.path())
+            return len(rows) - len(kept)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return 0
+
+    @staticmethod
     def count() -> int:
         return len(Learnt.load())
 

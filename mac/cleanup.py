@@ -27,7 +27,8 @@ from pathlib import Path
 from typing import Callable
 
 KEEP, FAVORITE, DELETE = "keep", "favorite", "delete"
-ANSWERS = (DELETE, KEEP, FAVORITE)
+NOT = "not"                       # in a folder named for someone: "this isn't her" — a mark too, acted on at the finish
+ANSWERS = (DELETE, KEEP, FAVORITE, NOT)
 KEPT_FOLDERS = 400                # the store forgets the folders gone longest without a clean-up past this many
 
 
@@ -58,12 +59,21 @@ class Store:
             rec = self._load()["folders"].get(_key(folder)) or {}
             return {str(p) for p in rec.get("reviewed") or []}, [str(p) for p in rec.get("delete") or []]
 
-    def put(self, folder: str, reviewed, delete) -> None:
+    def get_not(self, folder: str) -> list[str]:
+        """The items still marked "not her" (cleanup.NOT) from an earlier run."""
+        with self._lock:
+            rec = self._load()["folders"].get(_key(folder)) or {}
+            return [str(p) for p in rec.get("not") or []]
+
+    def put(self, folder: str, reviewed, delete, refused=()) -> None:
         with self._lock:
             folders = self._load()["folders"]
             reviewed, delete = sorted(set(reviewed)), list(dict.fromkeys(delete))
-            if reviewed or delete:
+            refused = list(dict.fromkeys(refused))
+            if reviewed or delete or refused:
                 folders[_key(folder)] = {"reviewed": reviewed, "delete": delete, "at": time.time()}
+                if refused:
+                    folders[_key(folder)]["not"] = refused
             else:
                 folders.pop(_key(folder), None)
             if len(folders) > KEPT_FOLDERS:
@@ -140,12 +150,13 @@ class Session:
         before, marked = kept.get(folder) if kept is not None else (set(), [])
         self.reviewed_before = before & here                 # (what's gone from the folder is forgotten)
         self.carried = [p for p in marked if p in here]      # marked on an earlier run, not acted on
-        skip = self.reviewed_before | set(self.carried)
+        self.carried_not = [p for p in (kept.get_not(folder) if kept is not None else []) if p in here]
+        skip = self.reviewed_before | set(self.carried) | set(self.carried_not)
         self.queue = [p for p in items if p not in skip]
         if shuffled:
             random.Random(seed).shuffle(self.queue)
         self.total_here = len(items)
-        self.answers: dict[str, str] = {p: DELETE for p in self.carried}
+        self.answers: dict[str, str] = {**{p: DELETE for p in self.carried}, **{p: NOT for p in self.carried_not}}
         self._ours: set[str] = set()                         # favorites this session put on (taken off if undone)
         self._undo: list[tuple[str, str]] = []               # (path, the answer it had)
 
@@ -193,6 +204,10 @@ class Session:
         """Everything marked for deletion, earlier runs' first."""
         return [p for p, a in self.answers.items() if a == DELETE]
 
+    def refused(self) -> list[str]:
+        """Everything marked "not her" — like `marked`, nothing has happened to these yet."""
+        return [p for p, a in self.answers.items() if a == NOT]
+
     def next_open(self, after: int) -> int:
         """The index in the queue of the next item with no answer, looking on from `after` and then from the
         start; -1 when every one has one."""
@@ -208,14 +223,16 @@ class Session:
         return {"total": len(self.queue), "decided": sum(1 for a in mine if a),
                 "left": sum(1 for a in mine if not a),
                 KEEP: mine.count(KEEP), FAVORITE: mine.count(FAVORITE), DELETE: len(self.marked()),
-                "carried": len(self.carried), "before": len(self.reviewed_before), "here": self.total_here}
+                NOT: len(self.refused()),
+                "carried": len(self.carried) + len(self.carried_not), "before": len(self.reviewed_before),
+                "here": self.total_here}
 
     # -- what's kept between runs
     def save(self) -> None:
         if self.store is None:
             return
         looked = self.reviewed_before | {p for p, a in self.answers.items() if a in (KEEP, FAVORITE)}
-        self.store.put(self.folder, looked, self.marked())
+        self.store.put(self.folder, looked, self.marked(), self.refused())
 
     def gone(self, paths) -> None:
         """These left the folder (moved to the Trash — here or from the viewer): nothing more is kept of them."""
@@ -225,6 +242,7 @@ class Session:
             self._ours.discard(p)
         self.queue = [p for p in self.queue if p not in gone]
         self.carried = [p for p in self.carried if p not in gone]
+        self.carried_not = [p for p in self.carried_not if p not in gone]
         self.reviewed_before -= gone
         self._undo = [(p, was) for p, was in self._undo if p not in gone]
         self.save()
@@ -236,5 +254,6 @@ class Session:
         self._ours.clear()
         self.reviewed_before = set()
         self.carried = []
+        self.carried_not = []
         if self.store is not None:
             self.store.put(self.folder, [], [])

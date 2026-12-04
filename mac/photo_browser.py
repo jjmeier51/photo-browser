@@ -725,6 +725,28 @@ _TAGS: shared_tags.TagStore | None = None
 _TAG_EVENTS: _TagEvents | None = None
 
 
+def tagged_by_hand(paths, tags) -> None:
+    """The person put these tags on these items themselves. If a photo among them was remembered as *not* the
+    person a tag names (refusals.py), that is taken back: the later word wins. Costs nothing unless something is
+    remembered for one of the tags."""
+    try:
+        import refusals
+        want = {refusals.fold(t) for t in tags}
+        by_store: dict[str, tuple] = {}
+        for p in paths:
+            st = refusals.store_for(p)
+            by_store.setdefault(str(st.file), (st, []))[1].append(p)
+        for st, mine in by_store.values():
+            whos = [who for who, theirs in st.tags_refused().items() if want & set(theirs)]
+            if not whos:
+                continue
+            keys = [k for k in (refusals.picture_key(p) for p in mine if os.path.isfile(p)) if k]
+            for who in whos:
+                st.allow(who, keys)
+    except Exception:  # noqa: BLE001 — remembering less never fails a tag
+        pass
+
+
 def tag_store() -> shared_tags.TagStore:
     """The tags on this Mac and every connected drive (one store for the whole app)."""
     global _TAGS
@@ -7785,11 +7807,13 @@ class Pane(QWidget):
                     out[q] = (list(tags), list(labels))
         return out
 
-    def _trashed(self, moved: list[tuple[str, str]], said: dict[str, tuple[list[str], list[str]]]) -> None:
+    def _trashed(self, moved: list[tuple[str, str]], said: dict[str, tuple[list[str], list[str]]],
+                 line: str | None = None, title: str | None = None, also=None) -> None:
         """Items just went to the Trash: says so, with Undo (Edit ▸ Undo, ⌘Z) putting them back where they
-        were — with the tags, Favorites and To AI they had."""
+        were — with the tags, Favorites and To AI they had. `line` / `title`: said instead (the move was part of
+        something larger); `also(back)`: the rest of that something, taken back with it."""
         n = len(moved)
-        line = f"Moved {n:,} item{'s' if n != 1 else ''} to the Trash."
+        line = line or f"Moved {n:,} item{'s' if n != 1 else ''} to the Trash."
         known = [(orig, there) for orig, there in moved if there]
         if not known:
             self._airdrop_noted(line)
@@ -7833,9 +7857,12 @@ class Pane(QWidget):
                 said_back += f" {taken:,} stayed in the Trash: something else has that name now."
             if gone:
                 said_back += f" {gone:,} {'is' if gone == 1 else 'are'}n't in the Trash any more."
+            if also is not None:
+                also(back)
+                tags_changed()
             return said_back
 
-        self._undoable("Move to Trash" if n == 1 else f"Move to Trash of {n:,} Items", undo, line)
+        self._undoable(title or ("Move to Trash" if n == 1 else f"Move to Trash of {n:,} Items"), undo, line)
 
     def _viewer_trash(self, paths: list[str]) -> bool:
         """The viewer's Move to Trash: asked first (over the viewer), as from the listing."""
@@ -7853,9 +7880,10 @@ class Pane(QWidget):
             return False
         return bool(self._trash_now(paths))
 
-    def _trash_now(self, paths: list[str]) -> list[str]:
+    def _trash_now(self, paths: list[str], line: str | None = None, title: str | None = None, also=None) -> list[str]:
         """To the Trash, already agreed to (the viewer's question, Clean Up's finish screen): each with its Live
-        Photo movie, said in a toast with Undo, tags and labels kept for the put-back. Returns the ones that went."""
+        Photo movie, said in a toast with Undo, tags and labels kept for the put-back. Returns the ones that went.
+        `line`, `title`, `also`: see `_trashed`."""
         paths = with_live_movies(paths)                   # a Live Photo's movie goes with its photo
         said = self._said_about(paths)
         went = [(p, MainWindow.trash_to(Path(p))) for p in paths]
@@ -7869,8 +7897,133 @@ class Pane(QWidget):
         sizer().clear()
         self.refresh_results()
         if moved:
-            self._trashed([(p, there or "") for p, there in went if there is not None], said)
+            self._trashed([(p, there or "") for p, there in went if there is not None], said, line, title, also)
         return moved
+
+    # -- Not Her (refusals.py): a photo out of a person's folder, and remembered
+    def person_of(self, paths: list[str]):
+        """The person whose folder every one of these files is in (refusals.Person) — None when they aren't all
+        files in one person's folder."""
+        import refusals
+        if not paths or not all(os.path.isfile(p) for p in paths):
+            return None
+        found = None
+        for folder in {os.path.dirname(os.path.abspath(p)) for p in paths}:
+            person = refusals.person_for(folder) or refusals.person_for(folder, tag_store().names())
+            if person is None or (found is not None and person.who != found.who):
+                return None
+            found = person
+        return found
+
+    @staticmethod
+    def _person_of_folder(folder: str):
+        import refusals
+        return refusals.person_for(folder) or refusals.person_for(folder, tag_store().names())
+
+    def not_her(self, paths: list[str], ask: bool = True) -> list[str]:
+        """Not <Name> — Remove and Remember: these photos are in a folder named for someone and aren't that
+        person. They go to the Trash, her tag comes off them and off every copy of them that carries it (a copy in
+        another folder of hers goes to the Trash as well), and the pictures are remembered as not her
+        (refusals.py) — Identify Players, Find Jersey Number and the Nebraska downloader won't bring them back.
+        One undo puts all of it back. Returns the ones that went."""
+        import refusals
+        paths = list(dict.fromkeys(os.path.abspath(p) for p in paths))
+        person = self.person_of(paths)
+        if person is None:
+            return []
+        store = refusals.store_for(person.folder)
+        ts = tag_store()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            found = {p: e for p, e in ((p, refusals.entry_of(p, store.base)) for p in paths) if e is not None}
+            her_tags = [t for t in ts.names() if person.has_tag(t)]
+            tagged = list(dict.fromkeys(q for t in her_tags for q in ts.files_with(t)))
+            same = refusals.copies(found.values(), tagged, but=paths)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not found:
+            return []
+        hers_too = [q for q in same if (refusals.person_for(q) or refusals.person_for(q, her_tags)) is not None
+                    and (refusals.person_for(q) or refusals.person_for(q, her_tags)).who == person.who]
+        elsewhere = [q for q in same if q not in hers_too]
+        n = len(found)
+        if ask:
+            box = QMessageBox(QApplication.activeWindow() or self.window())
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle(f"Not {person.label}")
+            box.setText(f"Remove “{os.path.basename(paths[0])}” from {person.label}?" if n == 1
+                        else f"Remove these {n:,} photos from {person.label}?")
+            more = ""
+            if elsewhere:
+                more += f" and off {len(elsewhere):,} cop{'ies' if len(elsewhere) != 1 else 'y'} in other folders"
+            if hers_too:
+                more += (f"; {len(hers_too):,} cop{'ies' if len(hers_too) != 1 else 'y'} in another folder of hers "
+                         f"go{'es' if len(hers_too) == 1 else ''} to the Trash too")
+            tag_said = " / ".join(f"“{t}”" for t in her_tags) or "her tag"
+            box.setInformativeText(
+                f"{'It goes' if n == 1 else 'They go'} to the Trash (and can be put back). The tag {tag_said} comes "
+                f"off {'it' if n == 1 else 'them'}{more}, and {'it is' if n == 1 else 'they are'} remembered as not "
+                f"{person.first}: identifying players or jersey numbers, and downloading, won't bring "
+                f"{'it' if n == 1 else 'them'} back as hers.")
+            go = box.addButton("Remove and Remember", QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(go)
+            box.exec()
+            if box.clickedButton() is not go:
+                return []
+        try:
+            store.add(person, found.values())
+        except OSError as e:
+            QMessageBox.warning(self.window(), f"Not {person.label}", f"Couldn't keep the note on the drive: {e}")
+            return []
+        going = list(found) + hers_too
+        off: dict[str, list[str]] = {}                     # her tag → what it came off (for the way back)
+        for q in going + elsewhere:
+            for t in ts.tags(q, fresh=False):
+                if person.has_tag(t):
+                    off.setdefault(t, []).append(q)
+        try:
+            for t, qs in off.items():
+                ts.remove(qs, [t])
+        except OSError:
+            pass
+        if person.slug:                                    # what her face was taught from these is forgotten
+            try:
+                import players
+                players.Learnt.drop(person.slug, going + elsewhere)
+            except Exception:  # noqa: BLE001
+                pass
+        record, keys = None, []
+        try:                                               # the downloader: taken out on purpose, not to be fetched again
+            import nebraska_volleyball as nv
+            home = nv.home(person.folder)
+            if home and os.path.isfile(os.path.join(home, nv.RECORD)):
+                record = nv.Record(home)
+                keys = record.keys_named({os.path.basename(q) for q in going if q.startswith(home.rstrip(os.sep) + os.sep)})
+                if record.set_removed(keys):
+                    record.save()
+        except Exception:  # noqa: BLE001
+            record, keys = None, []
+        tags_changed()
+
+        def also(_back: list[str]) -> None:                # with the photos back from the Trash: the rest, undone
+            try:
+                store.allow(person.who, [e.key for e in found.values()])
+                for t, qs in off.items():
+                    ts.add([q for q in qs if os.path.exists(q)], [t])
+                if record is not None and keys and record.set_removed(keys, False):
+                    record.save()
+            except OSError:
+                pass
+        line = (f"Removed {n:,} photo{'s' if n != 1 else ''} from {person.label} — remembered as not {person.first}."
+                + (f" Her tag came off {len(elsewhere):,} cop{'ies' if len(elsewhere) != 1 else 'y'} elsewhere."
+                   if elsewhere else ""))
+        went = self._trash_now(going, line, f"Not {person.label}" if n == 1 else f"Not {person.label} ({n:,} Photos)",
+                               also)
+        if not went:                                       # nothing could be moved: the note alone would mislead
+            also([])
+            tags_changed()
+        return went
 
     # -- Clean Up (cleanup.py, cleanup_window.py): the iPhone's Randomized Clean Up
     def clean_up(self, folder: str | None = None) -> None:
@@ -7913,7 +8066,8 @@ class Pane(QWidget):
             view=lambda items, start, tri: self.view_media(start, among=items, triage=tri),
             trash=self._trash_now, is_favorite=lambda p: "favorite" in labels_of(p), set_favorite=favorite,
             thumb=thumb, thumbs_ready=THUMBS.ready if THUMBS is not None else None, skip=skip,
-            note=self._airdrop_noted, parent=self.window())
+            note=self._airdrop_noted, parent=self.window(),
+            person=self._person_of_folder, not_her=lambda paths: self.not_her(paths, ask=False))
         run = cleanup_window.CleanupRun(folder, hooks)
         _CLEANUPS.append(run)
         run.ended.connect(lambda r=run: _CLEANUPS.remove(r) if r in _CLEANUPS else None)
@@ -10229,6 +10383,10 @@ class Pane(QWidget):
         ai = bool(paths) and all("ai" in labels_of(p) for p in paths)
         menu.addAction(glyph("sparkles", THEME.secondary, 16), "Remove To AI" if ai else "To AI",
                        lambda: self.set_label(paths, "ai", not ai)).setShortcut(QKeySequence("Ctrl+Shift+A"))
+        person = self.person_of(paths)                     # in a folder named for someone: "this isn't her"
+        if person is not None:
+            menu.addAction(glyph("trash", THEME.secondary, 16), f"Not {person.first} — Remove and Remember…",
+                           lambda: self.not_her(paths))
 
     def set_label(self, paths: list[str], label: str, on: bool) -> int:
         """Favorites / unfavorites (or To AI) the items; the iPhone app picks it up from the drive."""
@@ -10280,6 +10438,8 @@ class Pane(QWidget):
         except OSError as e:
             QMessageBox.warning(self.window(), "Tags", f"Couldn't save the tag: {e}")
             return 0
+        if on:
+            tagged_by_hand(items, [tag])
         tags_changed()
         self.grid.viewport().update()
         self.list.viewport().update()
@@ -10482,6 +10642,8 @@ class Pane(QWidget):
             except OSError as e:
                 QMessageBox.warning(self.window(), "Tags", f"Couldn't save the tags: {e}")
                 return
+            if not remove:
+                tagged_by_hand(targets, [name])
             tags_changed()
             what = f"{n:,} item{'s' if n != 1 else ''}"
             if not n:
@@ -10759,7 +10921,7 @@ class TagDialog(QDialog):
         if all_on:
             self._apply(lambda: tag_store().remove(self.files, [name]))
         else:
-            self._apply(lambda: tag_store().add(self.files, [name]))
+            self._apply(lambda: (tag_store().add(self.files, [name]), tagged_by_hand(self.files, [name]))[0])
 
     def _return(self) -> None:
         if self.completer.popup().isVisible():
@@ -10769,7 +10931,7 @@ class TagDialog(QDialog):
             self.accept()                                  # an empty field: Return is Done
             return
         self.field.clear()
-        self._apply(lambda: tag_store().add(self.files, tags))
+        self._apply(lambda: (tag_store().add(self.files, tags), tagged_by_hand(self.files, tags))[0])
 
     def _clear(self) -> None:
         if len(self.files) > 1 and QMessageBox.question(

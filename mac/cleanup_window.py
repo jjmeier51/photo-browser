@@ -43,6 +43,8 @@ class CleanupHooks:
     skip: Callable[[str], bool] | None = None                # not an item of its own (a Live Photo's movie)
     note: Callable[[str], None] | None = None                # a line for the main window
     parent: QWidget | None = None
+    person: Callable[[str], object | None] | None = None     # the person a folder is named for (refusals.Person)
+    not_her: Callable[[list[str]], list[str]] | None = None  # "not her", agreed to: → the ones that went
 
 
 def _s(n: int, one: str, many: str | None = None) -> str:
@@ -86,6 +88,12 @@ class CleanupRun(QObject):
         self.alive = True
         self._gather: _Gather | None = None
         self._asking = False
+        self.person = None                                # the person this folder is named for, when it is
+        if hooks.person is not None and hooks.not_her is not None:
+            try:
+                self.person = hooks.person(folder)
+            except Exception:  # noqa: BLE001 — without it, it's an ordinary Clean Up
+                self.person = None
 
     # -- starting (and starting again with other options)
     def start(self) -> None:
@@ -133,8 +141,14 @@ class CleanupRun(QObject):
 
     def _open(self, start: str) -> None:
         import media_viewer
+        extra = None
+        if self.person is not None:                       # a person's folder: a fourth answer, "this isn't her"
+            first = self.person.first
+            extra = (C.NOT, f"Not {first}",
+                     f"This isn't {first}: marked — at the finish it goes to the Trash, her tag comes off it and "
+                     f"its copies, and it's remembered as not her (N)", f"marked as not {first}")
         tri = media_viewer.Triage(state=self._state, decide=self._decide, undo=self._undo, counts=self._counts,
-                                  done=self.done, menu=self._menu, title="Clean Up")
+                                  done=self.done, menu=self._menu, title="Clean Up", extra=extra)
         self.viewer = self.hooks.view(list(self.session.queue), start, tri)
         if self.viewer is None:
             self._end()
@@ -207,7 +221,7 @@ class CleanupRun(QObject):
         if self._asking or self.session is None:
             return
         n = self.session.counts()
-        if not n[C.DELETE] and n["left"]:                 # nothing to act on: just stop here for now
+        if not n[C.DELETE] and not n[C.NOT] and n["left"]:        # nothing to act on: just stop here for now
             self._say(f"Clean Up paused — {_s(n['decided'], 'item')} looked at, {n['left']:,} to go. "
                       "It picks up here next time.")
             self._close_viewer()
@@ -218,18 +232,22 @@ class CleanupRun(QObject):
     def _finish(self, all_done: bool) -> None:
         self._asking = True
         try:
-            box = Finish(self.session, self.hooks, all_done, self.viewer or self.hooks.parent)
+            box = Finish(self.session, self.hooks, all_done, self.viewer or self.hooks.parent, self.person)
             box.exec()
             choice, chosen = box.choice, box.chosen()
         finally:
             self._asking = False
         name = os.path.basename(self.folder) or self.folder
         if choice == "trash":
-            marked = self.session.marked()
-            for p in marked:                                  # unticked on the finish screen: kept after all
+            marked, refused = self.session.marked(), self.session.refused()
+            for p in marked + refused:                        # unticked on the finish screen: kept after all
                 if p not in chosen:
                     self.session.decide(p, C.KEEP, remember=False)
-            went = self.hooks.trash(list(chosen)) if chosen else []
+            plain = [p for p in chosen if p in set(marked)]
+            not_her = [p for p in chosen if p in set(refused)]
+            went = self.hooks.trash(plain) if plain else []
+            if not_her and self.hooks.not_her is not None:    # (the finish screen was the asking)
+                went = list(went) + list(self.hooks.not_her(not_her))
             self.session.gone(went)
             stuck = len(chosen) - len(went)
             if stuck:
@@ -246,8 +264,8 @@ class CleanupRun(QObject):
             self.viewer.show_current()
         else:                                             # Not Now / Done / closed: marks stay with the folder
             n = self.session.counts()
-            if n[C.DELETE]:
-                self._say(f"Clean Up: {_s(n[C.DELETE], 'item')} in “{name}” still marked for the Trash — "
+            if n[C.DELETE] or n[C.NOT]:
+                self._say(f"Clean Up: {_s(n[C.DELETE] + n[C.NOT], 'item')} in “{name}” still marked for the Trash — "
                           "they're there next time. Nothing was deleted.")
             self._close_viewer()
             self._end()
@@ -265,15 +283,18 @@ class CleanupRun(QObject):
 class Finish(QDialog):
     """The finish screen (module notes). `choice`: "trash", "continue", "again" or "" (Not Now / Done)."""
 
-    def __init__(self, session: C.Session, hooks: CleanupHooks, all_done: bool, parent=None) -> None:
+    def __init__(self, session: C.Session, hooks: CleanupHooks, all_done: bool, parent=None, person=None) -> None:
         super().__init__(parent)
         self.session, self.hooks = session, hooks
+        self.person = person
         self.choice = ""
         name = os.path.basename(session.folder) or session.folder
         self.setWindowTitle("Clean Up")
         self.setModal(True)
         n = session.counts()
-        marked = session.marked()
+        refused = session.refused()
+        self._not = set(refused)                           # the ones marked "not her": remembered too, at the press
+        marked = session.marked() + refused
         v = QVBoxLayout(self)
         v.setContentsMargins(20, 18, 20, 16)
         v.setSpacing(10)
@@ -284,6 +305,8 @@ class Finish(QDialog):
         if n[C.FAVORITE]:
             bits.append(_s(n[C.FAVORITE], "favorite"))
         bits.append(f"{n[C.DELETE]:,} marked for the Trash")
+        if refused:
+            bits.append(f"{len(refused):,} not {person.first if person is not None else 'her'}")
         if n["left"]:
             bits.append(f"{n['left']:,} still to look at")
         self.summary = QLabel(" · ".join(bits) + (f"  ({n['carried']:,} marked last time)" if n["carried"] else ""))
@@ -304,7 +327,8 @@ class Finish(QDialog):
         self._rows: dict[str, QListWidgetItem] = {}
         for p in marked:
             it = QListWidgetItem(self._icon(p), os.path.basename(p))
-            it.setToolTip(p)
+            it.setToolTip(p + (f"\nNot {person.first if person is not None else 'her'}: remembered, and her tag "
+                                   "comes off its copies" if p in self._not else ""))
             it.setFlags(Qt.ItemFlag.ItemIsEnabled)             # (ticked by a click anywhere on the tile — `_clicked`)
             it.setCheckState(Qt.CheckState.Checked)
             it.setData(Qt.ItemDataRole.UserRole, p)
@@ -389,9 +413,13 @@ class Finish(QDialog):
         self.trash.setVisible(bool(self._rows))
         kept = len(self._rows) - n
         if self._rows:
+            m = sum(1 for p in self.chosen() if p in self._not)
+            first = self.person.first if self.person is not None else "her"
+            also = (f" {m:,} of them {'is' if m == 1 else 'are'} remembered as not {first}, and her tag comes off "
+                    f"{'its' if m == 1 else 'their'} copies in other folders." if m else "")
             self.hint.setText((f"{_s(n, 'item')} will go to the Trash" + (f"; {kept:,} unticked will be kept" if kept else "")
-                               + ". Click any to change your mind — nothing here has been deleted yet, and the "
-                                 "Trash can put them back."))
+                               + "." + also + " Click any to change your mind — nothing here has been deleted yet, "
+                                              "and the Trash can put them back."))
 
     def _choose(self, what: str) -> None:
         self.choice = what
