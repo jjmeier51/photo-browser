@@ -475,6 +475,21 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   `.instagram.json` / `.facebook.json` is the shared record** (`SocialRecord.swift` / `social.Record`):
   both apps read its ids into "already downloaded" and merge theirs in after a run, so neither re-downloads
   the other's posts — or ones deleted since. `docs/feature-notes.md` §7.4e.
+- **Threads profiles in Photo Browser for Mac** (Mac only) — right-click a folder ▸ Download ▸ Download Threads
+  Profile… (`mac/threads_downloader.py`, `mac/threads.py`): every photo and video a profile posted. **It asks Threads
+  nothing itself** (the Depop way, not the Instagram API way): a browser the person signs in to, `fanfix.HOOK_JS`
+  keeping what the page loads, `threads.Reader` looking for anything shaped like a post — an Instagram media object,
+  read with `instagram.media`, **told by what it holds, never its type number**. Only posts whose own `user` is the
+  profile's (replies' parents, quoted posts and suggestions aren't; reposts only if ticked, into `Reposts/`). Tabs
+  are read from the page's own links and gone through Media → Threads → Replies, one scroll step per 1.5 s tick; a
+  tab ends when it stops giving (`Reader.every`, the scroll no longer moving) or at `SEEN_RUN` posts in a row
+  already known. Into `<folder>/Threads/<handle>/<code>[_n].jpg|mp4` (**not** `<folder>/<handle>` — the Instagram
+  folder), tagged "threads", record `.threads.json` (a post is recorded only when all its files are in; `walked` =
+  gone through to the end, what lets later runs stop early). File requests name the app (`threads.HEAD`), never a
+  browser; refused ones go by the window's browser. Parsing is on the one reading thread — never touch the `Reader`
+  from the window while `parsing`. Save Page Report writes the **layout** of what the page loaded
+  (`threads.shape`), never values. **Never run against Threads** — the tab addresses, the signed-out wall and the
+  data's exact shape are unconfirmed. §7.4l.
 - **TikTok in Photo Browser for Mac too** — right-click a folder ▸ Download ▸ Download TikTok Profile… / Get New TikTok Videos
   (`mac/tiktok.py`, `mac/tiktok_downloader.py` — a port of `TikTokService`: tikwm, the same `<post id>.mp4` /
   `_<n>.jpg` names in the same `@handle` folder; a Cloudflare block is answered in a small browser in the window).

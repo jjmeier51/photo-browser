@@ -6241,6 +6241,94 @@ browser and build their gallery by script) — all 33 photos, 12 photos in fligh
 three browsers reading at once, the record whole with every photo and gallery, about 8 s instead of the serial ~15;
 the earlier window test passes unchanged. Not run against the real sites.
 
+### 7.4l Threads profiles in Photo Browser for Mac — `mac/threads.py`, `mac/threads_downloader.py` (Dec 4, 2026)
+
+**Asked for:** "add the ability to download all photos/videos from a Threads profile as well."
+
+Mac only (the iPhone app has no Threads downloader). Right-click a folder ▸ Download ▸ **Download Threads
+Profile…** (File ▸ Download ▸ too; on a folder that already holds one it reads "Get New Threads Posts from
+@handle…"). **Never run against Threads** — written from what is publicly known of its data and tested on a
+pretend site; expect a round of fitting (Save Page Report… is there for it).
+
+**How it reads a profile — the Depop / Fanfix way, not the Instagram API way.** Nothing here asks Threads
+anything. The window holds a real browser with its own lasting profile ("threads"); the person signs in there
+(Threads shows only a profile's first posts to someone signed out). `fanfix.HOOK_JS` is put into every page and
+keeps a copy of each data answer the page itself receives — the data written into the page
+(`<script type="application/json">`) and the answers to its own requests as it's scrolled (Meta's `for (;;);`
+guard and several-documents-in-one answers are `fanfix.documents`' business). `threads.Reader.read_text` looks
+through those for **things shaped like a post**, wherever they are and whatever address they came from. A Threads
+post is an Instagram media object — `code`, `pk`, `taken_at`, `user.username`, `caption.text`,
+`image_versions2.candidates`, `video_versions`, `carousel_media`, `text_post_app_info.share_info` — so
+`instagram.media` picks the best of each (largest photo; best video, DASH halves when better). **What a post is
+comes from what it holds, not its type number**: `carousel_media` → several, `video_versions` → a video, picture
+candidates → a photo, none → words only, nothing to download.
+
+**Only the profile's own posts.** A profile's pages load other people's posts too (the post a reply answers, a
+quoted post, suggestions). A post is taken when its own `user` is the profile's — by name, else by number (learnt
+from its posts, kept in the record); a post that names no one is taken only on the profile's own listings (main,
+Media), never among replies. `posts_in` stops at the outermost post, so a quoted or passed-on post inside another
+is never a find of its own. **Reposts** are off unless ticked: then the profile's (empty) repost gives the post it
+passed on (`share_info.reposted_post`), or the Reposts tab's own listing does, into `Reposts/` inside the profile's
+folder under the original poster's name.
+
+**The run** (`ThreadsWindow`, a timer every 1.5 s — one scroll step per tick, `fanfix.SCROLL_JS`, the pace the
+Instagram page visits use):
+1. the profile's main page is opened and left to settle; its **tab links are read from the page**
+   (`STATE_JS` → `tabs_shown`: anything of the form `/@handle/word`), not assumed. No links at all → the usual
+   addresses for Media and Replies are tried and dropped quietly if the page doesn't stay on them (`guessed`);
+2. tabs in the order **Media → Threads → Replies (→ Reposts)**. Media first because it holds only posts with
+   pictures — the fewest pages for the most files;
+3. a tab ends when it stops giving: `IDLE_TICKS` (8) steps in which the scroll didn't move, the scrolled part grew
+   no taller, and no post not met before arrived (`Reader.every` — anyone's, words-only too, so a long run of text
+   posts isn't mistaken for the end, and a page's own polling isn't mistaken for news);
+4. or **earlier, at posts already known**: `SEEN_RUN` (30) posts with pictures in a row that were downloaded
+   before or met in an earlier tab (`Reader.begin_tab` / `enough`). Allowed on every tab of a later run; on a
+   first run only after some tab has been read to its very end (so on a first run Media is read whole, and
+   Threads then stops as soon as it shows nothing Media didn't). "Go through the whole profile again" turns it
+   off;
+5. downloads run alongside (4 lanes, `social.settle` — the Instagram path: WebP/HEIC → the JPEG its name says,
+   date / caption / poster / "Threads" keyword by ExifTool, file dates, never over a file that's there).
+
+Answers are parsed on one reading thread (`reads`, a pool of 1 — the `Reader` isn't shared), never on the
+window's; `begin_tab` is only called when no parse is in flight.
+
+**Things the page may do, and what the window does**: a check or `/login` → says so and waits (never answers
+it); the page leaves Threads altogether (signing in "with Instagram" does) → waits, reloads nothing; back on
+Threads but not on the tab (the home feed after a sign-in) → the tab is opened again, three times at most; while
+it's elsewhere, answers are read by the strictest rule (only posts naming the profile as poster). A tab that ends
+while the page shows a sign-in link is logged once and the profile is **not** marked gone through.
+
+**Files and the record.** `<folder>/Threads/<handle>/<code>.jpg`, `<code>_1.jpg`, `_2.mp4`… — numbered by place in
+the post whichever kinds are ticked, so a name always means the same picture. Not `<folder>/<handle>`: that's
+where the same person's Instagram posts are, under look-alike names. `.threads.json` (`social.Record`,
+`photobrowser-threads`): `handle`, `user_id`, `downloaded` (post keys), `walked` (when the profile was last gone
+through to the end — what lets later runs stop early). **A post goes into the record only when every one of its
+files is in** (`left`), so a carousel cut short is finished next time; a file deleted on purpose isn't fetched
+again. `walked` isn't set after a stop, a sign-in wall, a tab that wouldn't open, or a failed file other than a
+404/410. Tagged "threads" (+ "upscaled"); saved every 60 s.
+
+**Requests for files** say what they are (`threads.HEAD`: the app's name — never a browser's) and carry no
+cookie; a file the picture server won't give to that is downloaded by the window's own browser
+(`fx._Job` / `page().download`, as Depop does) and from then on all are.
+
+**Save Page Report…** writes `threads-page-report-<time>.json` to the logs folder: for each answer the page
+loaded, where it came from (host + path, no query), and the **layout** of its posts (`threads.shape`: keys, kinds
+of value, lengths — never a value, so no words, addresses or tokens from the signed-in page). That file is what
+to send when a profile comes up empty.
+
+Tested: `t_core` (73 checks — handles, tabs, media by shape, ownership, replies / quotes / reposts, odd shapes,
+"enough", names, the record, the report holding no values) and the window offscreen against a pretend Threads
+(tabs as links, first posts in a data blob, the rest by `for (;;);`-guarded and plain answers on scroll, a
+polling request, one photo only a browser gets): 76 files from 56 posts, nothing of anyone else's; a later run
+takes the 2 new posts in 10 data requests instead of 14+; whole-again re-reads everything and re-fetches nothing;
+reposts; signed out then signed in (landing on the home feed once); stop part-way then again; photos only.
+
+**Not known until it meets the real site:** whether the posts really arrive in these shapes on today's Threads;
+whether the tabs are plain links at `/@handle/media`, `/replies`, `/reposts`; what the signed-out wall looks like
+(the rule is only "a link to /login is on the page"); how fast Threads tolerates being scrolled; whether the
+picture server serves a client that names itself (the browser fallback is there if not). Meta's terms don't allow
+automated collecting — this reads only what the person's own signed-in browser is shown, at a person's pace.
+
 ### 7.4i Google Drive in Photo Browser for Mac — `mac/gdrive.py`, `mac/gdrive_window.py` (Nov 20, 2026)
 
 **Asked for:** "similar to the iOS app, add a Google Drive downloader… one or more files or complete folders… It

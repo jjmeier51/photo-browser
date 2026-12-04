@@ -300,7 +300,7 @@ Everything Photo Browser for Mac does is in its menus, acting on the pane you're
   Duplicates…, **Edit Photo… ⌘E**, **Paste Edits…**, **Make Collage…**, then
   the tools in groups: **Adjust ▸** (Crop, Rotate, Convert WebP to JPEG), **Retouch ▸** (AI Upscale 2×, Restore and Upscale to PNG, Erase
   Area, Remove Watermark, Remove Objects), **Video ▸** (**Stitch Videos**, Export All Frames, Upscale Video), **CapCut ▸**, **AI ▸** (Edit / Create with AI, Astria.ai Browser, Make AI Model, AI Models),
-  **Download ▸** (SimpCity, Instagram, Facebook, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net, Nebraska Volleyball Photos).
+  **Download ▸** (SimpCity, Instagram, Facebook, Threads, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net, Nebraska Volleyball Photos).
 - **Window** — Minimize, Zoom, Bring All to Front, and every viewer and tool window that's open. A click on the
   app's Dock icon does the same as Bring All to Front: every window — Edit with AI, viewers, downloaders —
   comes in front of other apps' windows.
@@ -1742,6 +1742,31 @@ folder, and Drive gives less about its dates that way).
 
 This is different from the iPhone app, which shows Drive in a browser inside the app. On the Mac, Google's own
 sign-in in your own browser is the supported way, so that's what's used.
+
+### Download a Threads profile (`threads_downloader.py`, `threads.py`)
+
+Right-click a folder ▸ Download ▸ **Download Threads Profile…** (also File ▸ Download ▸).
+
+1. Type the profile's name (`@jane`) or paste its link, and press **Open**.
+2. **Sign in to Threads in the page on the left.** Threads shows only a profile's first few posts to someone who
+   isn't signed in. The sign-in is remembered for next time.
+3. Press **Download**. The window goes through the profile's tabs — Media, Threads, Replies — scrolling each the
+   way you would, and every photo and video the profile posted comes down as the page loads it.
+
+- **Where they go**: `<the folder>/Threads/<handle>`, named for their post (`C8H5FiCtESk.jpg`; a post with several
+  is `…_1.jpg`, `…_2.mp4`…), dated with the post's own date, with its words inside the file, tagged **threads**.
+- **Only the profile's own posts** — not the post a reply answers, not a post it quotes. **Reposts too** adds the
+  posts it passed on, in a `Reposts` folder.
+- **Largest size**: the biggest version of each photo Threads has, and the best video.
+- **Next time** it's "Get New Threads Posts from @handle…": each tab stops once it reaches posts you already
+  have, so it's quick. A photo you deleted isn't fetched again. **Go through the whole profile again** re-reads
+  everything (for anything a stopped run missed).
+- **Photos / Videos** boxes pick which; **Upscale photos 2×** enlarges each photo as it arrives.
+- If Threads asks something in the page (a check, a sign-in), answer it there — the download carries on by itself.
+- **If a profile comes up empty**, press **Save Page Report…** and send that file: it holds the layout of what the
+  page loaded, none of its contents. This downloader has not been run against Threads itself yet.
+
+Mac only — the iPhone app doesn't have it.
 
 ### Download every Nebraska Volleyball photo (`nebraska_volleyball_window.py`, `nebraska_volleyball.py`)
 

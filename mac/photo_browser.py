@@ -1039,6 +1039,37 @@ def open_depop(folder: str, parent: QWidget | None = None) -> None:
     win.show()
 
 
+_THREADS_WINDOWS: list = []
+
+
+def threads_label(folder: str) -> str:
+    """The menu line: "Get New Threads Posts from @handle…" on a folder a profile was downloaded into."""
+    try:
+        import threads
+        handle = threads.handle_of_folder(folder)
+        return f"Get New Threads Posts from @{handle}…" if handle else "Download Threads Profile…"
+    except Exception:  # noqa: BLE001 — a folder that can't be read still gets its menu
+        return "Download Threads Profile…"
+
+
+def open_threads(folder: str, parent: QWidget | None = None) -> None:
+    """Right-click a folder ▸ Download ▸ "Download Threads Profile…": a Threads profile in a browser the person signs
+    in to, its tabs gone through and every photo and video it posted downloaded (threads_downloader.py)."""
+    try:
+        import threads_downloader
+    except ImportError as e:
+        QMessageBox.information(parent, "Download Threads Profile", f"This needs Qt WebEngine, which isn't installed here ({e}). "
+                                f"Quit {app_identity.APP_NAME} and open “{app_identity.APP_NAME}.command” again — it "
+                                "installs it.")
+        return
+    win = threads_downloader.ThreadsWindow(folder, tags=tag_store())
+    win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    win.finished.connect(lambda _dest, files: files and tags_changed())
+    win.destroyed.connect(lambda _=None, w=win: _THREADS_WINDOWS.remove(w) if w in _THREADS_WINDOWS else None)
+    _THREADS_WINDOWS.append(win)
+    win.show()
+
+
 _WEAREHAIRY_WINDOWS: list = []
 
 
@@ -9677,6 +9708,7 @@ class Pane(QWidget):
             dl.addAction("Get Reaction Scores", lambda: open_simpcity(scored, self.window(), scores_only=True))
         for kind in ("instagram", "facebook"):
             dl.addAction(social_label(folder, kind), lambda _=False, kind=kind: open_social(kind, folder, self.window()))
+        dl.addAction(threads_label(folder), lambda: open_threads(folder, self.window()))
         dl.addAction(tiktok_label(folder), lambda: open_tiktok(folder, self.window()))
         dl.addAction(fanfix_label(folder), lambda: open_fanfix(folder, self.window()))
         dl.addAction(depop_label(folder), lambda: open_depop(folder, self.window()))

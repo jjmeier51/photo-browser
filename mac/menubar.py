@@ -627,6 +627,9 @@ def install(win, sf) -> None:
         folder_target)
     act(dl, "Download Facebook Profile…", lambda: sf.open_social("facebook", folder_target(), win), None,
         folder_target)
+    act(dl, "Download Threads Profile…", lambda: sf.open_threads(folder_target(), win), None, folder_target,
+        "Every photo and video a Threads profile posted, into its own folder here — read from the profile's page "
+        "in a browser you sign in to")
     act(dl, "Download TikTok Profile…", lambda: sf.open_tiktok(folder_target(), win), None, folder_target,
         "A TikTok profile's videos, watermark-free, into its @handle folder (the iPhone app's) — with every "
         "video's like count read again")
