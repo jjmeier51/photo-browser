@@ -272,7 +272,7 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 42 drawings + 55 wordmark stickers): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 58 drawings + 55 wordmark stickers): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
@@ -313,13 +313,19 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
 - **Eight more girls winking and blowing a kiss** (`kiss_girl` in the generator: skin, hair colour, a
   back-hair style — long, waves, bob, straight, pigtails, puffs, buns, ponytail — a fringe, eye and lip
   colours, and extras: bow, flower, hoops, studs, pearls, freckles, beauty mark, horns, halo; `mirror`
-  turns her the other way). Add another by adding a `cheeky(...)` line and raising `CHEEKY_DRAWN`
-  (the pictures are slotted in before that many drawings). Our own drawings, not anyone's characters.
+  turns her the other way). Our own drawings, not anyone's characters.
 - **Twelve with their tongues out** (`kiss_girl(…, mouth="tongue")`: an open laughing mouth, teeth, the
   tongue over the lower lip leaning left, right or straight — `lean`; sparkles instead of hearts; `eyes`
   "wink", "open" or "squeezed"). The girls are now one list, `GIRLS` (key, name, look): the first eight
   make the winking set, all twelve the tongue set — the eight, the first brunette, and three more
-  (lilac waves, ginger bob, headband). A new girl is a line there (and `CHEEKY_DRAWN`).
+  (lilac waves, ginger bob, headband). A new girl is a line there.
+- **Lace and swimwear** (16): lace bras in red, white and lilac; lace thongs in black, white and lilac;
+  red and black lace sets; a lace bralette; a polka-dot set; a string bikini top, side-tie bottoms, a
+  dotted string bikini, a one-piece, a retro polka-dot two-piece and a striped bandeau bikini. Lace is
+  drawn, not a texture: `lace(shape, colour)` lays small rings in staggered rows wherever a ring fits
+  inside the shape (`_spots` — a point-in-shape test done in the generator, since the shape format has
+  no clipping), `dotted` does the same with polka dots, and `scallops` puts half-moons along an edge
+  (drawn before the piece, so only their outer halves show). A lace sticker is 120–300 shapes.
 - **22 festive fonts** ship with the app (`PhotoBrowser/Fonts/*.ttf`: Mountains of Christmas, Festive,
   Great Vibes, Berkshire Swash, Emilys Candy, Snowburst One, Cinzel Decorative, Spicy Rice… — open
   licences, SIL OFL 1.1 or Apache 2.0, printed in `Fonts/FestiveFonts-Licenses.txt`, which must stay

@@ -633,6 +633,178 @@ def thong(c=PINK, trim=BLUSH, tie=HOT):
             poly("#FFFFFF33", [(-0.3, -0.2), (-0.08, -0.2), (-0.04, 0.4)])] + put(bow(tie, tie), 0, -0.28, 0.15)
 
 
+# --- lace, prints and swimwear
+
+def _inside(x, y, pts):
+    hit = False
+    for i in range(len(pts)):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % len(pts)]
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            hit = not hit
+    return hit
+
+
+def _spots(pts, step, room):
+    """Places inside a shape, in staggered rows `step` apart, each with `room` clear on every side."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    out, row, y = [], 0, min(ys) + step / 2
+    while y < max(ys):
+        x = min(xs) + (step / 2 if row % 2 else step)
+        while x < max(xs):
+            if all(_inside(x + dx, y + dy, pts) for dx, dy in ((room, 0), (-room, 0), (0, room), (0, -room))):
+                out.append((x, y))
+            x += step
+        y += step * 0.86
+        row += 1
+    return out
+
+
+def lace(pts, c, step=0.125, r=0.046):
+    """A lace pattern over a shape: small rings with a dot in each, in staggered rows."""
+    out = []
+    for (x, y) in _spots(pts, step, r * 1.15):
+        ring = ellipse_pts(x, y, r, r, 0.0, 8)
+        out += [stroke(c, ring + [ring[0]], 0.016), circle(c, x, y, r * 0.3)]
+    return out
+
+
+def dotted(pts, c, step=0.16, r=0.035):
+    return [circle(c, x, y, r) for (x, y) in _spots(pts, step, r * 1.2)]
+
+
+def scallops(c, path, r=0.04):
+    """A scalloped edge: half-moons along a line (drawn before the piece they trim, so only the outer half shows)."""
+    out = []
+    for (x0, y0), (x1, y1) in zip(path, path[1:]):
+        n = max(1, round(math.hypot(x1 - x0, y1 - y0) / (r * 1.7)))
+        for k in range(n + 1):
+            out.append(circle(c, x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n, r))
+    return out
+
+
+def _cup(sx):
+    return [(sx * 0.04, 0.02)] + [(sx * (0.4 + 0.36 * math.cos(a)), 0.02 + 0.44 * math.sin(a))
+                                  for a in [math.pi * i / 14 for i in range(15)]][::-1] + [(sx * 0.62, -0.42)]
+
+
+def lace_bra(c, web, tie, dots=False):
+    """A bra in `c` with scalloped edges and a lace (or polka-dot) pattern in `web` over the cups."""
+    out = []
+    for sx in (-1, 1):
+        under = [(sx * (0.4 + 0.38 * math.cos(a)), 0.03 + 0.46 * math.sin(a)) for a in [0.25 + (math.pi - 0.5) * i / 8 for i in range(9)]]
+        out.append(stroke(c, [(sx * 0.62, -0.4), (sx * 0.56, -0.96)], 0.05))
+        if not dots:
+            out += scallops(c, [(sx * 0.07, -0.01), (sx * 0.61, -0.43)], 0.042) + scallops(c, under, 0.036)
+        out.append(stroke(c, [(sx * 0.74, 0.1), (sx * 0.98, 0.04)], 0.14))
+        out.append(poly(c, _cup(sx)))
+        out += dotted(_cup(sx), web) if dots else lace(_cup(sx), web)
+    return out + put(bow(tie, tie), 0, 0.04, 0.14)
+
+
+THONG_FRONT = [(-0.5, -0.3), (0.5, -0.3), (0.1, 0.78), (-0.1, 0.78)]
+
+
+def lace_thong(c, web, tie, dots=False):
+    band = [(-0.92, -0.42), (-0.5, -0.3), (0, -0.26), (0.5, -0.3), (0.92, -0.42)]
+    out = [] if dots else scallops(c, [(x, y - 0.05) for (x, y) in band], 0.04)
+    out += [stroke(c, band, 0.12), poly(c, THONG_FRONT)]
+    out += dotted(THONG_FRONT, web, 0.15, 0.032) if dots else lace(THONG_FRONT, web, 0.12, 0.044)
+    return out + put(bow(tie, tie), 0, -0.28, 0.15)
+
+
+def lace_set(c, web, tie, spark=GOLD):
+    return put(lace_bra(c, web, tie), 0, -0.4, 0.62) + put(lace_thong(c, web, tie), 0, 0.52, 0.56) \
+        + twinkle(spark, 0.78, -0.02, 0.16) + twinkle(spark, -0.8, 0.3, 0.12)
+
+
+def bralette(c, web, tie):
+    """A soft triangle bralette: two lace triangles on a scalloped band."""
+    out = scallops(c, [(-0.84, 0.36), (0.84, 0.36)], 0.045)
+    for sx in (-1, 1):
+        tri = [(sx * 0.05, 0.22), (sx * 0.4, -0.5), (sx * 0.82, 0.22)]
+        out.append(stroke(c, [(sx * 0.4, -0.48), (sx * 0.34, -0.97)], 0.045))
+        out += scallops(c, [tri[0], tri[1]], 0.036)
+        out.append(poly(c, tri))
+        out += lace(tri, web, 0.12, 0.044)
+    return out + [rr(c, -0.86, 0.2, 0.86, 0.36, 0.04), stroke(web, [(-0.8, 0.28), (0.8, 0.28)], 0.03, 0.05)] + put(bow(tie, tie), 0, 0.2, 0.12)
+
+
+def bikini_top(c, string, web=None, dots=False):
+    """A string triangle top: halter strings to a knot at the neck, one string across beneath, tied at the sides."""
+    out = [stroke(string, [(-0.4, -0.34), (-0.1, -0.86), (0, -0.94), (0.1, -0.86), (0.4, -0.34)], 0.04),
+           stroke(string, [(-0.96, 0.42), (-0.6, 0.46), (0, 0.44), (0.6, 0.46), (0.96, 0.42)], 0.04)]
+    for sx in (-1, 1):
+        tri = [(sx * 0.06, 0.44), (sx * 0.4, -0.36), (sx * 0.8, 0.44)]
+        out.append(poly(c, tri))
+        if web:
+            out += dotted(tri, web) if dots else [stroke(web, [(sx * 0.4, -0.3), (sx * 0.43, 0.42)], 0.05),
+                                                 stroke(web, [(sx * 0.3, -0.1), (sx * 0.2, 0.42)], 0.05),
+                                                 stroke(web, [(sx * 0.5, -0.1), (sx * 0.66, 0.42)], 0.05)]
+        out.append(poly("#FFFFFF33", [(sx * 0.36, -0.2), (sx * 0.44, -0.2), (sx * 0.62, 0.3), (sx * 0.5, 0.3)]))
+        out += [stroke(string, [(sx * 0.96, 0.42), (sx * 0.9, 0.62)], 0.035), stroke(string, [(sx * 0.96, 0.42), (sx * 1.0, 0.6)], 0.035)]
+    return out + [circle(string, 0, -0.92, 0.05)]
+
+
+BIKINI_FRONT = [(-0.72, -0.3), (0.72, -0.3), (0.64, -0.08), (0.36, 0.3), (0.16, 0.72), (-0.16, 0.72), (-0.36, 0.3), (-0.64, -0.08)]
+
+
+def bikini_bottom(c, string, web=None, dots=False):
+    """Side-tie bikini bottoms."""
+    out = [poly(c, BIKINI_FRONT)]
+    if web:
+        out += dotted(BIKINI_FRONT, web) if dots else [stroke(web, [(-0.66, -0.2), (0.66, -0.2)], 0.07)]
+    out.append(poly("#FFFFFF2E", [(-0.4, -0.18), (-0.2, -0.18), (-0.06, 0.5), (-0.12, 0.5)]))
+    for sx in (-1, 1):
+        x, y = sx * 0.74, -0.24
+        out += [stroke(string, ellipse_pts(x + sx * 0.1, y - 0.1, 0.1, 0.06, sx * -0.6) + [(x, y)], 0.035),
+                stroke(string, ellipse_pts(x + sx * 0.12, y + 0.06, 0.1, 0.06, sx * 0.5) + [(x, y)], 0.035),
+                stroke(string, [(x, y), (x + sx * 0.1, y + 0.3)], 0.035), stroke(string, [(x, y), (x + sx * 0.2, y + 0.24)], 0.035),
+                circle(string, x, y, 0.045)]
+    return out
+
+
+def bikini_set(c, string, web=None, dots=False):
+    return put(bikini_top(c, string, web, dots), 0, -0.44, 0.56) + put(bikini_bottom(c, string, web, dots), 0, 0.56, 0.54)
+
+
+SUIT = [(0.0, -0.4), (0.14, -0.44), (0.24, -0.6), (0.27, -0.94), (0.41, -0.94), (0.43, -0.52), (0.56, -0.3), (0.45, 0.1), (0.6, 0.42),
+        (0.36, 0.62), (0.13, 0.94)]
+
+
+def swimsuit(c, web, belt=None, dots=False):
+    """A one-piece: scoop neck, shoulder straps, high-cut legs."""
+    body = SUIT + [(-x, y) for (x, y) in SUIT[:0:-1]]
+    out = [poly(c, body)]
+    if dots:
+        out += dotted(body, web, 0.17, 0.036)
+    else:
+        for sx in (-1, 1):
+            out.append(stroke(web, [(sx * 0.5, -0.3), (sx * 0.4, 0.1), (sx * 0.52, 0.4)], 0.06))
+    if belt:
+        out += [stroke(belt, [(-0.44, 0.1), (0.44, 0.1)], 0.08), rr(GOLD, -0.07, 0.04, 0.07, 0.16, 0.02)]
+    return out + [poly("#FFFFFF2E", [(-0.3, -0.3), (-0.18, -0.34), (-0.2, 0.3), (-0.3, 0.3)])]
+
+
+def retro_set(c, web):
+    """A fifties two-piece: a sweetheart top and high-waisted bottoms, in polka dots."""
+    top = [(0.0, -0.5), (0.2, -0.72), (0.5, -0.74), (0.72, -0.56), (0.7, -0.24), (0.0, -0.2), (-0.7, -0.24), (-0.72, -0.56),
+           (-0.5, -0.74), (-0.2, -0.72)]
+    pants = [(-0.66, 0.06), (0.66, 0.06), (0.72, 0.5), (0.4, 0.62), (0.14, 0.94), (-0.14, 0.94), (-0.4, 0.62), (-0.72, 0.5)]
+    out = [poly(c, top), poly(c, pants)]
+    out += dotted(top, web, 0.15, 0.032) + dotted(pants, web, 0.15, 0.032)
+    return out + [rr(web, -0.66, 0.06, 0.66, 0.15, 0.02)] + put(bow(web, web), 0, -0.34, 0.12)
+
+
+def bandeau_set(c, stripe, string):
+    """A striped bandeau top and matching bottoms."""
+    out = [rr(c, -0.74, -0.78, 0.74, -0.3, 0.14)]
+    for k in range(5):
+        x = -0.6 + 0.27 * k
+        out.append(rr(stripe, x, -0.78, x + 0.13, -0.3))
+    out += [rr(c, -0.1, -0.84, 0.1, -0.24, 0.06), stroke(string, [(-0.1, -0.54), (0.1, -0.54)], 0.03)]
+    return out + put(bikini_bottom(c, string, stripe), 0, 0.5, 0.56)
+
+
 def lingerie_set():
     return put(bra(), 0, -0.4, 0.62) + put(thong(), 0, 0.52, 0.56) + twinkle(GOLD, 0.78, -0.02, 0.16) + twinkle(GOLD, -0.8, 0.3, 0.12)
 
@@ -932,7 +1104,6 @@ def garter():
 
 # ----------------------------------------------------------------------------- picture stickers (brand wordmarks)
 
-CHEEKY_DRAWN = 42                       # how many drawings the cheeky pack holds (the pictures go in before them)
 ART = "sticker_art"                     # beside this file: the pictures as fetched (see SOURCES.txt there)
 STICKER_DIR = "PhotoBrowser/Stickers"   # the finished stickers, which the app bundles
 
@@ -1240,6 +1411,23 @@ def sticker_list() -> list[dict]:
     cheeky("thong-red", "Red Thong", thong(RED, "#FF8A95", LACE))
     cheeky("lingerie-set", "Bra and Thong", lingerie_set())
     cheeky("garter", "Lace Garter", garter())
+    cheeky("lace-bra-red", "Red Lace Bra", lace_bra(RED, "#FFB3BC", LACE))
+    cheeky("lace-bra-white", "White Lace Bra", lace_bra("#FBF7F2", "#D8C9BC", BLUSH), BLUSH)
+    cheeky("lace-bra-lilac", "Lilac Lace Bra", lace_bra("#B79CED", "#EDE4FF", "#7E57C2"))
+    cheeky("lace-thong-black", "Black Lace Thong", lace_thong(LACE, "#8E8E93", RED))
+    cheeky("lace-thong-white", "White Lace Thong", lace_thong("#FBF7F2", "#D8C9BC", BLUSH), BLUSH)
+    cheeky("lace-thong-lilac", "Lilac Lace Thong", lace_thong("#B79CED", "#EDE4FF", "#7E57C2"))
+    cheeky("lace-set-red", "Red Lace Set", lace_set(RED, "#FFB3BC", LACE))
+    cheeky("lace-set-black", "Black Lace Set", lace_set(LACE, "#8E8E93", HOT, PINK))
+    cheeky("bralette", "Lace Bralette", bralette("#F48FB1", "#FFE3EC", HOT))
+    cheeky("dots-set", "Polka Dot Set", put(lace_bra(HOT, WHITE, WHITE, dots=True), 0, -0.4, 0.62)
+           + put(lace_thong(HOT, WHITE, WHITE, dots=True), 0, 0.52, 0.56))
+    cheeky("bikini-top", "Bikini Top", bikini_top("#19B5C8", "#0E7C8A", "#8FE3EC"))
+    cheeky("bikini-bottom", "Bikini Bottoms", bikini_bottom("#FF7A59", "#D9532F", "#FFD166"))
+    cheeky("bikini-set", "String Bikini", bikini_set("#FFD166", "#E0457B", "#E0457B", dots=True))
+    cheeky("swimsuit", "One-Piece Swimsuit", swimsuit(RED, "#FFFFFF59", WHITE))
+    cheeky("retro-set", "Retro Two-Piece", retro_set(NAVY, WHITE))
+    cheeky("bandeau-set", "Striped Bandeau Bikini", bandeau_set("#FF8FC2", WHITE, "#E0457B"))
     cheeky("blowing-kiss", "Blowing a Kiss", blowing_kiss())
     for (key, name, look) in GIRLS[:8]:
         cheeky(f"wink-{key}", f"Wink and a Kiss: {name}", kiss_girl(**look))
@@ -1261,8 +1449,9 @@ def sticker_list() -> list[dict]:
     cheeky("peach", "Peach", peach())
     cheeky("cherries", "Cherries", cherries())
     cheeky("handcuffs", "Fuzzy Handcuffs", handcuffs())
-    for pic in PICTURES:                    # the pack opens with the wordmarks
-        S.insert(len(S) - CHEEKY_DRAWN, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
+    first = next(i for i, st in enumerate(S) if st["pack"] == "cheeky")
+    for n, pic in enumerate(PICTURES):      # the pack opens with the wordmarks
+        S.insert(first + n, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
                                "pack": "cheeky", "image": pic["image"]})
     return S
 
