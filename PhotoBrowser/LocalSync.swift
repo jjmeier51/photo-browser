@@ -649,7 +649,10 @@ extension Library {
 
     /// The pair a folder of the open drive belongs to — itself, not one above or below it.
     func localPair(forDriveFolder folder: URL) -> LocalSync.Pair? {
-        guard let root = rootURL, !isLocalRoot, !localPairs.isEmpty,
+        guard let root = rootURL, !localPairs.isEmpty, !isLocalRoot else { return nil }
+        // (Asked for every folder tile drawn: the name is compared first, the path only when it matches.)
+        let name = folder.lastPathComponent.precomposedStringWithCanonicalMapping
+        guard localPairs.contains(where: { $0.name == name }),
               let rel = FolderLinks.relative(folder, root: root), !rel.isEmpty else { return nil }
         return localPairs.first { $0.relative == rel }
     }

@@ -869,6 +869,7 @@ struct FolderView: View {
                 }
             }
             .scrollDisabled(scrollLocked)        // freeze the page while a select-drag is active
+            .scrollDismissesKeyboard(.immediately)   // looking through search results puts the keyboard away
             .allowsHitTesting(!library.waitingForDrive)   // the drive is gone (see the banner): nothing here would work
             .refreshable { Haptics.light(); await forceRefresh() }   // pull down to force a fresh disk re-listing
             .coordinateSpace(name: "grid")
@@ -926,6 +927,7 @@ struct FolderView: View {
                   likeCount: entry.kind == .video ? library.tiktokLikeCount(for: entry.url) : nil,
                   reactionScore: library.sort.isReactions && !entry.isFolder ? reactionScores[entry.url] : nil,
                   reviewsFolder: entry.isFolder && library.isReviewsFolder(entry.url),
+                  keptLocally: entry.isFolder && library.localPair(forDriveFolder: entry.url) != nil,
                   onReady: { homeCellReady() })
             .equatable()            // redraw only tiles whose inputs changed (see `EntryCell`)
             // A revealed hidden item (folder, file, or 0 KB file) reads as hidden (dimmed) so it
@@ -1923,7 +1925,9 @@ struct FolderView: View {
             }
         )
         let chrome = AnyView(core
-            .navigationTitle(isRoot ? "Home" : url.lastPathComponent)
+            // (At the top of the iPhone's own Local Folders the title says so: which of the two roots is
+            // open is the first thing to know there.)
+            .navigationTitle(isRoot ? (library.isLocalRoot ? "On This iPhone" : "Home") : url.lastPathComponent)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Search folder + subfolders")
             // Search only when the user hits Return/Search — not on every keystroke. Clearing the

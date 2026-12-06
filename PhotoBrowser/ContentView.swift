@@ -12,7 +12,14 @@ struct AppGradient: View {
 
 struct ContentView: View {
     @Environment(Library.self) private var library
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showActivities = false
+
+    /// How the banner, toast and activity pill come and go: sliding in from their edge — or, with
+    /// Reduce Motion on, simply fading.
+    private func arriving(from edge: Edge) -> AnyTransition {
+        reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: edge).combined(with: .opacity)
+    }
 
     var body: some View {
         @Bindable var library = library
@@ -40,7 +47,7 @@ struct ContentView: View {
             // do nothing. It clears itself when the drive comes back.
             if library.waitingForDrive && library.rootURL != nil {
                 VStack { DriveBanner(); Spacer() }
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(arriving(from: .top))
             }
             // Bottom of the screen: a confirmation toast above the activity pill. Neither blocks
             // what's underneath (the empty space of this stack passes touches through).
@@ -49,7 +56,8 @@ struct ContentView: View {
                 if let toast = library.toast {
                     ToastView(text: toast.text)
                         .onTapGesture { library.toast = nil }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityAddTraits(.isStaticText)
+                        .transition(arriving(from: .bottom))
                 }
                 if !library.activities.isEmpty {
                     // One pill for every background job (frame export, downloads, upscales…); tap it
@@ -57,7 +65,7 @@ struct ContentView: View {
                     Button { showActivities = true } label: { activityPill }
                         .buttonStyle(.plain)
                         .accessibilityHint("Shows background tasks")
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(arriving(from: .bottom))
                 }
             }
             .padding(.bottom, 30)

@@ -7629,3 +7629,76 @@ nested pairs are refused; the whole drive can't be a pair; a rename on one side 
 is copied again); iOS may stop a very long copy when the app is left in the background (it resumes on the next
 run — nothing is half-written).
 
+---
+
+## 14. iPhone app — UI/UX, look, performance and usability: research, audit, and what was done (Dec 6, 2026)
+
+**Asked for:** "Do deep research on how to improve the UI/UX, look and feel, performance, and usability of the iOS
+app. Don't change how thumbnails are cached though."
+
+The thumbnail cache (`Thumbnailer`: keys, disk location, what is stored, Cache All Thumbnails) was **not touched**.
+Nothing here was compiled or run; no measurement was possible without a device, so only changes that are safe by
+construction were made, and everything that needs a profile or a look is listed as *to do on a device*.
+
+### 14.1 What Apple's current guidance asks for
+
+- **Performance** (Xcode docs "Understanding and improving SwiftUI performance"; WWDC25 "Optimize SwiftUI
+  performance with Instruments"): the SwiftUI instrument flags view bodies over 0.5 ms (orange) / 1 ms (red); the
+  usual causes are work done in `body` and views that depend on more state than they draw. `@Observable` narrows
+  updates to the properties a view actually reads. Its Cause & Effect graph shows which state change re-ran which
+  body.
+- **Images** (`UIImage.preparingForDisplay`, `preparingThumbnail(of:)`): an image is decoded lazily, the first
+  time it is drawn — on the main thread, mid-scroll, unless it was prepared off it first.
+- **Design** (HIG Toolbars / Tab bars; "Adopting Liquid Glass"): with colourful content keep bars monochrome; let
+  the system draw bar backgrounds; use glass on the few most important controls only; hide chrome when content is
+  the point; test with Reduce Transparency, Increase Contrast and Reduce Motion.
+- **Feedback** (HIG Feedback / Loading): status belongs beside the item it describes; a spinner beats a blank
+  screen; say what is happening rather than "Loading"; confirm destructive actions and make them easy to undo.
+- **Accessibility** (HIG Accessibility; SwiftUI "Accessible appearance"): every element has a label (decorative
+  images hidden), text scales, motion has a non-moving alternative.
+
+### 14.2 Audit: what the app already does well
+
+Equatable grid tiles (a tap redraws one tile), a memoised filter (`filteredMemo`), paged grids, thumbnails
+shown from memory on a tile's first frame, bounded prefetch, time-boxed metadata reads off the main actor, lazy
+toolbar submenus, haptics in one place (`Haptics`), toasts announced to VoiceOver, 18 `ContentUnavailableView`
+empty states, deletes that are always recoverable (Recently Deleted), activities with progress and Stop.
+
+### 14.3 What was found, and done
+
+| Found | Done |
+|---|---|
+| A grid tile said nothing to VoiceOver — a thumbnail has no words — so a folder of photos read as empty | `EntryCell` is one accessibility element: name, kind (Photo / Live Photo / Video + length / Folder…), Favorite, To AI, AI-generated, selected (`spokenName`) |
+| Viewer's close button unlabelled | labelled |
+| No use of Reduce Motion anywhere | the banner, toast and activity pill fade instead of sliding (`ContentView.arriving`); GIF folder covers stay still (as on the Mac) |
+| A custom item thumbnail was read and decoded on the main thread, inside the tile's task | through `CoverImageLoader` (detached) |
+| Scrolling search results left the keyboard up | `.scrollDismissesKeyboard(.immediately)` on the grid |
+| Nothing showed which folders are also on the iPhone, or that the local root is open | an iPhone badge on those folders' tiles; the local root is titled "On This iPhone" |
+
+(Considered and dropped: turning autocorrect off for the search field — the modifier would have reached every
+other text field of the screen, captions and names included.)
+
+### 14.4 To do on a device (in this order)
+
+1. **Profile the folder screen with the SwiftUI instrument.** `FolderView` is one 4,000-line view with about a
+   hundred `@State` values: any of them changing re-runs the whole body (the tiles are spared by `.equatable()`,
+   the rest is not). If the Long View Body Updates lane shows it, split the chip bar, the toolbar and the host of
+   sheets into child views that take only what they draw.
+2. **Check for image decoding on the main thread while scrolling** (Time Profiler: `ImageIO` / `CGImage` decode
+   under a `CA::Layer` commit). If it shows, prepare thumbnails for display as they are *handed out* — that is a
+   change to how they are delivered, not to how they are cached.
+3. **Two `GeometryReader`s per tile** (one sizing the picture, one publishing the tile's frame for drag-select).
+   Measure before changing: the first could become an overlay on the square, the second `onGeometryChange`.
+4. **Liquid Glass (iOS 26+)**: the chip bar, the viewer's round buttons and the tile's name capsule are custom
+   `.ultraThinMaterial`; behind `if #available(iOS 26, *)` they could use the system's glass, and bars should keep
+   the system background. Needs eyes: with busy photos behind, glass can cost legibility.
+5. **Dynamic Type**: 46 fixed point sizes. The tile badges (9–11 pt) are right to stay fixed; the panels and
+   sheets should be walked through at the largest sizes.
+6. **Undo in the toast**: a delete, move or tag says what it did; "Undo" there (the Mac app has it) would be
+   quicker than a trip to Recently Deleted. Needs care: several screens post their own confirmation.
+7. **Increase Contrast / Reduce Transparency**: the dark-glass capsules over photos haven't been checked.
+
+Sources: Apple — Understanding and improving SwiftUI performance; WWDC25 session 306; UIImage
+`preparingForDisplay()` / `preparingThumbnail(of:)`; HIG Toolbars, Tab bars, Feedback, Loading, Accessibility;
+Adopting Liquid Glass; SwiftUI Accessible appearance.
+

@@ -337,6 +337,7 @@ struct ViewerView: View {
                             .font(.headline).foregroundStyle(.white)
                             .padding(10).background(.black.opacity(0.45), in: Circle())
                     }
+                    .accessibilityLabel("Close")
                     Spacer()
                     Menu {
                         if !library.pureTransferMode {   // pixel editors — not offered in Pure File Transfer

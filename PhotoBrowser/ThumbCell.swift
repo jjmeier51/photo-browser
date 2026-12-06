@@ -16,6 +16,7 @@ struct EntryCell: View, Equatable {
             && lhs.isAIGenerated == rhs.isAIGenerated && lhs.coverURL == rhs.coverURL
             && lhs.thumbnailOverrideURL == rhs.thumbnailOverrideURL && lhs.likeCount == rhs.likeCount
             && lhs.reactionScore == rhs.reactionScore && lhs.reviewsFolder == rhs.reviewsFolder
+            && lhs.keptLocally == rhs.keptLocally
     }
 
     let entry: Entry
@@ -30,6 +31,7 @@ struct EntryCell: View, Equatable {
     var likeCount: Int? = nil
     var reactionScore: Int? = nil               // a SimpCity download's reactions (shown while sorting by them)
     var reviewsFolder: Bool = false             // a "Reviews" folder — marked with a green outline/glow
+    var keptLocally: Bool = false               // a folder also kept on this iPhone (Sync to Local Folder)
     /// Fired once when the cell's visual content is finalized (cover/thumbnail loaded, or an icon
     /// that needs no load) — drives the home-screen launch haze, which lifts once tiles have settled.
     var onReady: () -> Void = {}
@@ -87,6 +89,14 @@ struct EntryCell: View, Equatable {
                 VStack(alignment: .trailing, spacing: 3) {
                     if isLive { cornerBadge("LIVE", "livephoto", .black.opacity(0.5)) }
                     if isAIGenerated { cornerBadge("AI", "sparkles", .purple.opacity(0.85)) }
+                    if keptLocally {
+                        // Also on this iPhone: status shown on the item it describes.
+                        Image(systemName: "iphone")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.black.opacity(0.5), in: Circle())
+                    }
                 }
                 .padding(4)
             }
@@ -112,6 +122,12 @@ struct EntryCell: View, Equatable {
             }
             .shadow(color: reviewsFolder ? .green.opacity(0.75) : .clear, radius: reviewsFolder ? 6 : 0)
             .contentShape(Rectangle())
+            // One VoiceOver element per tile, saying what it is: a thumbnail has no words of its own, so a
+            // grid of photos read as nothing at all. (The tap and the long-press menu stay the wrapper's.)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spokenName)
+            .accessibilityAddTraits(entry.isFolder ? .isButton : .isImage)
+            .accessibilityAddTraits(selected ? .isSelected : [])
             .task(id: "\(entry.id.absoluteString)|\(thumbnailOverrideURL?.lastPathComponent ?? "")") {
                 guard entry.kind == .image || entry.kind == .video || entry.kind == .pdf else {
                     if !entry.isFolder { report() }   // audio/other: an icon, instantly ready (folders report via the cover task)
@@ -119,7 +135,8 @@ struct EntryCell: View, Equatable {
                 }
                 // A custom "Set as Thumbnail" image wins; otherwise generate the usual thumbnail —
                 // it's what the user is waiting on; the duration badge fills in right after.
-                if let ov = thumbnailOverrideURL, let custom = UIImage(contentsOfFile: ov.path) {
+                // (Read and decoded off the main thread: this closure runs on it.)
+                if let ov = thumbnailOverrideURL, let custom = await CoverImageLoader.load(ov) {
                     image = custom
                 } else {
                     image = await Thumbnailer.shared.thumbnail(
@@ -142,6 +159,25 @@ struct EntryCell: View, Equatable {
         guard thumbnailOverrideURL == nil, entry.kind == .image || entry.kind == .video || entry.kind == .pdf
         else { return nil }
         return Thumbnailer.shared.cached(for: entry)
+    }
+
+    /// What VoiceOver says for the tile: its name, what it is, and the marks it carries.
+    private var spokenName: String {
+        var parts = [entry.name]
+        switch entry.kind {
+        case .folder: parts.append(reviewsFolder ? "Reviews folder" : "Folder")
+        case .video:  parts.append(duration.map { "Video, \($0)" } ?? "Video")
+        case .image:  parts.append(isLive ? "Live Photo" : "Photo")
+        case .audio:  parts.append("Audio")
+        case .pdf:    parts.append("PDF")
+        case .other:  parts.append("File")
+        }
+        if favorited { parts.append("Favorite") }
+        if aiLabeled { parts.append("To AI") }
+        if isAIGenerated { parts.append("AI-generated") }
+        if keptLocally { parts.append("Also on this iPhone") }
+        if entry.isUnreadable { parts.append("Can't be read") }
+        return parts.joined(separator: ", ")
     }
 
     /// Fires `onReady` exactly once for this cell.

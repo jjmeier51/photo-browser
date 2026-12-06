@@ -250,6 +250,9 @@ struct AnimatedCover: View {
 
     private func load() async {
         release()
+        // Reduce Motion: a cover that never stops moving is exactly what that setting is for — the
+        // still stays (as Photo Browser for Mac does).
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
         guard AnimatedCoverSlots.take() else { return }
         holdsSlot = true
         let url = url

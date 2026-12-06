@@ -428,6 +428,12 @@ actions the app makes no network calls.
   `AppTheme` (persisted by `Library.theme`), drawn by `AppGradient`, applied at the app root
   (`.tint`, `.preferredColorScheme`, `.fontDesign`, default font) and in the chip bar.
   (`AppTheme`, `AppearanceView`)
+- **iPhone UI/UX pass (Dec 6, §14)** — a grid tile is one VoiceOver element (`EntryCell.spokenName` — add any new
+  badge's words there, and to its `==`); Reduce Motion is honoured (`ContentView.arriving`, GIF covers stay still);
+  a custom item thumbnail loads through `CoverImageLoader`, never on the main actor; the grid dismisses the keyboard
+  on scroll. **Don't put `.autocorrectionDisabled()` / `.textInputAutocapitalization` on the folder screen for the
+  search field's sake — it reaches every text field there.** §14.4 lists what needs a device (the SwiftUI
+  instrument on `FolderView`, image decoding while scrolling, Liquid Glass, Dynamic Type, Undo in the toast).
 - **Local Folders — Sync to Local Folder / Retrieve from Local Folder** (`LocalSync.swift`, `LocalSyncView.swift`,
   `docs/feature-notes.md` §13; **never compiled or run**) — a folder of the drive kept on the iPhone too:
   `Documents/Local Folders` is a second root the app opens exactly as it opens the SSD (`Library.openLocalFolders` /
