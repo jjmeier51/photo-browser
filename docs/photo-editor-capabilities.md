@@ -291,7 +291,7 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 66 drawings + 50 sayings + 55 wordmark stickers): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 66 drawings + 110 sayings + 55 wordmark stickers): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
@@ -329,7 +329,18 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `seed` per sticker keeps a rebuild the same. Another brand or another way is one line in those
   lists. The picker keeps the shrunken pictures (`ChristmasArt.shrunk`) instead of reading every file
   again on each redraw.
-- **Fifty sayings** ("Naughty or Nice", "Get Ready With Me", "Try-On Haul", "Strike a Pose", "Ho Ho Ho",
+- **Search finds every sticker** (Dec 6): both pickers have a search field, and it looks through *all* the
+  packs at once, whichever was opened (`ChristmasArt.search`). Each sticker carries `words` — made in the
+  generator by `search_words`: its name, its key, its pack, what kind it is ("sticker drawing", "saying
+  text words quote", "logo brand wordmark"), what is strewn round it (hearts, stars, sparkles), a
+  saying's style, and the other words in `ALSO` (bra → lingerie underwear; bikini → swimwear swim beach;
+  tree → christmas pine fir…) — kept lower case with accents and punctuation off (`_plain`). A query is
+  read the same way and every word of it must be found, as a whole word or part of one, so "kis" finds
+  Kisses and "I'm hot" / "im hot" find the same sticker. Results show drawings, then sayings, then
+  logos, with a count; nothing found is the system's "no results" view. Typing lifts the sheet to full
+  height. **A sticker that should be findable by another word gets a line in `ALSO`.**
+- **A hundred and ten sayings** (fifty, then sixty more — "Lingerie Haul", "Merry Xmas", "I Love You",
+  "How Do I Look?", "Mirror Selfie", "Let It Snow"…): the first fifty ("Naughty or Nice", "Get Ready With Me", "Try-On Haul", "Strike a Pose", "Ho Ho Ho",
   "Babydoll"… — `SAYINGS` in the generator): words set in the bundled festive fonts and saved as picture
   stickers (`saying_image`, 1400 px across, `kind` "saying"), each with hearts, sparkles or stars strewn
   clear of the letters. Eight styles: pop (white outline, drop), retro (extruded), gold (gradient), neon

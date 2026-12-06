@@ -38,6 +38,8 @@ nonisolated enum ChristmasArt {
         let image: String?
         /// What kind of picture: "logo" (a wordmark) or "saying" (words); empty for a drawing.
         let kind: String
+        /// Everything it can be found by — its name, what it shows, its pack — lower case, no accents or punctuation.
+        let words: String
         let shapes: [Shape]
         var id: String { key }
     }
@@ -75,6 +77,21 @@ nonisolated enum ChristmasArt {
 
     static func sticker(_ key: String) -> Sticker? {
         book.all.first { $0.key == key }
+    }
+
+    /// Every sticker of every pack whose words hold all of the query's words (each may be the start or the
+    /// middle of one: "kis" finds kisses). The query is read the way the words are kept — lower case, accents
+    /// and punctuation off — so "I'm hot", "im hot" and "IM HOT" find the same sticker.
+    static func search(_ query: String) -> [Sticker] {
+        let folded = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        let spaced = String(folded.map { $0.isLetter || $0.isNumber ? $0 : " " })
+        let squeezed = folded.filter { $0.isLetter || $0.isNumber || $0 == " " }     // "i'm" → "im"
+        let wanted = spaced.split(separator: " ").map(String.init)
+        let wantedSqueezed = squeezed.split(separator: " ").map(String.init)
+        guard !wanted.isEmpty else { return [] }
+        return (book.listed + book.cheeky).filter { sticker in
+            wanted.allSatisfy { sticker.words.contains($0) } || wantedSqueezed.allSatisfy { sticker.words.contains($0) }
+        }
     }
 
     static func frame(_ key: String?) -> Frame? {
@@ -123,7 +140,8 @@ nonisolated enum ChristmasArt {
             // A picture that isn't in this build (the folder was taken out) simply isn't offered.
             if let image, pictureURL(image) == nil { return nil }
             return Sticker(key: key, title: title, edge: edgeHex.isEmpty ? nil : rgba(edgeHex), listed: listed,
-                           pack: pack, image: image, kind: (item["kind"] as? String) ?? "", shapes: shapes)
+                           pack: pack, image: image, kind: (item["kind"] as? String) ?? "",
+                           words: (item["words"] as? String) ?? title.lowercased(), shapes: shapes)
         }
         let rawFrames = (root["frames"] as? [[String: Any]]) ?? []
         let frames: [Frame] = rawFrames.compactMap { item in
@@ -541,7 +559,8 @@ struct ChristmasFrameView: View {
 }
 
 /// A pack of stickers to pick from — the fifty Christmas ones unless another pack is handed in; a tap hands
-/// one back and closes.
+/// one back and closes. A pack with more than drawings shows its parts (Stickers / Sayings / Logos); the search
+/// field looks through **every** sticker of every pack, whichever pack was opened.
 struct ChristmasStickerPicker: View {
     var title = "Christmas Stickers"
     var stickers: [ChristmasArt.Sticker] = ChristmasArt.stickers
@@ -556,12 +575,14 @@ struct ChristmasStickerPicker: View {
         var id: String { rawValue }
     }
     @State private var part: Part = .stickers
+    @State private var query = ""
+    @State private var detent: PresentationDetent = .medium
 
-    private func list(_ part: Part) -> [ChristmasArt.Sticker] {
+    private func list(_ part: Part, of all: [ChristmasArt.Sticker]) -> [ChristmasArt.Sticker] {
         switch part {
-        case .stickers: return stickers.filter { $0.image == nil }
-        case .sayings: return stickers.filter { $0.image != nil && $0.kind == "saying" }
-        case .logos: return stickers.filter { $0.image != nil && $0.kind != "saying" }
+        case .stickers: return all.filter { $0.image == nil }
+        case .sayings: return all.filter { $0.image != nil && $0.kind == "saying" }
+        case .logos: return all.filter { $0.image != nil && $0.kind != "saying" }
         }
     }
 
@@ -583,39 +604,71 @@ struct ChristmasStickerPicker: View {
         .accessibilityLabel(sticker.title)
     }
 
+    /// Drawings in small square tiles; pictures (sayings, then logos) in wide ones.
+    @ViewBuilder
+    private func grids(_ all: [ChristmasArt.Sticker], parts: [Part]) -> some View {
+        ForEach(parts) { part in
+            let these = list(part, of: all)
+            if !these.isEmpty {
+                LazyVGrid(columns: part == .stickers ? columns : wideColumns, spacing: 14) {
+                    ForEach(these) { sticker in
+                        if part == .stickers {
+                            tile(sticker, width: 68, height: 68)
+                        } else {
+                            tile(sticker, width: 150, height: 76, card: part == .logos)
+                        }
+                    }
+                }
+                .padding()
+            }
+        }
+    }
+
     var body: some View {
-        let parts = Part.allCases.filter { !list($0).isEmpty }
+        let parts = Part.allCases.filter { !list($0, of: stickers).isEmpty }
         let shown = parts.contains(part) ? part : (parts.first ?? .stickers)
+        let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = asked.isEmpty ? [] : ChristmasArt.search(asked)
         NavigationStack {
             ScrollView {
-                if parts.count > 1 {                    // (the Christmas pack is drawings only: no switch)
-                    Picker("Part", selection: $part) {
-                        ForEach(parts) { Text($0.rawValue).tag($0) }
+                if !asked.isEmpty {
+                    if found.isEmpty {
+                        ContentUnavailableView.search(text: asked)
+                            .padding(.top, 40)
+                    } else {
+                        Text(found.count == 1 ? "1 sticker" : "\(found.count) stickers")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding([.horizontal, .top])
+                        grids(found, parts: [.stickers, .sayings, .logos])
                     }
-                    .pickerStyle(.segmented)
-                    .padding([.horizontal, .top])
-                }
-                if shown == .stickers {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(list(.stickers)) { tile($0, width: 68, height: 68) }
-                    }
-                    .padding()
                 } else {
-                    LazyVGrid(columns: wideColumns, spacing: 14) {
-                        ForEach(list(shown)) { tile($0, width: 150, height: 76, card: shown == .logos) }
+                    if parts.count > 1 {                // (the Christmas pack is drawings only: no switch)
+                        Picker("Part", selection: $part) {
+                            ForEach(parts) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .padding([.horizontal, .top])
                     }
-                    .padding()
+                    grids(stickers, parts: [shown])
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search all stickers")
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
+        .onChange(of: query) { _, now in
+            if !now.isEmpty { detent = .large }      // results need the room the keyboard takes
+        }
     }
 }
 

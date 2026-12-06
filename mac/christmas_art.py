@@ -1162,7 +1162,7 @@ for _n, (_tag, _name, _file, _sets) in enumerate(DRESSED):
 # --- sayings: words set in the app's bundled festive fonts, as picture stickers
 
 FONT_DIR = "PhotoBrowser/Fonts"
-_G, _LILAC, _AQUA, _CORAL = "#1F8A4C", "#B56BE0", "#19B5C8", "#FF7A59"
+_G, _LILAC, _AQUA, _CORAL, _BLUE = "#1F8A4C", "#B56BE0", "#19B5C8", "#FF7A59", "#2F80ED"
 _HEARTS, _REDS, _GOLDS = ["#E91E63", "#FF6FA8"], ["#D62839", "#FF6B81"], ["#F2C14E", "#FFD86B"]
 
 #: (words, font, style, colour, second colour, glyph round it, the glyphs' colours, how many).
@@ -1219,7 +1219,69 @@ SAYINGS = [
     ("Naughty List\nVIP", "SpicyRice-Regular", "gold", "", "", "star5", _GOLDS, 6),
     ("Hot Girl Winter", "Lobster-Regular", "neon", "#29B6F6", "", "star4", ["#4FC3F7", "#B3E5FC"], 5),
     ("Sugar & Spice", "Pacifico-Regular", "candy", "#FF6FA8", _LILAC, "heart", _HEARTS, 6),
+    # sixty more (Dec 6)
+    ("Lingerie Haul", "Pacifico-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("All Dressed Up", "BerkshireSwash-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Merry Xmas", "MountainsofChristmas-Bold", "candy", "#D62839", _G, "star5", _GOLDS, 6),
+    ("I Love You", "Lobster-Regular", "pop", "#D62839", "", "heart", _REDS, 7),
+    ("I Love Boys", "SpicyRice-Regular", "retro", _BLUE, "", "heart", _HEARTS, 6),
+    ("I Love Girls", "SpicyRice-Regular", "retro", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Cutie Pie", "EmilysCandy-Regular", "outline", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("How Do\nI Look?", "KaushanScript-Regular", "pop", _LILAC, "", "star4", _GOLDS, 6),
+    ("Look at Me", "Lobster-Regular", "neon", "#E91E63", "", "star4", ["#FF6FA8", "#FFC2D6"], 5),
+    ("Good Morning,\nGorgeous", "Pacifico-Regular", "pop", "#FF8A00", "", "star4", _GOLDS, 6),
+    ("Date Night", "GreatVibes-Regular", "script", "#1C1C1E", "#FF8A95", "heart", _REDS, 6),
+    ("Girls' Night", "HennyPenny-Regular", "pop", _LILAC, "", "star4", ["#FF6FA8", "#E91E63"], 6),
+    ("Self Love Club", "BerkshireSwash-Regular", "badge", "#FF6FA8", "#FFFFFF", "heart", _HEARTS, 6),
+    ("Besties", "Lobster-Regular", "outline", _AQUA, "", "heart", _HEARTS, 6),
+    ("That Girl", "Parisienne-Regular", "script", "#E91E63", "#FFC2D6", "star4", _GOLDS, 6),
+    ("It Girl", "CinzelDecorative-Bold", "gold", "", "", "star5", _GOLDS, 6),
+    ("Pretty Please", "Pacifico-Regular", "candy", "#FF6FA8", _LILAC, "heart", _HEARTS, 6),
+    ("Kisses", "GreatVibes-Regular", "script", "#D62839", "#FFC2D6", "heart", _REDS, 6),
+    ("Be Mine", "SpicyRice-Regular", "pop", "#D62839", "", "heart", _REDS, 6),
+    ("Hugs & Kisses", "KaushanScript-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Love Me", "Lobster-Regular", "retro", "#D62839", "", "heart", _REDS, 6),
+    ("Crush", "Pacifico-Regular", "neon", "#FF3D7F", "", "heart", _HEARTS, 5),
+    ("So In Love", "Parisienne-Regular", "script", "#D62839", "#FFC2D6", "heart", _REDS, 6),
+    ("Hello, Handsome", "BerkshireSwash-Regular", "pop", _BLUE, "", "star4", _GOLDS, 6),
+    ("Hello, Beautiful", "BerkshireSwash-Regular", "pop", "#E91E63", "", "star4", _GOLDS, 6),
+    ("Hot Mess", "Rye-Regular", "retro", "#FF5A36", "", "star5", _GOLDS, 6),
+    ("Oops!", "HennyPenny-Regular", "outline", "#D62839", "", "star4", _GOLDS, 6),
+    ("Guilty", "Rye-Regular", "badge", "#1C1C1E", "#FFFFFF", "star5", _GOLDS, 6),
+    ("Not Sorry", "SpicyRice-Regular", "candy", "#E91E63", "#1C1C1E", "star4", _GOLDS, 6),
+    ("Catch Me\nIf You Can", "KaushanScript-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Come Here\nOften?", "Lobster-Regular", "pop", _AQUA, "", "heart", _HEARTS, 6),
+    ("Miss Me?", "Pacifico-Regular", "outline", _LILAC, "", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("Thinking\nof You", "Sacramento-Regular", "script", "#E91E63", "#FFC2D6", "heart", _HEARTS, 6),
+    ("Just for You", "GreatVibes-Regular", "gold", "", "", "heart", _REDS, 6),
+    ("Mirror Selfie", "Lobster-Regular", "pop", _LILAC, "", "star4", _GOLDS, 6),
+    ("No Filter", "SpicyRice-Regular", "badge", _AQUA, "#FFFFFF", "star4", _GOLDS, 6),
+    ("New Fit", "SpicyRice-Regular", "pop", "#FF8A00", "", "star5", _GOLDS, 6),
+    ("Swimsuit Haul", "Pacifico-Regular", "pop", _AQUA, "", "star5", _GOLDS, 6),
+    ("Bikini Haul", "Lobster-Regular", "retro", _CORAL, "", "star5", _GOLDS, 6),
+    ("Poolside", "KaushanScript-Regular", "neon", "#29B6F6", "", "star4", ["#4FC3F7", "#B3E5FC"], 5),
+    ("Sun Kissed", "BerkshireSwash-Regular", "gold", "", "", "star5", _GOLDS, 6),
+    ("Vacay Mode", "HennyPenny-Regular", "pop", _CORAL, "", "star4", _GOLDS, 6),
+    ("Pajama Party", "EmilysCandy-Regular", "pop", _LILAC, "", "star5", _GOLDS, 6),
+    ("Cozy Season", "BerkshireSwash-Regular", "retro", "#C8502A", "", "star4", _GOLDS, 6),
+    ("Merry & Bright", "MountainsofChristmas-Bold", "pop", _G, "", "star5", _GOLDS, 6),
+    ("Happy Holidays", "Lobster-Regular", "candy", "#D62839", _G, "star4", _GOLDS, 6),
+    ("All I Want\nfor Christmas", "KaushanScript-Regular", "pop", "#D62839", "", "heart", _REDS, 6),
+    ("Mrs. Claus", "MountainsofChristmas-Bold", "badge", "#D62839", "#FFFFFF", "star5", _GOLDS, 6),
+    ("Santa's Favorite", "Pacifico-Regular", "pop", "#D62839", "", "star4", _GOLDS, 6),
+    ("Let It Snow", "MountainsofChristmas-Bold", "neon", "#29B6F6", "", "star4", ["#4FC3F7", "#B3E5FC"], 5),
+    ("Baby, It's Cold\nOutside", "Lobster-Regular", "pop", _BLUE, "", "star4", ["#4FC3F7", "#B3E5FC"], 6),
+    ("Jingle Belle", "EmilysCandy-Regular", "gold", "", "", "star5", _GOLDS, 6),
+    ("Sleigh All Day", "SpicyRice-Regular", "retro", _G, "", "star5", _GOLDS, 6),
+    ("Feeling Festive", "HennyPenny-Regular", "candy", "#D62839", _G, "star4", _GOLDS, 6),
+    ("Happy\nNew Year", "CinzelDecorative-Bold", "gold", "", "", "star4", _GOLDS, 7),
+    ("Birthday Girl", "Pacifico-Regular", "candy", "#E91E63", _AQUA, "star5", _GOLDS, 6),
+    ("Queen", "CinzelDecorative-Bold", "gold", "", "", "star5", _GOLDS, 6),
+    ("Goddess", "GreatVibes-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Iconic", "SpicyRice-Regular", "outline", "#1C1C1E", "", "star5", _GOLDS, 6),
+    ("Stunning", "Parisienne-Regular", "script", _LILAC, "#E6D6FF", "star4", _GOLDS, 6),
 ]
+assert len(SAYINGS) == 110 and len({s[0] for s in SAYINGS}) == 110
 
 
 def _darker(c: str, by: float = 0.38):
@@ -1521,6 +1583,54 @@ GIRLS = [
     ("headband", "Headband", dict(skin="#A8734A", hair=LACE, back="straight", front="part", iris="#3B2416", lip="#D81B60",
                                   tie="#FFD166", blush="#E0607A80", extras=("hoops", "headband"), mirror=True)),
 ]
+
+
+#: Other words a sticker should be found by: (part of its key, the words).
+ALSO = [("bra", "bra lingerie underwear"), ("thong", "thong panties lingerie underwear"), ("garter", "lingerie"),
+        ("lingerie", "underwear bra thong"), ("santa-set", "santa christmas lingerie"), ("dots", "polka dots"),
+        ("bikini", "bikini swimwear swim beach"), ("swimsuit", "swimwear swim beach bathing suit one piece"),
+        ("bandeau", "bikini swimwear swim beach stripes"), ("retro-set", "bikini swimwear swim polka dots"),
+        ("wink-", "girl face wink kiss character"), ("tongue-", "girl face tongue out character"),
+        ("blowing-kiss", "girl face kiss character"), ("kiss", "kiss lips"), ("lips", "lips mouth kiss"),
+        ("heart", "heart love"), ("sparkle", "sparkles stars glitter shine"), ("xoxo", "hugs kisses love"),
+        ("peach", "fruit"), ("cherries", "fruit cherry"), ("handcuffs", "cuffs"), ("heel", "shoe stiletto"),
+        ("perfume", "fragrance bottle scent"), ("bag", "shopping"), ("wings", "angel"), ("devil", "horns naughty"),
+        ("tree", "christmas tree pine fir"), ("santa", "santa claus father christmas"), ("gift", "present gift box"),
+        ("present", "present gift box"), ("snow", "snow winter"), ("candy", "candy cane sweet"), ("bell", "bells jingle"),
+        ("reindeer", "rudolph deer"), ("gingerbread", "cookie biscuit"), ("ornament", "bauble ball"),
+        ("bulb", "light lights"), ("holly", "berries leaves"), ("stocking", "sock"), ("cocoa", "hot chocolate mug drink"),
+        ("wreath", "garland"), ("mitten", "gloves"), ("elf", "elves"), ("penguin", "bird"), ("star", "star stars")]
+
+
+def _plain(text: str) -> str:
+    """Lower case, accents off, punctuation out — how the words are kept for searching."""
+    import unicodedata
+    flat = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return " ".join("".join(ch if ch.isalnum() else " " for ch in flat).split())
+
+
+def search_words(st: dict) -> str:
+    """Everything a sticker can be found by, as one plain string."""
+    parts = [st["title"], st["title"].replace("'", ""), st["key"], st["pack"]]
+    parts += [more for (part, more) in ALSO if part in st["key"]]
+    pic = next((p for p in PICTURES if p["image"] == st["image"]), None) if st["image"] else None
+    if pic and pic.get("saying"):
+        glyph = {"heart": "hearts love", "star4": "sparkles stars", "star5": "stars"}[pic["saying"][5]]
+        parts += ["saying text words quote", pic["saying"][2], glyph]
+    elif pic:
+        parts += ["logo brand wordmark"]
+        if pic.get("sparkles"):
+            parts += ["sparkles stars"]
+        if pic.get("deco"):
+            parts += [{"heart": "hearts love", "star4": "sparkles stars", "star5": "stars", "mix": "stars sparkles"}[pic["deco"][1]]]
+    else:
+        parts += ["sticker drawing"]
+    seen, out = set(), []
+    for word in _plain(" ".join(parts)).split():
+        if word not in seen:
+            seen.add(word)
+            out.append(word)
+    return " ".join(out)
 
 
 def sticker_list() -> list[dict]:
@@ -2020,7 +2130,8 @@ def _round(shapes):
 def data() -> dict:
     return {"edge": EDGE, "fit": FIT,
             "stickers": [{"key": s["key"], "title": s["title"], "edge": s["edge"], "listed": s["listed"],
-                          "pack": s["pack"], "image": s["image"], "kind": s["kind"], "shapes": _round(s["shapes"])}
+                          "pack": s["pack"], "image": s["image"], "kind": s["kind"], "words": search_words(s),
+                          "shapes": _round(s["shapes"])}
                          for s in sticker_list()],
             "frames": frame_list()}
 
