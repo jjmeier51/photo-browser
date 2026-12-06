@@ -1370,9 +1370,21 @@ class EditorWindow(QDialog):
         act.setDefaultWidget(holder)
         menu.addAction(act)
         self.sticker_btn.setMenu(menu)
+        self.sticker_btn.setText("Emoji ▾")
         row.addWidget(self.sticker_btn)
         row.addStretch(1)
         lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(_plain("Stickers…", self.pick_sticker,
+                             "The sticker packs — Christmas, Cheeky, sayings, logos and your own — with search"))
+        row.addWidget(_plain("Make a Sticker…", self.make_sticker, "Your own words as a sticker"))
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.sticker_effects = QCheckBox("Effects (hearts, stars, sparkles)")
+        self.sticker_effects.setToolTip("Off: just the words, or the logo, without what is strewn round it")
+        self.sticker_effects.toggled.connect(self._sticker_effects)
+        self.sticker_effects.hide()
+        lay.addWidget(self.sticker_effects)
         self.layer_list = QListWidget()
         self.layer_list.setMaximumHeight(74)
         self.layer_list.currentRowChanged.connect(self._layer_picked)
@@ -1506,6 +1518,50 @@ class EditorWindow(QDialog):
             self.text_edit.setFocus()
             self.text_edit.selectAll()
 
+    # --- picture stickers (sticker_pack.py): layers like any text, shown as a picture
+
+    def pick_sticker(self) -> None:
+        import sticker_window
+        sticker_window.StickerPicker(self, self.add_sticker, self.make_sticker).exec()
+
+    def make_sticker(self) -> None:
+        import sticker_window
+        sticker_window.StickerMaker(self, self.add_sticker).exec()
+
+    def add_sticker(self, key: str, effects: bool = True, title: str = "") -> None:
+        import sticker_pack
+        found = sticker_pack.find(key)
+        if found is None:
+            return
+        self.begin()
+        n = len(self.edit.texts)
+        effects = bool(effects or not found["effects"])
+        size = 0.17 if found["wide"] else 0.09          # (× PICTURE_SPAN = about half / a quarter of the short side)
+        if not effects:
+            size *= found["ratio"]                      # the words alone: narrower by as much as their picture is
+        layer = photo_text.new_layer(text=title or found["title"], x=0.5, y=min(0.9, 0.5 + 0.08 * (n % 5)),
+                                     sticker=key, effects=effects, size=float(np.clip(size, 0.01, 0.8)))
+        self.edit.texts.append(layer)
+        self.sel = n
+        self._sync_text()
+        self.canvas.update()
+
+    def _sticker_effects(self, on: bool) -> None:
+        layer = self._layer()
+        if layer is None or not layer.get("sticker") or self.sticker_effects.signalsBlocked() \
+                or bool(layer.get("effects", True)) == on:
+            return
+        import sticker_pack
+        found = sticker_pack.find(str(layer["sticker"]))
+        if found is None or not found["effects"]:
+            return
+        self.begin()
+        ratio = max(0.05, float(found["ratio"]))
+        layer["effects"] = on
+        layer["size"] = float(np.clip(layer["size"] / ratio if on else layer["size"] * ratio, 0.01, 0.8))
+        self.canvas.update()
+        self._refresh()
+
     def _layer_picked(self, row: int) -> None:
         if row != self.sel and not self.layer_list.signalsBlocked():
             self.sel = row
@@ -1592,9 +1648,19 @@ class EditorWindow(QDialog):
             self.layer_list.setCurrentRow(self.sel)
             self.layer_list.blockSignals(False)
         layer = self._layer()
-        self.text_box.setEnabled(layer is not None)
+        is_picture = layer is not None and bool(layer.get("sticker"))
+        self.text_box.setEnabled(layer is not None and not is_picture)      # a picture has no text styling
         for b in self.text_actions:
             b.setEnabled(layer is not None)
+        has_effects = False
+        if is_picture:
+            import sticker_pack
+            found = sticker_pack.find(str(layer["sticker"]))
+            has_effects = bool(found and found["effects"])
+        self.sticker_effects.blockSignals(True)
+        self.sticker_effects.setVisible(has_effects)
+        self.sticker_effects.setChecked(bool(layer.get("effects", True)) if is_picture else True)
+        self.sticker_effects.blockSignals(False)
         if layer is None:
             self._refresh()
             return

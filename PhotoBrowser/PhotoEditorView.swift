@@ -94,6 +94,7 @@ struct PhotoEditorView: View {
     @State private var showStickerFiles = false
     @State private var showChristmasStickers = false
     @State private var showCheekyStickers = false
+    @State private var showStickerMaker = false
     @State private var showChristmasFrames = false
     @State private var frameKey: String?                      // the Christmas frame round the photo (nil: none)
     @State private var retouchStrokes: [RetouchStroke] = []   // object-removal brush strokes
@@ -1279,6 +1280,7 @@ struct PhotoEditorView: View {
         var effect: StickerEffectKind = .none  // shadow / glow drawn under the sticker
         var effectAmount: CGFloat = 0.5
         var packKey: String?                   // the pack sticker this is (`ChristmasArt.sticker`), if it is one
+        var recipe: StickerRecipe?             // …or the person's own sticker it was made from (`StickerMaker`)
         var effects = true                     // a saying's / wordmark's hearts, stars and sparkles: on or off
     }
 
@@ -1302,7 +1304,10 @@ struct PhotoEditorView: View {
                         .background(.thinMaterial, in: Capsule())
                 }
                 .sheet(isPresented: $showChristmasStickers) {
-                    ChristmasStickerPicker { sticker, effects in addChristmasSticker(sticker, effects: effects) }
+                    ChristmasStickerPicker(onPickMine: { recipe, effects in addOwnSticker(recipe, effects: effects) },
+                                           onMake: openStickerMaker) { sticker, effects in
+                        addChristmasSticker(sticker, effects: effects)
+                    }
                 }
                 Button { showCheekyStickers = true } label: {
                     Label("Cheeky Stickers", systemImage: "heart.fill")
@@ -1311,9 +1316,20 @@ struct PhotoEditorView: View {
                         .background(.thinMaterial, in: Capsule())
                 }
                 .sheet(isPresented: $showCheekyStickers) {
-                    ChristmasStickerPicker(title: "Cheeky Stickers", stickers: ChristmasArt.cheeky) { sticker, effects in
+                    ChristmasStickerPicker(title: "Cheeky Stickers", stickers: ChristmasArt.cheeky,
+                                           onPickMine: { recipe, effects in addOwnSticker(recipe, effects: effects) },
+                                           onMake: openStickerMaker) { sticker, effects in
                         addChristmasSticker(sticker, effects: effects)
                     }
+                }
+                Button { showStickerMaker = true } label: {
+                    Label("Make a Sticker", systemImage: "character.cursor.ibeam")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.thinMaterial, in: Capsule())
+                }
+                .sheet(isPresented: $showStickerMaker) {
+                    StickerMakerView { recipe in addOwnSticker(recipe, effects: true) }
                 }
                 Button { showChristmasFrames = true } label: {
                     Label(frameKey.flatMap { ChristmasArt.frame($0)?.title } ?? "Christmas Frame",
@@ -1360,7 +1376,8 @@ struct PhotoEditorView: View {
                 .tint(.white)
                 .padding(.horizontal)
 
-                if let key = sel.packKey, ChristmasArt.sticker(key)?.hasEffects == true {
+                if sel.packKey.flatMap({ ChristmasArt.sticker($0)?.hasEffects }) == true
+                    || (sel.recipe.map { $0.effect != .none } ?? false) {
                     Toggle(isOn: Binding(
                         get: { sel.effects },
                         set: { setStickerEffects(id: sel.id, on: $0) })) {
@@ -1402,6 +1419,7 @@ struct PhotoEditorView: View {
         copy.effect = from.effect
         copy.effectAmount = from.effectAmount
         copy.packKey = from.packKey
+        copy.recipe = from.recipe
         copy.effects = from.effects
         stickers.append(copy)
         selectedSticker = copy.id
@@ -1457,11 +1475,61 @@ struct PhotoEditorView: View {
         selectedSticker = item.id
     }
 
+    /// The picker's "Make a Sticker…": it has just closed itself, and a sheet can't open while another is
+    /// still leaving the screen.
+    private func openStickerMaker() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showStickerMaker = true }
+    }
+
+    /// One of the person's own stickers (`StickerMaker`), drawn from its recipe off the main actor and placed
+    /// like a pack saying. It keeps its recipe, so its effects can be switched on the photo.
+    private func addOwnSticker(_ recipe: StickerRecipe, effects: Bool) {
+        let withEffects = effects && recipe.effect != .none
+        Task {
+            let made = await Task.detached(priority: .userInitiated) { () -> (Data, CGFloat)? in
+                guard let data = StickerMaker.render(recipe, effects: withEffects)?.pngData() else { return nil }
+                return (data, withEffects ? 1 : StickerMaker.plainRatio(recipe))
+            }.value
+            guard let made, let image = UIImage(data: made.0) else {
+                library.postNotice("Couldn't Make the Sticker", "Those words couldn't be drawn in that font.")
+                return
+            }
+            var item = StickerItem(data: made.0, image: image, original: image)
+            item.recipe = recipe
+            item.effects = withEffects
+            item.scale = (image.size.width > image.size.height * 1.5 ? 0.5 : 0.32) * made.1
+            let n = CGFloat(stickers.count % 5)                 // (not all on one spot)
+            item.center = CGPoint(x: 0.34 + 0.08 * n, y: 0.36 + 0.07 * n)
+            stickers.append(item)
+            selectedSticker = item.id
+        }
+    }
+
     /// Turns a placed saying's or wordmark's effects on or off: the other picture of it takes its place, and its
     /// width follows so that the words don't change size on the photo.
     private func setStickerEffects(id: UUID, on: Bool) {
-        guard let now = stickers.first(where: { $0.id == id }), now.effects != on,
-              let key = now.packKey, let sticker = ChristmasArt.sticker(key), sticker.hasEffects else { return }
+        guard let now = stickers.first(where: { $0.id == id }), now.effects != on else { return }
+        if let recipe = now.recipe {                    // one of the person's own: drawn again, off the main actor
+            guard recipe.effect != .none else { return }
+            Task {
+                let made = await Task.detached(priority: .userInitiated) { () -> (Data, CGFloat)? in
+                    guard let data = StickerMaker.render(recipe, effects: on)?.pngData() else { return nil }
+                    return (data, StickerMaker.plainRatio(recipe))
+                }.value
+                guard let made, let image = UIImage(data: made.0) else { return }
+                updateSticker(id) {
+                    guard $0.effects != on else { return }
+                    $0.data = made.0
+                    $0.image = image
+                    $0.original = image
+                    $0.cutout = false
+                    $0.effects = on
+                    $0.scale = min(2.5, max(0.05, on ? $0.scale / made.1 : $0.scale * made.1))
+                }
+            }
+            return
+        }
+        guard let key = now.packKey, let sticker = ChristmasArt.sticker(key), sticker.hasEffects else { return }
         let image = ChristmasArt.image(sticker, side: 2000, effects: on)
         guard let data = ChristmasArt.pictureData(sticker, effects: on) ?? image.pngData() else { return }
         let ratio = CGFloat(max(0.05, sticker.plainRatio))

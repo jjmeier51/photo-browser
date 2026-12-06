@@ -1162,6 +1162,10 @@ for _n, (_tag, _name, _file, _sets) in enumerate(DRESSED):
 # --- sayings: words set in the app's bundled festive fonts, as picture stickers
 
 FONT_DIR = "PhotoBrowser/Fonts"
+#: Where the fonts and the finished sticker pictures really are, when that isn't the repository's own folders
+#: (the built Mac app carries them inside itself — sticker_pack.py sets these).
+FONTS_AT = ""
+STICKERS_AT = ""
 _G, _LILAC, _AQUA, _CORAL, _BLUE = "#1F8A4C", "#B56BE0", "#19B5C8", "#FF7A59", "#2F80ED"
 _HEARTS, _REDS, _GOLDS = ["#E91E63", "#FF6FA8"], ["#D62839", "#FF6B81"], ["#F2C14E", "#FFD86B"]
 _PEACH, _PEACHES, _XMAS = "#FF9E6D", ["#FF9E6D", "#FF6FA8"], ["#D62839", "#1F8A4C"]
@@ -1406,7 +1410,7 @@ def saying_image(pic: dict, width: int = 1400, ss: int = 2, effects: bool = True
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     lines = words.split("\n")
     w = width * ss
-    face = os.path.join(root, FONT_DIR, font + ".ttf")
+    face = os.path.join(FONTS_AT or os.path.join(root, FONT_DIR), font + ".ttf")
     trial = ImageFont.truetype(face, 400)
     size = int(400 * (w * 0.7) / max(trial.getlength(line) for line in lines))
     size = min(size, int(w * (0.23 if len(lines) == 1 else 0.15)))
@@ -1699,7 +1703,7 @@ def plain_ratio(pic: dict) -> float:
         return 1.0
     if pic.get("saying"):                        # same letters, same pixels: the widths of the two files say it
         from PIL import Image
-        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), STICKER_DIR)
+        root = STICKERS_AT or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), STICKER_DIR)
         try:
             return Image.open(os.path.join(root, plain_name(pic) + ".png")).width / Image.open(
                 os.path.join(root, pic["image"] + ".png")).width

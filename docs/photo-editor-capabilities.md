@@ -329,6 +329,27 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `seed` per sticker keeps a rebuild the same. Another brand or another way is one line in those
   lists. The picker keeps the shrunken pictures (`ChristmasArt.shrunk`) instead of reading every file
   again on each redraw.
+- **Stickers of one's own, from free text** (Dec 6; `StickerMaker.swift`, never compiled): Stickers tab ▸
+  *Make a Sticker* (and the Mine part of either picker). A `StickerRecipe` is the words, a font (the
+  bundled festive ones and a few of the system's), one of the sayings' eight styles, a colour or two, and
+  an effect (hearts, sparkles, stars) or none. `StickerMaker.render` turns the words into outlines with
+  Core Text, so each style is path work; effects are placed clear of the words and of each other
+  (`strewn`, the generator's search and its number sequence); the die-cut edge is grown with
+  `CIMorphologyMaximum` (not for neon). The maker's preview is the sticker itself, drawn off the main
+  actor after a short pause in typing. **Add** places it (`addOwnSticker`) and, unless switched off, keeps
+  the recipe in Application Support/`myStickers.json` — "My Stickers": the pickers' **Mine** part (long
+  press to delete), found by their search (`StickerMaker.matches`). A placed one keeps its recipe, so its
+  Effects switch draws it again without them, the words the same size (`plainRatio`). It is the Mac's
+  `saying_image` done again with Apple's drawing: alike, not identical, and recipes aren't shared between
+  the two apps yet.
+- **The Mac editor has all of it too** (`mac/sticker_pack.py`, `mac/sticker_window.py`; never run): Text tab ▸
+  *Stickers…* opens every pack (Christmas, Cheeky, Sayings, Logos, My Stickers) with the same search and
+  Effects switch; *Make a Sticker…* is the maker (it calls the generator's own `saying_image`). A sticker
+  is a layer like text (`photo_text`: a layer with a `sticker` key is laid out and painted as that picture,
+  `size` × `PICTURE_SPAN` of the short side wide) — moved, sized, turned, ordered, duplicated and deleted
+  like any other. The pictures are the iPhone's files (`PhotoBrowser/Stickers`, and `Fonts` for the
+  maker), carried in the built app by two `--add-data` lines; My Stickers live in Application
+  Support/…/My Stickers.
 - **What the sayings don't include** (Dec 6, decided when a long list was asked for): nothing about a real
   person or a real kind of person in the owner's life (a coworker, a team's players), no race-, nationality-
   or ethnicity-based sexual labels, nothing sexual about family members or that reads young, nothing built on

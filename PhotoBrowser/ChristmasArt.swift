@@ -581,6 +581,11 @@ struct ChristmasFrameView: View {
 struct ChristmasStickerPicker: View {
     var title = "Christmas Stickers"
     var stickers: [ChristmasArt.Sticker] = ChristmasArt.stickers
+    /// One of the person's own stickers picked (StickerMaker.swift), and whether with its effects. Given, the
+    /// picker has a Mine part.
+    var onPickMine: ((StickerRecipe, Bool) -> Void)? = nil
+    /// Asked for from the Mine part: open the sticker maker (the picker has closed itself first).
+    var onMake: (() -> Void)? = nil
     /// The sticker picked, and whether it goes on with its effects (always true for one that has none).
     let onPick: (ChristmasArt.Sticker, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -589,9 +594,10 @@ struct ChristmasStickerPicker: View {
 
     /// A pack's parts: its drawings, its sayings (words as pictures), its logos (wordmarks).
     private enum Part: String, CaseIterable, Identifiable {
-        case stickers = "Stickers", sayings = "Sayings", logos = "Logos"
+        case stickers = "Stickers", sayings = "Sayings", logos = "Logos", mine = "Mine"
         var id: String { rawValue }
     }
+    @State private var mine: [StickerRecipe] = []
     @State private var part: Part = .stickers
     @State private var query = ""
     @State private var detent: PresentationDetent = .medium
@@ -603,6 +609,7 @@ struct ChristmasStickerPicker: View {
         case .stickers: return all.filter { $0.image == nil }
         case .sayings: return all.filter { $0.image != nil && $0.kind == "saying" }
         case .logos: return all.filter { $0.image != nil && $0.kind != "saying" }
+        case .mine: return []                   // (the person's own are recipes, not pack stickers: `mineGrid`)
         }
     }
 
@@ -631,13 +638,57 @@ struct ChristmasStickerPicker: View {
     }
 
     /// The switch, offered wherever something on show has effects to turn off.
+    private var effectsSwitch: some View {
+        Toggle(isOn: $effects) {
+            Label("Effects (hearts, stars, sparkles)", systemImage: "sparkles").font(.subheadline)
+        }
+        .padding([.horizontal, .top])
+    }
+
+    /// The person's own stickers, in wide tiles; a long press deletes one.
     @ViewBuilder
-    private func effectsSwitch(for list: [ChristmasArt.Sticker]) -> some View {
-        if list.contains(where: { $0.hasEffects }) {
-            Toggle(isOn: $effects) {
-                Label("Effects (hearts, stars, sparkles)", systemImage: "sparkles").font(.subheadline)
+    private func mineGrid(_ list: [StickerRecipe], offerMaking: Bool) -> some View {
+        if offerMaking, let onMake {
+            Button {
+                dismiss()
+                onMake()
+            } label: {
+                Label("Make a Sticker…", systemImage: "plus.circle.fill").font(.subheadline.weight(.medium))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding([.horizontal, .top])
+        }
+        if offerMaking && list.isEmpty {
+            Text("Stickers you make from your own words are kept here.")
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+        }
+        if !list.isEmpty {
+            LazyVGrid(columns: wideColumns, spacing: 14) {
+                ForEach(list) { recipe in
+                    Button {
+                        onPickMine?(recipe, effects || recipe.effect == .none)
+                        dismiss()
+                    } label: {
+                        Image(uiImage: StickerMaker.thumbnail(recipe, effects: effects))
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 150, height: 76)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(recipe.text)
+                    .contextMenu {
+                        Button(role: .destructive) {
+                            StickerMaker.remove(recipe.id)
+                            mine = StickerMaker.mine()
+                        } label: {
+                            Label("Delete from My Stickers", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .padding()
         }
     }
 
@@ -662,22 +713,26 @@ struct ChristmasStickerPicker: View {
     }
 
     var body: some View {
-        let parts = Part.allCases.filter { !list($0, of: stickers).isEmpty }
+        let parts = Part.allCases.filter { $0 == .mine ? onPickMine != nil : !list($0, of: stickers).isEmpty }
         let shown = parts.contains(part) ? part : (parts.first ?? .stickers)
         let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let found = asked.isEmpty ? [] : ChristmasArt.search(asked)
+        let foundMine = asked.isEmpty || onPickMine == nil ? [] : mine.filter { StickerMaker.matches($0, asked) }
         NavigationStack {
             ScrollView {
                 if !asked.isEmpty {
-                    if found.isEmpty {
+                    if found.isEmpty && foundMine.isEmpty {
                         ContentUnavailableView.search(text: asked)
                             .padding(.top, 40)
                     } else {
-                        Text(found.count == 1 ? "1 sticker" : "\(found.count) stickers")
+                        Text(found.count + foundMine.count == 1 ? "1 sticker" : "\(found.count + foundMine.count) stickers")
                             .font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding([.horizontal, .top])
-                        effectsSwitch(for: found)
+                        if found.contains(where: { $0.hasEffects }) || foundMine.contains(where: { $0.effect != .none }) {
+                            effectsSwitch
+                        }
+                        mineGrid(foundMine, offerMaking: false)
                         grids(found, parts: [.stickers, .sayings, .logos])
                     }
                 } else {
@@ -688,8 +743,13 @@ struct ChristmasStickerPicker: View {
                         .pickerStyle(.segmented)
                         .padding([.horizontal, .top])
                     }
-                    effectsSwitch(for: list(shown, of: stickers))
-                    grids(stickers, parts: [shown])
+                    if shown == .mine {
+                        if mine.contains(where: { $0.effect != .none }) { effectsSwitch }
+                        mineGrid(mine, offerMaking: true)
+                    } else {
+                        if list(shown, of: stickers).contains(where: { $0.hasEffects }) { effectsSwitch }
+                        grids(stickers, parts: [shown])
+                    }
                 }
             }
             .scrollDismissesKeyboard(.immediately)
@@ -708,7 +768,10 @@ struct ChristmasStickerPicker: View {
         .onChange(of: query) { _, now in
             if !now.isEmpty { detent = .large }      // results need the room the keyboard takes
         }
-        .onAppear { effects = ChristmasArt.effectsOn }
+        .onAppear {
+            effects = ChristmasArt.effectsOn
+            if onPickMine != nil { mine = StickerMaker.mine() }
+        }
         .onChange(of: effects) { _, now in ChristmasArt.effectsOn = now }
     }
 }

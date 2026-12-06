@@ -73,6 +73,8 @@ rm -rf "dist/Photo Browser for Mac" "dist/Photo Browser for Mac.app"
   --collect-all reportlab \
   --collect-all onnxruntime \
   --collect-data pyphen \
+  --add-data "$PWD/../PhotoBrowser/Stickers:stickers" \
+  --add-data "$PWD/../PhotoBrowser/Fonts:fonts" \
   --add-data "$PWD/relocate_folders.py:." \
   --add-data "$PWD/exfat_inspect.py:." \
   --add-data "$PWD/spare_folders.py:." \

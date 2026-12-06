@@ -10,6 +10,11 @@ row, `fonts()` the Mac's fonts worth offering, by kind.
 `paint(painter, layer, w, h)` draws one layer on a w×h picture — the same call for the editor's preview and for
 the photo at full size, so what is seen is what is saved. The fill is drawn as text (not as outlines), so emoji
 keep their colours: an emoji layer is a sticker. Qt, because the fonts are the Mac's.
+
+**A picture sticker is a layer too** (sticker_pack.py: the iPhone's packs, and the person's own): a layer with a
+`sticker` key (and `effects`, on or off) is laid out as that picture — `size` × `PICTURE_SPAN` of the photo's
+short side wide — and moved, sized, turned, ordered, duplicated and deleted exactly like text. Its text styling
+doesn't apply; its `text` is only its name in the list of layers.
 """
 from __future__ import annotations
 
@@ -105,6 +110,37 @@ def family_for(name: str) -> str:
     return sans[0] if sans else QFont().defaultFamily()
 
 
+#: A picture sticker's width, in "sizes" (a layer's size is a part of the photo's short side: 0.01…0.8).
+PICTURE_SPAN = 3.0
+_pictures: dict[tuple[str, bool], QImage] = {}
+
+
+def picture(layer: dict) -> QImage | None:
+    """The picture a sticker layer shows (None for a text layer, or a sticker that is gone)."""
+    key = str(layer.get("sticker") or "")
+    if not key:
+        return None
+    which = (key, bool(layer.get("effects", True)))
+    got = _pictures.pop(which, None)
+    if got is None:
+        import sticker_pack
+        im = sticker_pack.pil(*which)
+        if im is None:
+            got = QImage()
+        else:
+            data = im.tobytes("raw", "RGBA")
+            got = QImage(data, im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
+    _pictures[which] = got                      # (back in as the newest)
+    while len(_pictures) > 16:                  # full-size pictures: keep only the last few in use
+        _pictures.pop(next(iter(_pictures)))
+    return None if got.isNull() else got
+
+
+def forget_picture(key: str) -> None:
+    for which in [w for w in _pictures if w[0] == key]:
+        _pictures.pop(which, None)
+
+
 def new_layer(**changes) -> dict:
     return {**DEFAULT, **changes}
 
@@ -132,6 +168,16 @@ class _Block:
 
     def __init__(self, layer: dict, w: float, h: float) -> None:
         self.px = max(2.0, float(layer.get("size", 0.09)) * min(w, h))
+        self.picture = picture(layer)
+        if self.picture is not None:            # a picture sticker: its box is the picture's
+            self.font = QFont()
+            self.lines, self.widths = [""], [0.0]
+            self.ascent = self.height = self.step = 0.0
+            self.w = self.px * PICTURE_SPAN
+            self.h = self.w * self.picture.height() / max(1, self.picture.width())
+            self.pad_x = self.pad_y = 0.0
+            self.align = "center"
+            return
         self.font = _font(layer, self.px)
         fm = QFontMetricsF(self.font)
         text = str(layer.get("text") or "")
@@ -215,6 +261,19 @@ def _soft(path: QPainterPath, blur: float, colour: QColor, extra: float = 0.0) -
 def paint(p: QPainter, layer: dict, w: float, h: float) -> None:
     """Draws the layer on a w×h picture whose top-left is the painter's origin."""
     b = _Block(layer, w, h)
+    if b.picture is not None:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.setTransform(_transform(layer, w, h), True)
+        p.setOpacity(p.opacity() * max(0.0, min(1.0, float(layer.get("opacity", 100)) / 100.0)))
+        box = b.box()
+        shown = b.picture
+        if box.width() < shown.width() / 2:     # a large picture drawn small: shrink it smoothly first
+            shown = shown.scaledToWidth(max(1, int(box.width() * 2)), Qt.TransformationMode.SmoothTransformation)
+        p.drawImage(box, shown)
+        p.restore()
+        return
     if not any(line.strip() for line in b.lines):
         return
     p.save()

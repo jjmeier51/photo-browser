@@ -481,7 +481,12 @@ actions the app makes no network calls.
   handling** (`StickerOverlay`): drag to move; pinch / twist on the sticker or — with one selected — anywhere; a ✕
   and a one-finger resize-and-turn handle on the selected one; a 44-pt grab square; pack stickers are
   standard-range sRGB so they sit at ordinary white on an HDR photo (`preferredRange = .standard`,
-  `ChristmasArt.pictureData`). **Take both folders out before the app is ever
+  `ChristmasArt.pictureData`). **Stickers of one's own from free text**:
+  iPhone `StickerMaker.swift` (`StickerRecipe`, `render` — Core Text outlines + path work + a Core Image edge; kept
+  in Application Support/`myStickers.json`, the pickers' Mine part; never compiled); Mac `mac/sticker_pack.py`
+  (packs, search, My Stickers — `saying_image` itself) and `mac/sticker_window.py` (picker + maker), a sticker being
+  a `photo_text` layer with a `sticker` key. The Mac build carries `PhotoBrowser/Stickers` and `Fonts`
+  (`--add-data … :stickers` / `:fonts`; `christmas_art.FONTS_AT` / `STICKERS_AT`). **Take both folders out before the app is ever
   given to anyone else; no other companies' characters or artwork go in.**
 - **Add from MEGA** — "Add from MEGA…" downloads the media inside a public
   `mega.nz/folder/…` link into a subfolder of the current folder, preserving
