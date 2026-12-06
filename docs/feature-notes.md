@@ -7503,3 +7503,129 @@ checker also now flags non-zero bytes after a folder's end-of-directory marker (
 exFAT has no journal, which is why "Prepare Drive for Removal…" exists. The fixes shrink the
 window to a single in-flight, fsync'd entry and make every folder/file either fully present or
 absent. Run Drive Health's deep check after any repair session.
+
+---
+
+## 13. Local Folders — Sync to Local Folder / Retrieve from Local Folder — `LocalSync.swift`, `LocalSyncView.swift` (Dec 6, 2026)
+
+**Asked for:** "Sync to Local Folder… takes a given folder (including its subfolders, thumbnails, tags, social
+media downloader info, and all metadata) and clones it to a local iOS folder… viewed and used even if there is no
+SSD plugged in… a reciprocal Retrieve from Local Folder that pulls all recent changes made to the local folder onto
+the matching folder on the SSD — new subfolders, new tags/metadata, new content downloaded, photos that were
+edited, as well as photos that were deleted, or in Harper Murray's case photos that were deemed not her… you also
+have to sync the JSON file locally… it updates the SSD and then subsequently the Mac app."
+
+**Not compiled, not run** — written without a Swift toolchain; the comparison and merge rules were checked in a
+Python model of the same logic (46 cases). Expect a build pass to find slips.
+
+### 13.1 The idea: the iPhone holds a second, small drive
+
+`Documents/Local Folders` in the app's container is opened as the app's **root**, exactly as the SSD is
+(`Library.openLocalFolders` → `chooseFolder`). A synced folder sits there under the path it has on the drive
+(`People/Harper Murray` → `Local Folders/People/Harper Murray`). So nothing had to be taught about "local mode":
+the grid, viewer, editor, tags, Favorites, Clean Up, Not Her, the downloaders, Recently Deleted
+(`Local Folders/.Trash`) and the shared records (`Local Folders/.Photo Browser Metadata/…`) all work there because
+they only ever knew "the root". The same relative path on both sides is what makes records kept by
+drive-relative path (folder links, the tags a file carries in its attribute) mean the same thing on each.
+
+Getting there and back: the first screen and the waiting-for-drive screen show **Open Local Folders** once a
+folder is kept; a folder's ⋯ ▸ Drives & Backup… has **Local Folders…** (the list: size, last synced, Remove from
+This iPhone) and, at the local root, **Reopen the Drive** (`reopenDrive`: the drive's bookmark is put aside in
+`photoBrowser.driveBookmark` when Local Folders is opened). `rekeyRootIfRemounted` now remembers the last path
+**per root** (`photoBrowser.rootPathsByID`, keyed by `LocalSync.rootID`) instead of only for the root opened last
+— with two roots to switch between, the drive can remount while the other is open, and the local root's container
+path changes with a reinstall (it has one fixed id).
+
+### 13.2 What "changed" is measured against
+
+Per pair, in `Local Folders/.Photo Browser Sync/<id>/`: `pair.json`; `manifest.json` (every file and folder, size
++ modification time, **as the two sides last agreed**); `base-local.json` / `base-drive.json` (each side's app
+metadata then, a `MetadataSnapshot` relative to the folder). Without a base, "missing here" can't be told from
+"new there" and a deletion could never travel.
+
+`LocalSync.plan` (pure; modelled in Python) per path, `same` = same size and time within 2.5 s:
+
+| here | drive | base | means | done |
+|---|---|---|---|---|
+| file | – | – | new here | copied to the drive |
+| – | file | – | new on the drive | copied here (Sync) |
+| edited | = base | yes | edited here | drive's → Recently Deleted, this one copied |
+| = base | edited | yes | edited on the drive | replaced here (Sync) |
+| – | = base | yes | deleted here | drive's → **Recently Deleted** |
+| = base | – | yes | deleted on the drive | removed here (Sync) |
+| edited | edited | any | both changed | both kept: this side's as "name (local copy)" |
+| – | edited | yes | deleted here, edited there | the drive's is kept and comes back |
+| edited | – | yes | edited here, deleted there | goes back to the drive |
+
+A whole folder removed on one side with nothing changed in it on the other goes as one item. A downloader's hidden
+record (`.instagram.json`…) both sides wrote to is **joined** (`joinedRecord`: ids only ever add up), not kept
+twice.
+
+### 13.3 The two commands
+
+- **Retrieve from Local Folder** — only the left column's changes go to the drive. Afterwards the manifest becomes
+  *this side's listing* (what changed here has been taken; what the drive changed is still seen next time).
+- **Sync to Local Folder** — a Retrieve first, **so nothing done locally is ever overwritten**, then the local copy
+  is made to match the drive. The manifest becomes what both sides now share.
+
+Both first compare and show what they will do (`LocalSync.Plan.summary`, `.localSyncPrompt`); a run with only notes
+to bring into step doesn't ask. Order of a run (`performLocalSync`): conflict renames → drive's Recently Deleted
+(`trashItems`, in hundreds) → copies to the drive (`DriveWriter.createDirectory` / `copyItem`: hidden temporary
+name, then renamed; dates kept) → (Sync) copies and removals here → metadata → `refusals.json` /
+`folder-info.json` → manifest and bases → `syncDriveTags()`.
+
+### 13.4 Metadata
+
+The app's notes live in `Library`, keyed by absolute path — so both sides' notes are in the same stores, under two
+prefixes. `makeMetadataSnapshot(root:)` (the backup's format) taken for each folder gives two comparable,
+folder-relative snapshots; they and the two bases go through JSON into `LocalSync.merged(base:mine:theirs:)`:
+objects key by key, lists of text as sets, mine wins where both changed (nil = removed).
+
+    forDrive = merged(base-local, local, drive)                       what changed here, onto the drive's
+    forLocal = merged(base-local, local, merged(base-drive, drive, local))     (Sync) the drive's changes, mine on top
+
+`replaceMetadata(under:with:was:)` puts a merged snapshot in place of what the stores held under that folder
+(the list of stores mirrors `restoreMetadata` — **a new path-keyed store must be added in both**), and stamps
+birthdays / highlights / Reviews folders that changed, so the drive's later-wins files (`birthdays.json`,
+`folder-options.json`) take the change. Then `persistAllMetadataNow()` → `noteTagsEdited()` and a `syncDriveTags()`
+write tags and Favorites / To AI into `shared-tags.json` — **that is how something decided offline reaches Photo
+Browser for Mac.**
+
+Outside the generic merge (`LocalSync.unmergedKeys`): folder covers, items' own thumbnails and "Videos at the Top"
+go by their stamps, as they do with the Mac (`syncChosenPictures`: the later choice is given to the other side,
+each side keeping its own copy of the picture; an automatic cover is never pushed onto the drive); Messages
+archives and Access Kardashian state (kept by name) aren't carried.
+
+**Not Her.** Deciding it in the local root trashes the photo there, takes the tag off, and writes
+`Local Folders/.Photo Browser Metadata/refusals.json`. On Retrieve: the deletion sends the drive's photo to
+Recently Deleted; the tag's removal crosses in the snapshot merge and from there into `shared-tags.json`; and
+`mergeRootRecord` lays the local `refusals.json`'s changes over the drive's (three-way, base in
+`.Photo Browser Sync/base-refusals.json`) — so Identify Players, Find Jersey Number and the downloader on the Mac
+know. `folder-info.json` goes the same way. (Her tag on *other copies elsewhere on the drive* is not taken off by
+a Retrieve — only where the decision was made.)
+
+### 13.5 Thumbnails
+
+Nothing is copied and the cache is untouched: a thumbnail's key is parent folder + file name + modification time
++ size (`URL.thumbCacheID`), all of which a copy keeps — the local copy shows the drive's cached thumbnails at
+once. `Thumbnailer.duplicateThumbnails` covers files whose time drifted; capture dates / media specs are
+duplicated (`MetadataLoader.duplicateStores`).
+
+### 13.6 What is deliberately careful
+
+- A side that can't be read in full **stops the run before anything changes** (`scan` throws) — a half-listed
+  folder would read as deletions.
+- A pair whose local copy has vanished (or is empty) is compared **with no base**: everything comes back; nothing
+  is trashed on the drive. With no base at all nothing is ever deleted on either side.
+- Nothing leaves the drive except through Recently Deleted (30 days).
+- An operation that fails (or a run that is stopped) keeps its place in the old manifest: retried next time.
+- No local `refusals.json` means "nothing changed here", never "everything was removed here".
+- The local root is kept out of iCloud/iTunes backups (`ensureRoot`): the drive is the master copy.
+
+### 13.7 Known limits
+
+A folder renamed or moved **on the drive** after pairing is no longer found (remove the local copy, sync again);
+nested pairs are refused; the whole drive can't be a pair; a rename on one side travels as delete + add (the file
+is copied again); iOS may stop a very long copy when the app is left in the background (it resumes on the next
+run — nothing is half-written).
+

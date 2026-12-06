@@ -239,6 +239,7 @@ private struct DriveBanner: View {
 struct WaitingForDrive: View {
     @Environment(Library.self) private var library
     @State private var showImporter = false
+    @State private var showLocalFolders = false
 
     var body: some View {
         VStack(spacing: 14) {
@@ -261,6 +262,17 @@ struct WaitingForDrive: View {
             }
             .buttonStyle(.bordered)
             .padding(.top, 8)
+            // Folders kept on the iPhone (Sync to Local Folder) open with no drive at all.
+            if !library.localPairs.isEmpty {
+                Button {
+                    library.openLocalFolders()
+                } label: {
+                    Label("Open Local Folders", systemImage: "iphone").padding(.horizontal, 8)
+                }
+                .buttonStyle(.borderedProminent)
+                Button("Manage Local Folders…") { showLocalFolders = true }
+                    .font(.footnote)
+            }
             PureTransferToggle()
                 .padding(.top, 24)
         }
@@ -268,6 +280,7 @@ struct WaitingForDrive: View {
         .background(AppGradient())
         .navigationTitle("Photo Browser")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showLocalFolders) { LocalFoldersView() }
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: [.folder],
                       allowsMultipleSelection: false) { result in
@@ -341,6 +354,14 @@ struct EmptyState: View {
                 Label("Add Photo Library", systemImage: "photo.stack").padding(.horizontal, 8)
             }
             .buttonStyle(.bordered)
+            if !library.localPairs.isEmpty {
+                Button {
+                    library.openLocalFolders()
+                } label: {
+                    Label("Open Local Folders", systemImage: "iphone").padding(.horizontal, 8)
+                }
+                .buttonStyle(.bordered)
+            }
             PureTransferToggle()
                 .padding(.top, 24)
         }

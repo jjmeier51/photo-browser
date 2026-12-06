@@ -114,6 +114,8 @@ struct FolderView: View {
     @State private var tagTargets: [Entry]? = nil                  // "Add Tag…" prompt targets from a long-press (else the selection)
     @State private var folderTagQuestion: FolderTagQuestion?        // a tag on folders: the items inside too?
     @State private var notHerQuestion: NotHerQuestion?              // photos out of a person's folder: "not her"
+    @State private var localSyncPlan: LocalSync.Plan?               // a local-folder sync waiting for its yes (`LocalSync.swift`)
+    @State private var showLocalFolders = false
     @State private var pendingUpscale: PendingUpscale? = nil       // an upscale waiting on the frame-rate choice
     @State private var showFrameRateChoice = false
     @State private var deepMemo = Memo<[Entry]>()                  // Home: the whole drive's media, for drive-wide filters
@@ -1086,6 +1088,24 @@ struct FolderView: View {
         }
     }
 
+    /// Sync to Local Folder / Retrieve from Local Folder, for a folder of the drive (`LocalSync.swift`): the
+    /// folder is compared with its copy on the iPhone first, and what would change is shown before it does.
+    @ViewBuilder
+    private func localSyncButtons(for folder: URL) -> some View {
+        Button {
+            library.startLocalSync(of: folder, mode: .both) { localSyncPlan = $0 }
+        } label: {
+            Label("Sync to Local Folder", systemImage: "arrow.triangle.2.circlepath")
+        }
+        if library.localPair(forDriveFolder: folder) != nil {
+            Button {
+                library.startLocalSync(of: folder, mode: .retrieve) { localSyncPlan = $0 }
+            } label: {
+                Label("Retrieve from Local Folder", systemImage: "arrow.up.doc")
+            }
+        }
+    }
+
     @ViewBuilder
     private func contextMenu(for entry: Entry) -> some View {
         if entry.isFolder {
@@ -1126,6 +1146,7 @@ struct FolderView: View {
             Button { compress([entry]) } label: {
                 Label("Compress to Zip", systemImage: "archivebox")
             }
+            if !library.isLocalRoot { localSyncButtons(for: entry.url) }
         } else {
             if entry.isViewable {
                 Button { infoEntry = entry } label: {
@@ -1428,6 +1449,9 @@ struct FolderView: View {
                 if !line.isEmpty { resultMessage = line }
                 selection.subtract(q.entries.map(\.url))
             }
+            // Sync to / Retrieve from Local Folder: what it will do is shown first (`LocalSync.swift`).
+            .localSyncPrompt($localSyncPlan)
+            .sheet(isPresented: $showLocalFolders) { LocalFoldersView() }
             // Every 1080p / 4K upscale asks this first, then runs in the background (see UpscaleQueue).
             .alert("Frame Rate", isPresented: $showFrameRateChoice) {
                 Button("Keep Source Rate") { startUpscale(frameRate: nil) }
@@ -3118,6 +3142,16 @@ struct FolderView: View {
                             }
                             Button { pickFolder(.backupMetadata) } label: {
                                 Label("Copy Metadata to Backup Drive…", systemImage: "externaldrive.badge.checkmark")
+                            }
+                            // Folders kept on the iPhone itself, for when no drive is plugged in.
+                            if !isRoot && !library.isLocalRoot { localSyncButtons(for: url) }
+                            Button { showLocalFolders = true } label: {
+                                Label("Local Folders…", systemImage: "iphone")
+                            }
+                            if library.isLocalRoot {
+                                Button { _ = library.reopenDrive() } label: {
+                                    Label("Reopen the Drive", systemImage: "externaldrive.badge.checkmark")
+                                }
                             }
                             if isRoot {
                                 Button { pickFolder(.open) } label: { Label("Open Folder…", systemImage: "externaldrive") }

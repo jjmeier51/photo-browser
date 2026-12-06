@@ -651,6 +651,9 @@ final class Library {
     /// Not Her (`Refusals.swift`): the folded tags of everyone something is remembered about on this
     /// drive (read at each drive sync), and which folders are a person's — neither is state a view draws.
     @ObservationIgnored var refusedTags: Set<String> = []
+    /// The folders kept on the iPhone as well as on the drive (`LocalSync.swift`) — read once at launch
+    /// (a few small files in the app's own container), refreshed after every sync.
+    var localPairs: [LocalSync.Pair] = LocalSync.pairs()
     @ObservationIgnored let refusalPeople = RefusalPeopleCache()
     /// Shared with Photo Browser for Mac through the drive (see `SharedTags`): what the store and each drive's
     /// shared tag file agreed on at the last sync, by the file's id.
@@ -4684,13 +4687,22 @@ final class Library {
     /// birthdays, likes, …) would silently orphan. Detect a remount of the *same* drive folder —
     /// identical drive-relative path, different mount UUID — and re-key all of that data from the
     /// old root prefix to the new one, once. A genuinely different folder is left untouched.
+    ///
+    /// The last path is remembered **per root** (`LocalSync.rootID`: a drive's drive-relative id, one fixed
+    /// name for the iPhone's Local Folders), not just for the root opened last: with Local Folders to switch
+    /// to and back from, the drive may well have remounted while the other root was the open one — and the
+    /// local root's own container path changes with a reinstall.
     func rekeyRootIfRemounted(to newRoot: String) {
         let key = "photoBrowser.lastRootPath"
-        let oldRoot = UserDefaults.standard.string(forKey: key)
-        UserDefaults.standard.set(newRoot, forKey: key)
-        guard let oldRoot, oldRoot != newRoot,
-              URL(fileURLWithPath: oldRoot).stableCacheID == URL(fileURLWithPath: newRoot).stableCacheID
-        else { return }
+        let ud = UserDefaults.standard
+        let id = LocalSync.rootID(newRoot)
+        var byID = (ud.dictionary(forKey: LocalSync.rootPathsKey) as? [String: String]) ?? [:]
+        var oldRoot = byID[id]
+        if oldRoot == nil, let last = ud.string(forKey: key), LocalSync.rootID(last) == id { oldRoot = last }
+        ud.set(newRoot, forKey: key)
+        byID[id] = newRoot
+        ud.set(byID, forKey: LocalSync.rootPathsKey)
+        guard let oldRoot, oldRoot != newRoot else { return }
         applyRemap { p in (p == oldRoot || p.hasPrefix(oldRoot + "/")) ? newRoot + p.dropFirst(oldRoot.count) : p }
     }
 
