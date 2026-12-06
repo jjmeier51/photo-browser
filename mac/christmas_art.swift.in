@@ -34,8 +34,10 @@ nonisolated enum ChristmasArt {
         let listed: Bool
         /// Which set it belongs to: "christmas", or "cheeky" (the lingerie / kisses / sparkles pack).
         let pack: String
-        /// The bundled picture this sticker is, for the few that aren't drawings (then `shapes` is empty).
+        /// The bundled picture this sticker is, for those that aren't drawings (then `shapes` is empty).
         let image: String?
+        /// What kind of picture: "logo" (a wordmark) or "saying" (words); empty for a drawing.
+        let kind: String
         let shapes: [Shape]
         var id: String { key }
     }
@@ -121,7 +123,7 @@ nonisolated enum ChristmasArt {
             // A picture that isn't in this build (the folder was taken out) simply isn't offered.
             if let image, pictureURL(image) == nil { return nil }
             return Sticker(key: key, title: title, edge: edgeHex.isEmpty ? nil : rgba(edgeHex), listed: listed,
-                           pack: pack, image: image, shapes: shapes)
+                           pack: pack, image: image, kind: (item["kind"] as? String) ?? "", shapes: shapes)
         }
         let rawFrames = (root["frames"] as? [[String: Any]]) ?? []
         let frames: [Frame] = rawFrames.compactMap { item in
@@ -216,6 +218,12 @@ nonisolated enum ChristmasArt {
             ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Stickers")
     }
 
+    /// A picture sticker's own file, as bundled — what the editor keeps and composites, so nothing is re-encoded.
+    static func pictureData(_ sticker: Sticker) -> Data? {
+        guard let name = sticker.image, let url = pictureURL(name) else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
     /// A sticker as a picture with a clear background: a drawing square, `side` pixels each way; a bundled
     /// picture in its own shape, its longer side no more than `side`.
     static func image(_ sticker: Sticker, side: CGFloat, edge: Bool = true) -> UIImage {
@@ -234,6 +242,7 @@ nonisolated enum ChristmasArt {
         let fmt = UIGraphicsImageRendererFormat.default()
         fmt.opaque = false
         fmt.scale = 1
+        fmt.preferredRange = .standard      // plain 8-bit sRGB: no extended values to glare on an HDR photo
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { r in
             draw(sticker, in: r.cgContext, center: CGPoint(x: side / 2, y: side / 2), size: side, edge: edge)
         }
@@ -486,6 +495,7 @@ nonisolated enum ChristmasArt {
         let fmt = UIGraphicsImageRendererFormat.default()
         fmt.opaque = false
         fmt.scale = 1
+        fmt.preferredRange = .standard
         return UIGraphicsImageRenderer(size: size, format: fmt).image { r in
             drawFrame(frame, in: r.cgContext, size: size)
         }
@@ -540,11 +550,22 @@ struct ChristmasStickerPicker: View {
     private let columns = [GridItem(.adaptive(minimum: 68), spacing: 14)]
     private let wideColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
-    /// The pack's pictures (wordmarks — wide, so they get wider tiles of their own, first).
-    private var pictures: [ChristmasArt.Sticker] { stickers.filter { $0.image != nil } }
-    private var drawings: [ChristmasArt.Sticker] { stickers.filter { $0.image == nil } }
+    /// A pack's parts: its drawings, its sayings (words as pictures), its logos (wordmarks).
+    private enum Part: String, CaseIterable, Identifiable {
+        case stickers = "Stickers", sayings = "Sayings", logos = "Logos"
+        var id: String { rawValue }
+    }
+    @State private var part: Part = .stickers
 
-    /// One sticker to tap. A picture gets a pale card behind it: most wordmarks are black lettering on nothing,
+    private func list(_ part: Part) -> [ChristmasArt.Sticker] {
+        switch part {
+        case .stickers: return stickers.filter { $0.image == nil }
+        case .sayings: return stickers.filter { $0.image != nil && $0.kind == "saying" }
+        case .logos: return stickers.filter { $0.image != nil && $0.kind != "saying" }
+        }
+    }
+
+    /// One sticker to tap. A logo gets a pale card behind it: most wordmarks are black lettering on nothing,
     /// which this sheet's dark background would swallow.
     private func tile(_ sticker: ChristmasArt.Sticker, width: CGFloat, height: CGFloat, card: Bool = false) -> some View {
         Button {
@@ -563,22 +584,28 @@ struct ChristmasStickerPicker: View {
     }
 
     var body: some View {
+        let parts = Part.allCases.filter { !list($0).isEmpty }
+        let shown = parts.contains(part) ? part : (parts.first ?? .stickers)
         NavigationStack {
             ScrollView {
-                if !pictures.isEmpty {
-                    Text("Logos").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding([.horizontal, .top])
-                    LazyVGrid(columns: wideColumns, spacing: 14) {
-                        ForEach(pictures) { tile($0, width: 150, height: 76, card: true) }
+                if parts.count > 1 {                    // (the Christmas pack is drawings only: no switch)
+                    Picker("Part", selection: $part) {
+                        ForEach(parts) { Text($0.rawValue).tag($0) }
                     }
-                    .padding(.horizontal)
-                    Text("Stickers").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding([.horizontal, .top])
+                    .pickerStyle(.segmented)
+                    .padding([.horizontal, .top])
                 }
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(drawings) { tile($0, width: 68, height: 68) }
+                if shown == .stickers {
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(list(.stickers)) { tile($0, width: 68, height: 68) }
+                    }
+                    .padding()
+                } else {
+                    LazyVGrid(columns: wideColumns, spacing: 14) {
+                        ForEach(list(shown)) { tile($0, width: 150, height: 76, card: shown == .logos) }
+                    }
+                    .padding()
                 }
-                .padding()
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

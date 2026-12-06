@@ -243,6 +243,25 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
 
 - Import another image **from Photos** or **from in‑app folders / Files**; place **multiple**.
 - **Move, pinch‑scale, rotate** each sticker on the canvas; delete individually.
+- **Handling (Dec 6 — `StickerOverlay`, never run on a device)**: touching a sticker selects it and a drag
+  moves it. A pinch resizes and a twist turns it — on the sticker **or, once one is selected, anywhere on
+  the photo** (the background carries the same `pinch` / `twist` gestures for the selected one; two
+  fingers rarely fit on a small sticker). The selected sticker carries a **✕** at its top-left corner
+  (delete) and a **handle** at its bottom-right that resizes and turns with one finger (`handle`: the
+  drag is measured from the sticker's middle, in the overlay's named coordinate space — distance is
+  the size, angle the turn). A sticker drawn smaller than 44 points still has a 44-point square to be
+  grabbed by. A tap on bare photo lets go. The panel has Duplicate, Bring to Front, Send to Back and
+  Delete (stickers are drawn and saved in list order, last on top). The selection outline is put on
+  *before* `.rotationEffect`, so it turns with the sticker (it used not to; the text overlay had the
+  same slip).
+- **Stickers and HDR photos**: the preview shows stickers as views over a standard-range picture; the
+  save composites them in the pipeline (`stickerStage`, source-over, in Core Image's working space).
+  Pack stickers are **standard-range sRGB** on purpose — drawings are rendered with
+  `preferredRange = .standard` (a default renderer format on a wide-colour iPhone makes extended-range
+  pixels), picture stickers go in as their own bundled file (`ChristmasArt.pictureData`, not a
+  re-encode) — so in an HDR photo a sticker's white is ordinary white, not the display's peak, and the
+  photo's own highlights and gain map are untouched round it. Only a sticker imported from an HDR
+  photo keeps headroom (`StickerImaging.hdrImage`).
 - **Cut out** a sticker's background (Vision subject mask) so only the subject overlays.
 - **HDR‑preserving**: the sticker is re‑decoded from its original data in HDR (`expandToHDR`)
   for the final composite, so imported HDR stickers keep their headroom.
@@ -272,7 +291,7 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 58 drawings + 55 wordmark stickers): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 66 drawings + 50 sayings + 55 wordmark stickers): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
@@ -308,8 +327,22 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   and — hearts only — one large heart at each end. Strewn ones are placed by `_strewn`, which keeps
   every glyph clear of the letters and of each other, so they also land in a wordmark's own gaps; a
   `seed` per sticker keeps a rebuild the same. Another brand or another way is one line in those
-  lists. The picker now heads the two parts "Logos" and "Stickers" and keeps the shrunken pictures
-  (`ChristmasArt.shrunk`) instead of reading 49 files again on every redraw.
+  lists. The picker keeps the shrunken pictures (`ChristmasArt.shrunk`) instead of reading every file
+  again on each redraw.
+- **Fifty sayings** ("Naughty or Nice", "Get Ready With Me", "Try-On Haul", "Strike a Pose", "Ho Ho Ho",
+  "Babydoll"… — `SAYINGS` in the generator): words set in the bundled festive fonts and saved as picture
+  stickers (`saying_image`, 1400 px across, `kind` "saying"), each with hearts, sparkles or stars strewn
+  clear of the letters. Eight styles: pop (white outline, drop), retro (extruded), gold (gradient), neon
+  (glow, no die-cut edge), candy (letters in two colours in turn), badge (on a pill), script (soft
+  shadow), outline (hollow letters). A new saying is a line in `SAYINGS`, then `--pictures` and
+  `--swift`.
+- **The picker has parts** when a pack holds more than drawings: a Stickers / Sayings / Logos switch
+  (`ChristmasStickerPicker.Part`; a sticker's `kind` says which). The Christmas pack shows no switch.
+- **Picture stickers are palette PNGs** (255 colours with transparency — a fifth of the size, no visible
+  change on flat colour); the neon and gold sayings stay full colour, since a glow or a gradient bands
+  in a palette. All 105 files come to about 5 MB.
+- **Eight more lace and red pieces**: black and pink lace bras, a pink lace thong, an emerald lace set;
+  a red satin bra, a red lace thong, a red lace bralette, and a red set with white trim.
 - **Eight more girls winking and blowing a kiss** (`kiss_girl` in the generator: skin, hair colour, a
   back-hair style — long, waves, bob, straight, pigtails, puffs, buns, ponytail — a fringe, eye and lip
   colours, and extras: bow, flower, hoops, studs, pearls, freckles, beauty mark, horns, halo; `mirror`

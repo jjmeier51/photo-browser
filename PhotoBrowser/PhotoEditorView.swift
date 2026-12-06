@@ -1344,11 +1344,18 @@ struct PhotoEditorView: View {
                     }
                     .tint(.white).fixedSize()
                     Spacer()
+                    Button { duplicateSticker(sel.id) } label: { Image(systemName: "plus.square.on.square") }
+                        .accessibilityLabel("Duplicate sticker")
+                    Button { restackSticker(sel.id, toFront: true) } label: { Image(systemName: "square.3.layers.3d.top.filled") }
+                        .accessibilityLabel("Bring to front")
+                    Button { restackSticker(sel.id, toFront: false) } label: { Image(systemName: "square.3.layers.3d.bottom.filled") }
+                        .accessibilityLabel("Send to back")
                     Button(role: .destructive) {
                         stickers.removeAll { $0.id == sel.id }
-                        selectedSticker = stickers.last?.id
+                        selectedSticker = nil
                     } label: { Label("Delete", systemImage: "trash").font(.subheadline) }
                 }
+                .tint(.white)
                 .padding(.horizontal)
 
                 Picker("Effect", selection: Binding(
@@ -1365,9 +1372,32 @@ struct PhotoEditorView: View {
                                   range: 0...1)
                 }
             } else {
-                Text("Tap a sticker to select it.").font(.caption).foregroundStyle(.secondary)
+                Text("Touch a sticker to pick it up: drag to move, pinch to resize, twist to turn. Its ✕ deletes it; the corner handle resizes and turns with one finger.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).padding(.horizontal)
             }
         }
+    }
+
+    /// A second copy of a sticker, a little down and to the right, selected.
+    private func duplicateSticker(_ id: UUID) {
+        guard let from = stickers.first(where: { $0.id == id }) else { return }
+        var copy = StickerItem(data: from.data, image: from.image, original: from.original)
+        copy.center = CGPoint(x: min(1, from.center.x + 0.06), y: min(1, from.center.y + 0.06))
+        copy.scale = from.scale
+        copy.rotation = from.rotation
+        copy.cutout = from.cutout
+        copy.effect = from.effect
+        copy.effectAmount = from.effectAmount
+        stickers.append(copy)
+        selectedSticker = copy.id
+    }
+
+    /// Stickers are drawn (and saved) in list order: the last is on top.
+    private func restackSticker(_ id: UUID, toFront: Bool) {
+        guard let i = stickers.firstIndex(where: { $0.id == id }) else { return }
+        let item = stickers.remove(at: i)
+        if toFront { stickers.append(item) } else { stickers.insert(item, at: 0) }
     }
 
     private func updateSticker(_ id: UUID, _ change: (inout StickerItem) -> Void) {
@@ -1394,9 +1424,11 @@ struct PhotoEditorView: View {
     /// One of the drawn stickers (Christmas or Cheeky pack), placed like an imported image: drawn large from its shapes (so
     /// it stays sharp when enlarged) and kept as PNG data, which is what the save re-reads.
     private func addChristmasSticker(_ sticker: ChristmasArt.Sticker) {
-        // A wordmark is a wide picture kept at its full size (up to 2000 px across); a drawing is made at 1024.
+        // A picture sticker (a wordmark, a saying) goes on as its own file, at its full size; a drawing is made at
+        // 1024 in plain sRGB. Either way the save reads standard-range pixels, which sit at ordinary white in an
+        // HDR photo instead of glaring.
         let image = ChristmasArt.image(sticker, side: sticker.image == nil ? 1024 : 2000)
-        guard let data = image.pngData() else { return }
+        guard let data = ChristmasArt.pictureData(sticker) ?? image.pngData() else { return }
         var item = StickerItem(data: data, image: image, original: image)
         // (a wide wordmark reads at half the photo's width; a square mark or a drawing at about a quarter)
         item.scale = image.size.width > image.size.height * 1.5 ? 0.5 : 0.28
@@ -2422,9 +2454,14 @@ private struct ZoomablePreview: UIViewRepresentable {
     }
 }
 
-/// Interactive layer for image stickers over the preview. Each sticker is draggable (move), pinchable
-/// (resize) and rotatable; tap selects. Positions are normalized to the fitted image rect so they match
-/// the pipeline's full-res compositing.
+/// Interactive layer for image stickers over the preview. Positions are normalized to the fitted image rect
+/// so they match the pipeline's full-res compositing.
+///
+/// Touching a sticker selects it; a drag moves it; a pinch resizes and a twist turns it — on the sticker, or,
+/// once one is selected, **anywhere on the photo** (two fingers rarely fit on a small sticker). The selected
+/// sticker also carries a ✕ at one corner (delete) and a handle at the opposite one that resizes and turns it
+/// with a single finger. A small sticker keeps a 44-point square to be grabbed by. A tap on bare photo
+/// lets go of the selection.
 private struct StickerOverlay: View {
     @Binding var stickers: [PhotoEditorView.StickerItem]
     @Binding var selected: UUID?
@@ -2433,14 +2470,31 @@ private struct StickerOverlay: View {
     @State private var dragStart: CGPoint?
     @State private var baseScale: CGFloat?
     @State private var baseRotation: Angle?
+    @State private var handleBase: HandleBase?
+
+    /// What the corner handle started from (its drag is measured from the sticker's middle).
+    private struct HandleBase {
+        let scale: CGFloat
+        let rotation: Angle
+    }
+
+    private static let space = "stickerSpace"
+    private static let scaleRange: ClosedRange<CGFloat> = 0.05...2.5
 
     var body: some View {
         GeometryReader { geo in
             let frame = fittedRect(in: geo.size)
-            // Iterate by value (not $binding): a binding to a deleted index would crash on next access.
-            ForEach(stickers) { s in
-                stickerView(s, frame: frame)
+            ZStack {
+                Color.clear.contentShape(Rectangle())
+                    .onTapGesture { selected = nil }
+                    .gesture(pinch { selected })
+                    .simultaneousGesture(twist { selected })
+                // Iterate by value (not $binding): a binding to a deleted index would crash on next access.
+                ForEach(stickers) { s in
+                    stickerView(s, frame: frame)
+                }
             }
+            .coordinateSpace(name: Self.space)
         }
     }
 
@@ -2450,17 +2504,65 @@ private struct StickerOverlay: View {
         change(&stickers[i])
     }
 
+    /// A pinch that resizes whichever sticker `id` names when it begins.
+    private func pinch(_ id: @escaping () -> UUID?) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { v in
+                guard let id = id(), let now = stickers.first(where: { $0.id == id }) else { return }
+                selected = id
+                if baseScale == nil { baseScale = now.scale }
+                let from = baseScale ?? now.scale
+                update(id) { $0.scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, from * v.magnification)) }
+            }
+            .onEnded { _ in baseScale = nil }
+    }
+
+    /// A twist that turns whichever sticker `id` names when it begins.
+    private func twist(_ id: @escaping () -> UUID?) -> some Gesture {
+        RotateGesture()
+            .onChanged { v in
+                guard let id = id(), let now = stickers.first(where: { $0.id == id }) else { return }
+                selected = id
+                if baseRotation == nil { baseRotation = now.rotation }
+                let from = baseRotation ?? now.rotation
+                update(id) { $0.rotation = from + v.rotation }
+            }
+            .onEnded { _ in baseRotation = nil }
+    }
+
+    /// The corner handle: one finger dragged round the sticker's middle resizes (by distance) and turns (by angle).
+    private func handle(_ s: PhotoEditorView.StickerItem, middle: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+            .onChanged { v in
+                let fromX = v.startLocation.x - middle.x, fromY = v.startLocation.y - middle.y
+                let toX = v.location.x - middle.x, toY = v.location.y - middle.y
+                let d0 = hypot(fromX, fromY), d1 = hypot(toX, toY)
+                guard d0 > 1, d1 > 1 else { return }
+                if handleBase == nil { handleBase = HandleBase(scale: s.scale, rotation: s.rotation) }
+                let base = handleBase ?? HandleBase(scale: s.scale, rotation: s.rotation)
+                let turn = Angle(radians: Double(atan2(toY, toX) - atan2(fromY, fromX)))
+                update(s.id) {
+                    $0.scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, base.scale * d1 / d0))
+                    $0.rotation = base.rotation + turn
+                }
+            }
+            .onEnded { _ in handleBase = nil }
+    }
+
     private func stickerView(_ s: PhotoEditorView.StickerItem, frame: CGRect) -> some View {
         let aspect = s.image.size.height > 0 ? s.image.size.width / s.image.size.height : 1
         let w = max(20, s.scale * frame.width)
+        let h = w / max(0.05, aspect)
         let pos = CGPoint(x: frame.minX + s.center.x * frame.width,
                           y: frame.minY + s.center.y * frame.height)
         let isSel = selected == s.id
         return applyStickerEffect(
-            Image(uiImage: s.image).resizable().frame(width: w, height: w / max(0.05, aspect)),
+            Image(uiImage: s.image).resizable().frame(width: w, height: h),
             effect: s.effect, amount: s.effectAmount, size: w)
+            .frame(width: max(w, 44), height: max(h, 44))       // room for a finger, however small it is drawn
+            .contentShape(Rectangle())
+            .overlay { if isSel { selectionMarks(s, middle: pos) } }   // (before the turn, so they turn with it)
             .rotationEffect(s.rotation)
-            .overlay { if isSel { RoundedRectangle(cornerRadius: 4).stroke(Color.white, lineWidth: 1.5) } }
             .position(pos)
             .gesture(
                 DragGesture()
@@ -2475,25 +2577,46 @@ private struct StickerOverlay: View {
                     }
                     .onEnded { _ in dragStart = nil }
             )
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { v in
-                        selected = s.id
-                        if baseScale == nil { baseScale = s.scale }
-                        update(s.id) { $0.scale = min(2.5, max(0.05, (baseScale ?? s.scale) * v.magnification)) }
-                    }
-                    .onEnded { _ in baseScale = nil }
-            )
-            .simultaneousGesture(
-                RotateGesture()
-                    .onChanged { v in
-                        selected = s.id
-                        if baseRotation == nil { baseRotation = s.rotation }
-                        update(s.id) { $0.rotation = (baseRotation ?? s.rotation) + v.rotation }
-                    }
-                    .onEnded { _ in baseRotation = nil }
-            )
+            .simultaneousGesture(pinch { s.id })
+            .simultaneousGesture(twist { s.id })
             .onTapGesture { selected = s.id }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Sticker")
+            .accessibilityAddTraits(isSel ? .isSelected : [])
+    }
+
+    /// The selected sticker's outline, its ✕ (top left) and its resize-and-turn handle (bottom right).
+    @ViewBuilder
+    private func selectionMarks(_ s: PhotoEditorView.StickerItem, middle: CGPoint) -> some View {
+        RoundedRectangle(cornerRadius: 4)
+            .stroke(Color.white, lineWidth: 1.5)
+            .shadow(color: .black.opacity(0.6), radius: 1)
+            .allowsHitTesting(false)
+        Button {
+            stickers.removeAll { $0.id == s.id }
+            selected = nil
+        } label: {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 24))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, .red)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Delete sticker")
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .offset(x: -22, y: -22)
+        Image(systemName: "arrow.up.left.and.arrow.down.right.circle.fill")
+            .font(.system(size: 24))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.black, .white)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(handle(s, middle: middle))
+            .accessibilityLabel("Resize and turn")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .offset(x: 22, y: 22)
     }
 
     /// Live shadow/glow preview for a sticker (the full‑quality version is rendered by the pipeline on save).
@@ -2561,8 +2684,8 @@ private struct TextOverlay: View {
             Image(uiImage: img)
                 .resizable()
                 .frame(width: w, height: w / max(0.05, aspect))
-                .rotationEffect(t.rotation)
                 .overlay { if isSel { RoundedRectangle(cornerRadius: 4).stroke(Color.white, lineWidth: 1.5) } }
+                .rotationEffect(t.rotation)                 // (after the outline, so the outline turns with the text)
                 .position(pos)
                 .gesture(
                     DragGesture()

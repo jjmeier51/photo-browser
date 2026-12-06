@@ -466,13 +466,19 @@ actions the app makes no network calls.
   bundled (`PhotoBrowser/Fonts/`, licences beside them — keep that file) and registered at run time
   (`TextRender.festiveReady`); 24 ready-made greetings and five Christmas text effects (`TextEffect.festive`).
   The same generator holds the **Cheeky pack** (22: bras, thongs, kisses, sparkles… — a sticker's `pack` field,
-  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`; 58 drawings — lingerie, lace (`lace` / `dotted` / `scallops`), swimwear,
+  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`; 66 drawings — lingerie, lace (`lace` / `dotted` / `scallops`), swimwear,
   and the girls, the `GIRLS` list drawn by `kiss_girl`: eight winking with a kiss, twelve with tongues out). It opens with **wordmark stickers** (four with sparkles: Victoria's
   Secret ×2, PINK, Aerie; nine plain: VS ×2, VS Fashion Show, Skims, PrettyLittleThing, ASOS, American Eagle,
   Lululemon, Nordstrom; plus 42 dressed in hearts / stars — `DRESSED` × `HEART_WAYS` / `STAR_WAYS`, six of each —
   the owner's request, private use): pictures, not drawings — a sticker's
   `image` names a PNG in `PhotoBrowser/Stickers/`, made by `python3 mac/christmas_art.py --pictures` from
-  `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **Take both folders out before the app is ever
+  `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **Fifty sayings** (`SAYINGS`, `saying_image`:
+  words in the bundled fonts, eight styles) are picture stickers too (`kind` "saying"); the picker switches between
+  Stickers / Sayings / Logos. Picture stickers are palette PNGs except the neon and gold sayings. **Sticker
+  handling** (`StickerOverlay`): drag to move; pinch / twist on the sticker or — with one selected — anywhere; a ✕
+  and a one-finger resize-and-turn handle on the selected one; a 44-pt grab square; pack stickers are
+  standard-range sRGB so they sit at ordinary white on an HDR photo (`preferredRange = .standard`,
+  `ChristmasArt.pictureData`). **Take both folders out before the app is ever
   given to anyone else; no other companies' characters or artwork go in.**
 - **Add from MEGA** — "Add from MEGA…" downloads the media inside a public
   `mega.nz/folder/…` link into a subfolder of the current folder, preserving

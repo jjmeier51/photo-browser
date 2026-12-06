@@ -1159,6 +1159,184 @@ for _n, (_tag, _name, _file, _sets) in enumerate(DRESSED):
                              "seed": 11 + 37 * _n + 5 * _i + (100 if _set == "Stars" else 0)})
 
 
+# --- sayings: words set in the app's bundled festive fonts, as picture stickers
+
+FONT_DIR = "PhotoBrowser/Fonts"
+_G, _LILAC, _AQUA, _CORAL = "#1F8A4C", "#B56BE0", "#19B5C8", "#FF7A59"
+_HEARTS, _REDS, _GOLDS = ["#E91E63", "#FF6FA8"], ["#D62839", "#FF6B81"], ["#F2C14E", "#FFD86B"]
+
+#: (words, font, style, colour, second colour, glyph round it, the glyphs' colours, how many).
+#: Styles: pop (white outline, drop), retro (extruded), gold (gradient), neon (glow), candy (letters in turn),
+#: badge (on a pill), script (soft shadow), outline (hollow letters).
+SAYINGS = [
+    ("Naughty or Nice", "MountainsofChristmas-Bold", "candy", "#D62839", _G, "star5", _GOLDS, 6),
+    ("Naughty\nNot Nice", "SpicyRice-Regular", "retro", "#D62839", "", "heart", _REDS, 6),
+    ("Get Ready\nWith Me", "Pacifico-Regular", "pop", "#E91E63", "", "star4", _GOLDS, 6),
+    ("Try-On Haul", "Lobster-Regular", "pop", _LILAC, "", "star4", ["#FF6FA8", "#E91E63"], 6),
+    ("Strike a Pose", "BerkshireSwash-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Sexy and Cute", "KaushanScript-Regular", "pop", "#D62839", "", "heart", _HEARTS, 6),
+    ("Adorable", "EmilysCandy-Regular", "outline", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("Lovely", "GreatVibes-Regular", "script", "#1C1C1E", "#FF6FA8", "heart", _HEARTS, 6),
+    ("Ho Ho Ho", "MountainsofChristmas-Bold", "candy", "#D62839", _G, "star4", _GOLDS, 7),
+    ("I'm Hot", "SpicyRice-Regular", "neon", "#FF5A36", "", "heart", _REDS, 5),
+    ("I Look Good", "Lobster-Regular", "retro", _AQUA, "", "star4", _GOLDS, 6),
+    ("Babydoll", "Pacifico-Regular", "outline", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Hot Stuff", "Rye-Regular", "retro", "#D62839", "", "star5", _GOLDS, 6),
+    ("Too Cute", "HennyPenny-Regular", "pop", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("Feeling Myself", "KaushanScript-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Main Character", "CinzelDecorative-Bold", "gold", "", "", "star5", _GOLDS, 6),
+    ("Ooh La La", "Parisienne-Regular", "script", "#E91E63", "#FFC2D6", "heart", _HEARTS, 6),
+    ("XOXO", "SpicyRice-Regular", "candy", "#E91E63", "#FF6FA8", "heart", _REDS, 6),
+    ("Kiss Me", "Pacifico-Regular", "neon", "#E91E63", "", "heart", _HEARTS, 5),
+    ("Santa Baby", "MountainsofChristmas-Bold", "pop", "#D62839", "", "star4", _GOLDS, 6),
+    ("On the\nNaughty List", "BerkshireSwash-Regular", "badge", "#D62839", "#FFFFFF", "star5", _GOLDS, 6),
+    ("Nice-ish", "EmilysCandy-Regular", "pop", _G, "", "star4", _GOLDS, 6),
+    ("Dear Santa,\nI Can Explain", "KaushanScript-Regular", "pop", "#D62839", "", "star4", _GOLDS, 6),
+    ("Cutie", "Lobster-Regular", "outline", _LILAC, "", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("Bombshell", "SpicyRice-Regular", "retro", "#E91E63", "", "star5", _GOLDS, 6),
+    ("Angel", "GreatVibes-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Little Devil", "Rye-Regular", "pop", "#A61B29", "", "heart", _REDS, 6),
+    ("Heartbreaker", "BerkshireSwash-Regular", "neon", "#D62839", "", "heart", _REDS, 5),
+    ("Flirty", "Parisienne-Regular", "script", _LILAC, "#E6D6FF", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("Sassy", "HennyPenny-Regular", "retro", _LILAC, "", "star4", _GOLDS, 6),
+    ("Sweet but Spicy", "Lobster-Regular", "candy", "#FF6FA8", "#D62839", "heart", _HEARTS, 6),
+    ("Hey Gorgeous", "Pacifico-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Yes, Please", "KaushanScript-Regular", "badge", "#E91E63", "#FFFFFF", "heart", _HEARTS, 6),
+    ("Trouble", "Rye-Regular", "outline", "#1C1C1E", "", "star5", _GOLDS, 6),
+    ("Wink Wink", "EmilysCandy-Regular", "pop", _AQUA, "", "star4", _GOLDS, 6),
+    ("Blushing", "Sacramento-Regular", "script", "#E91E63", "#FFC2D6", "heart", _HEARTS, 6),
+    ("Outfit of\nthe Day", "CinzelDecorative-Bold", "badge", "#1C1C1E", "#F2C14E", "star4", _GOLDS, 6),
+    ("Fit Check", "SpicyRice-Regular", "pop", "#FF8A00", "", "star5", _GOLDS, 6),
+    ("New Lingerie Day", "Pacifico-Regular", "badge", _LILAC, "#FFFFFF", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("Bikini Season", "Lobster-Regular", "pop", _AQUA, "", "star5", _GOLDS, 6),
+    ("Beach Babe", "KaushanScript-Regular", "retro", _CORAL, "", "star4", _GOLDS, 6),
+    ("Pretty in Pink", "BerkshireSwash-Regular", "outline", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Lace & Love", "GreatVibes-Regular", "script", "#1C1C1E", "#FF8A95", "heart", _REDS, 6),
+    ("All Dolled Up", "EmilysCandy-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Cute & Cozy", "HennyPenny-Regular", "pop", "#C8502A", "", "star4", _GOLDS, 6),
+    ("Unwrap Me", "MountainsofChristmas-Bold", "badge", _G, "#FFFFFF", "star5", _GOLDS, 6),
+    ("Under the\nMistletoe", "BerkshireSwash-Regular", "pop", _G, "", "heart", _REDS, 6),
+    ("Naughty List\nVIP", "SpicyRice-Regular", "gold", "", "", "star5", _GOLDS, 6),
+    ("Hot Girl Winter", "Lobster-Regular", "neon", "#29B6F6", "", "star4", ["#4FC3F7", "#B3E5FC"], 5),
+    ("Sugar & Spice", "Pacifico-Regular", "candy", "#FF6FA8", _LILAC, "heart", _HEARTS, 6),
+]
+
+
+def _darker(c: str, by: float = 0.38):
+    r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+    return tuple(round(v * (1 - by)) for v in (r, g, b)) + (255,)
+
+
+def saying_image(pic: dict, width: int = 1400, ss: int = 2):
+    """One saying as a sticker: the words in their style, glyphs strewn clear of them, a die-cut edge."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    words, font, style, c1, c2, glyph, glyph_colours, count = pic["saying"]
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    lines = words.split("\n")
+    w = width * ss
+    face = os.path.join(root, FONT_DIR, font + ".ttf")
+    trial = ImageFont.truetype(face, 400)
+    size = int(400 * (w * 0.7) / max(trial.getlength(line) for line in lines))
+    size = min(size, int(w * (0.23 if len(lines) == 1 else 0.15)))
+    f = ImageFont.truetype(face, size)
+    up, down = f.getmetrics()
+    step = (up + down) * 0.9
+    big = Image.new("RGBA", (w, int(step * len(lines) + size * 3)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big, "RGBA")
+    y0 = size * 1.5 + up
+
+    def put_words(fill, sw=0, stroke=None, dx=0.0, dy=0.0, turn=None, on=d):
+        k = 0
+        for i, line in enumerate(lines):
+            y = y0 + i * step + dy
+            if not turn:
+                on.text((w / 2 + dx, y), line, font=f, fill=fill, anchor="ms", stroke_width=sw, stroke_fill=stroke or fill)
+                continue
+            x = w / 2 - f.getlength(line) / 2 + dx
+            for ch in line:
+                if ch != " ":
+                    on.text((x, y), ch, font=f, fill=turn[k % len(turn)] if fill is None else fill, anchor="ls",
+                            stroke_width=sw, stroke_fill=stroke)
+                    k += 1
+                x += f.getlength(ch)
+
+    edge = True
+    sw = max(2, round(size * 0.075))
+    if style == "pop":
+        put_words(_darker(c1), sw, dx=size * 0.05, dy=size * 0.06)
+        put_words(c1, sw, "#FFFFFF")
+    elif style == "retro":
+        for k in range(9, 0, -1):
+            put_words(_darker(c1), 0, dx=size * 0.011 * k, dy=size * 0.011 * k)
+        put_words(c1, 0)
+        put_words(_lighter(c1, 0.45), 0, dx=-size * 0.008, dy=-size * 0.008)
+        put_words(c1, 0)
+    elif style == "gold":
+        put_words("#6B4A12", max(2, round(size * 0.035)))
+        mask = Image.new("L", big.size, 0)
+        put_words(255, 0, on=ImageDraw.Draw(mask))
+        top, bottom = y0 - up, y0 + (len(lines) - 1) * step + down
+        ramp = Image.new("RGBA", (1, big.height))
+        for y in range(big.height):
+            t = min(1.0, max(0.0, ((y - top) % max(1.0, step)) / max(1.0, step)))
+            a, b = ((255, 244, 196), (242, 193, 78)) if t < 0.5 else ((242, 193, 78), (176, 124, 20))
+            u = t * 2 if t < 0.5 else t * 2 - 1
+            ramp.putpixel((0, y), tuple(round(a[n] + (b[n] - a[n]) * u) for n in range(3)) + (255,))
+        big.paste(ramp.resize(big.size), (0, 0), mask)
+    elif style == "neon":
+        edge = False
+        glow = Image.new("RGBA", big.size, (0, 0, 0, 0))
+        put_words(c1, max(2, round(size * 0.06)), on=ImageDraw.Draw(glow))
+        halo = glow.filter(ImageFilter.GaussianBlur(size * 0.1))
+        big.alpha_composite(halo)
+        big.alpha_composite(halo)
+        d = ImageDraw.Draw(big, "RGBA")
+        put_words(_lighter(c1, 0.88), max(2, round(size * 0.035)), c1, on=d)
+    elif style == "candy":
+        put_words(_darker(c1), sw, _darker(c1)[:3] + (255,), dx=size * 0.04, dy=size * 0.05, turn=[c1, c2])
+        put_words("#FFFFFF", sw, "#FFFFFF", turn=[c1, c2])
+        put_words(None, 0, None, turn=[c1, c2])
+    elif style == "badge":
+        box = None
+        for i, line in enumerate(lines):
+            x0, top, x1, bottom = d.textbbox((w / 2, y0 + i * step), line, font=f, anchor="ms")
+            box = (x0, top, x1, bottom) if box is None else (min(box[0], x0), min(box[1], top), max(box[2], x1), max(box[3], bottom))
+        mx, my = size * 0.42, size * 0.3
+        pill = (box[0] - mx, box[1] - my, box[2] + mx, box[3] + my)
+        r = min((pill[3] - pill[1]) / 2, size * 0.75)
+        d.rounded_rectangle(pill, r, fill=c1)
+        inset = size * 0.09
+        d.rounded_rectangle((pill[0] + inset, pill[1] + inset, pill[2] - inset, pill[3] - inset), max(1, r - inset),
+                            outline=_lighter(c1, 0.55), width=max(2, round(size * 0.02)))
+        put_words(c2 or "#FFFFFF", 0)
+    elif style == "script":
+        thick = max(1, round(size * 0.012))
+        put_words(c2, thick + max(2, round(size * 0.03)), dx=size * 0.035, dy=size * 0.045)
+        put_words(c1, thick)
+    else:                                       # outline: hollow letters
+        put_words(_darker(c1), sw, dx=size * 0.045, dy=size * 0.055)
+        put_words("#FFFFFF", sw, c1)
+
+    x0, top, x1, bottom = big.getbbox()
+    pad = int(w * 0.11)
+    h = (bottom - top) + 2 * pad
+    art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    art.alpha_composite(big.crop((x0, top, x1, bottom)), ((w - (x1 - x0)) // 2, pad))
+    rng, rim, q = Rand(pic["seed"]), w * 0.012, 8
+    sizes = [v * w for v in (0.042, 0.037, 0.031, 0.026, 0.022, 0.018, 0.016)[:count]]
+    mask = art.getchannel("A").resize((w // q, h // q), Image.BILINEAR)
+    da = ImageDraw.Draw(art, "RGBA")
+    for i, (x, y, r) in enumerate(_strewn(rng, mask, q, w, h, sizes, rim)):
+        _glyph(da, glyph, x, y, r, glyph_colours[i % len(glyph_colours)], (rng.next() - 0.5) * (0.7 if glyph == "heart" else 0.5))
+    if not edge:
+        return art.resize((width, h // ss), Image.LANCZOS)
+    grown = art.getchannel("A").filter(ImageFilter.GaussianBlur(w * 0.007)).point(lambda a: 255 if a > 10 else 0)
+    out = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    out.putalpha(grown.filter(ImageFilter.GaussianBlur(ss)))
+    out.alpha_composite(art)
+    return out.resize((width, h // ss), Image.LANCZOS)
+
+
 def _lighter(c: str, by: float = 0.7):
     r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
     return tuple(round(v + (255 - v) * by) for v in (r, g, b)) + (255,)
@@ -1201,6 +1379,11 @@ def _strewn(rng, mask, q, w, h, sizes, edge):
             placed.append((cx, cy, r))
             break
     return placed
+
+
+for _i, _say in enumerate(SAYINGS):
+    PICTURES.append({"key": f"saying-{_i + 1:02d}", "title": _say[0].replace("\n", " "), "file": "", "image": f"Saying{_i + 1:02d}",
+                     "saying": _say, "seed": 300 + 13 * _i, "kind": "saying"})
 
 
 def dressed_image(pic: dict, width: int = 1600, ss: int = 2):
@@ -1262,6 +1445,8 @@ def picture_image(pic: dict, width: int = 2000, ss: int = 2):
     """One picture sticker: the wordmark, its sparkles, and a white die-cut edge round both — or, for an entry
     without sparkles, the wordmark alone at `width` across with a hair of clear space round it."""
     from PIL import Image, ImageDraw, ImageFilter
+    if pic.get("saying"):
+        return saying_image(pic, min(width, 1400), ss)
     if pic.get("deco"):
         return dressed_image(pic, min(width, 1600), ss)
     here = os.path.dirname(os.path.abspath(__file__))
@@ -1295,12 +1480,18 @@ def picture_image(pic: dict, width: int = 2000, ss: int = 2):
 
 
 def write_pictures() -> list[str]:
+    from PIL import Image
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     os.makedirs(os.path.join(root, STICKER_DIR), exist_ok=True)
     made = []
     for pic in PICTURES:
         path = os.path.join(root, STICKER_DIR, pic["image"] + ".png")
-        picture_image(pic).save(path, optimize=True)
+        im = picture_image(pic)
+        # Flat colour with soft edges fits a 255-colour palette (with transparency) at a fifth of the size and no
+        # visible change; a glow or a gradient bands in one, so those two styles stay full colour.
+        if not (pic.get("saying") and pic["saying"][2] in ("neon", "gold")):
+            im = im.quantize(255, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        im.save(path, optimize=True)
         made.append(path)
     return made
 
@@ -1338,7 +1529,7 @@ def sticker_list() -> list[dict]:
 
     def add(key, title, shapes, edge=WHITE, pack="christmas"):
         S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY, "pack": pack,
-                  "image": ""})
+                  "image": "", "kind": ""})
 
     def cheeky(key, title, shapes, edge=WHITE):
         add(key, title, shapes, edge, "cheeky")
@@ -1406,7 +1597,7 @@ def sticker_list() -> list[dict]:
     add("heart", "Snowflake Heart", candy_heart())
 
     cheeky("bra-pink", "Pink Bra", bra())
-    cheeky("bra-black", "Black Lace Bra", bra(LACE, "#6E6E73", RED))
+    cheeky("bra-black", "Black Bra", bra(LACE, "#6E6E73", RED))
     cheeky("thong-pink", "Pink Thong", thong())
     cheeky("thong-red", "Red Thong", thong(RED, "#FF8A95", LACE))
     cheeky("lingerie-set", "Bra and Thong", lingerie_set())
@@ -1422,6 +1613,15 @@ def sticker_list() -> list[dict]:
     cheeky("bralette", "Lace Bralette", bralette("#F48FB1", "#FFE3EC", HOT))
     cheeky("dots-set", "Polka Dot Set", put(lace_bra(HOT, WHITE, WHITE, dots=True), 0, -0.4, 0.62)
            + put(lace_thong(HOT, WHITE, WHITE, dots=True), 0, 0.52, 0.56))
+    cheeky("lace-bra-black", "Black Lace Bra", lace_bra(LACE, "#8E8E93", HOT))
+    cheeky("lace-bra-pink", "Pink Lace Bra", lace_bra(PINK, "#FFE3EC", HOT))
+    cheeky("lace-thong-pink", "Pink Lace Thong", lace_thong(PINK, "#FFE3EC", HOT))
+    cheeky("lace-set-emerald", "Emerald Lace Set", lace_set("#1F8A4C", "#A8E0BE", GOLD))
+    cheeky("bra-red", "Red Satin Bra", bra(RED, "#FF8A95", LACE))
+    cheeky("lace-thong-red", "Red Lace Thong", lace_thong(RED, "#FFB3BC", LACE))
+    cheeky("bralette-red", "Red Lace Bralette", bralette(RED, "#FFB3BC", LACE))
+    cheeky("santa-set", "Santa Baby Set", put(bra(RED, WHITE, WHITE), 0, -0.4, 0.62) + put(thong(RED, WHITE, WHITE), 0, 0.52, 0.56)
+           + scallops(WHITE, [(-0.5, 0.26), (0.5, 0.26)], 0.05) + twinkle(GOLD, 0.78, -0.02, 0.16) + twinkle(GOLD, -0.8, 0.3, 0.12))
     cheeky("bikini-top", "Bikini Top", bikini_top("#19B5C8", "#0E7C8A", "#8FE3EC"))
     cheeky("bikini-bottom", "Bikini Bottoms", bikini_bottom("#FF7A59", "#D9532F", "#FFD166"))
     cheeky("bikini-set", "String Bikini", bikini_set("#FFD166", "#E0457B", "#E0457B", dots=True))
@@ -1452,7 +1652,7 @@ def sticker_list() -> list[dict]:
     first = next(i for i, st in enumerate(S) if st["pack"] == "cheeky")
     for n, pic in enumerate(PICTURES):      # the pack opens with the wordmarks
         S.insert(first + n, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
-                               "pack": "cheeky", "image": pic["image"]})
+                               "pack": "cheeky", "image": pic["image"], "kind": pic.get("kind", "logo")})
     return S
 
 
@@ -1820,7 +2020,8 @@ def _round(shapes):
 def data() -> dict:
     return {"edge": EDGE, "fit": FIT,
             "stickers": [{"key": s["key"], "title": s["title"], "edge": s["edge"], "listed": s["listed"],
-                          "pack": s["pack"], "image": s["image"], "shapes": _round(s["shapes"])} for s in sticker_list()],
+                          "pack": s["pack"], "image": s["image"], "kind": s["kind"], "shapes": _round(s["shapes"])}
+                         for s in sticker_list()],
             "frames": frame_list()}
 
 
