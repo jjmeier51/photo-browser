@@ -1278,6 +1278,8 @@ struct PhotoEditorView: View {
         var cutout = false
         var effect: StickerEffectKind = .none  // shadow / glow drawn under the sticker
         var effectAmount: CGFloat = 0.5
+        var packKey: String?                   // the pack sticker this is (`ChristmasArt.sticker`), if it is one
+        var effects = true                     // a saying's / wordmark's hearts, stars and sparkles: on or off
     }
 
     private var stickerPanel: some View {
@@ -1300,7 +1302,7 @@ struct PhotoEditorView: View {
                         .background(.thinMaterial, in: Capsule())
                 }
                 .sheet(isPresented: $showChristmasStickers) {
-                    ChristmasStickerPicker { addChristmasSticker($0) }
+                    ChristmasStickerPicker { sticker, effects in addChristmasSticker(sticker, effects: effects) }
                 }
                 Button { showCheekyStickers = true } label: {
                     Label("Cheeky Stickers", systemImage: "heart.fill")
@@ -1309,8 +1311,8 @@ struct PhotoEditorView: View {
                         .background(.thinMaterial, in: Capsule())
                 }
                 .sheet(isPresented: $showCheekyStickers) {
-                    ChristmasStickerPicker(title: "Cheeky Stickers", stickers: ChristmasArt.cheeky) {
-                        addChristmasSticker($0)
+                    ChristmasStickerPicker(title: "Cheeky Stickers", stickers: ChristmasArt.cheeky) { sticker, effects in
+                        addChristmasSticker(sticker, effects: effects)
                     }
                 }
                 Button { showChristmasFrames = true } label: {
@@ -1358,6 +1360,16 @@ struct PhotoEditorView: View {
                 .tint(.white)
                 .padding(.horizontal)
 
+                if let key = sel.packKey, ChristmasArt.sticker(key)?.hasEffects == true {
+                    Toggle(isOn: Binding(
+                        get: { sel.effects },
+                        set: { setStickerEffects(id: sel.id, on: $0) })) {
+                        Label("Effects (hearts, stars, sparkles)", systemImage: "sparkles").font(.subheadline)
+                    }
+                    .tint(.white)
+                    .padding(.horizontal)
+                }
+
                 Picker("Effect", selection: Binding(
                     get: { sel.effect },
                     set: { v in updateSticker(sel.id) { $0.effect = v } })) {
@@ -1389,6 +1401,8 @@ struct PhotoEditorView: View {
         copy.cutout = from.cutout
         copy.effect = from.effect
         copy.effectAmount = from.effectAmount
+        copy.packKey = from.packKey
+        copy.effects = from.effects
         stickers.append(copy)
         selectedSticker = copy.id
     }
@@ -1423,19 +1437,42 @@ struct PhotoEditorView: View {
 
     /// One of the drawn stickers (Christmas or Cheeky pack), placed like an imported image: drawn large from its shapes (so
     /// it stays sharp when enlarged) and kept as PNG data, which is what the save re-reads.
-    private func addChristmasSticker(_ sticker: ChristmasArt.Sticker) {
+    private func addChristmasSticker(_ sticker: ChristmasArt.Sticker, effects: Bool = true) {
         // A picture sticker (a wordmark, a saying) goes on as its own file, at its full size; a drawing is made at
         // 1024 in plain sRGB. Either way the save reads standard-range pixels, which sit at ordinary white in an
         // HDR photo instead of glaring.
-        let image = ChristmasArt.image(sticker, side: sticker.image == nil ? 1024 : 2000)
-        guard let data = ChristmasArt.pictureData(sticker) ?? image.pngData() else { return }
+        let withEffects = effects || !sticker.hasEffects
+        let image = ChristmasArt.image(sticker, side: sticker.image == nil ? 1024 : 2000, effects: withEffects)
+        guard let data = ChristmasArt.pictureData(sticker, effects: withEffects) ?? image.pngData() else { return }
         var item = StickerItem(data: data, image: image, original: image)
-        // (a wide wordmark reads at half the photo's width; a square mark or a drawing at about a quarter)
-        item.scale = image.size.width > image.size.height * 1.5 ? 0.5 : 0.28
+        item.packKey = sticker.key
+        item.effects = withEffects
+        // (a wide wordmark reads at half the photo's width; a square mark or a drawing at about a quarter —
+        // and words without their effects are placed narrower by as much as their picture is, so they are the
+        // same size on the photo either way)
+        item.scale = (image.size.width > image.size.height * 1.5 ? 0.5 : 0.28) * (withEffects ? 1 : CGFloat(sticker.plainRatio))
         let n = CGFloat(stickers.count % 5)                     // (not all on one spot)
         item.center = CGPoint(x: 0.34 + 0.08 * n, y: 0.36 + 0.07 * n)
         stickers.append(item)
         selectedSticker = item.id
+    }
+
+    /// Turns a placed saying's or wordmark's effects on or off: the other picture of it takes its place, and its
+    /// width follows so that the words don't change size on the photo.
+    private func setStickerEffects(id: UUID, on: Bool) {
+        guard let now = stickers.first(where: { $0.id == id }), now.effects != on,
+              let key = now.packKey, let sticker = ChristmasArt.sticker(key), sticker.hasEffects else { return }
+        let image = ChristmasArt.image(sticker, side: 2000, effects: on)
+        guard let data = ChristmasArt.pictureData(sticker, effects: on) ?? image.pngData() else { return }
+        let ratio = CGFloat(max(0.05, sticker.plainRatio))
+        updateSticker(id) {
+            $0.data = data
+            $0.image = image
+            $0.original = image
+            $0.cutout = false
+            $0.effects = on
+            $0.scale = min(2.5, max(0.05, on ? $0.scale / ratio : $0.scale * ratio))
+        }
     }
 
     private func addStickerFromFiles(_ result: Result<[URL], Error>) {

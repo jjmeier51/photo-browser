@@ -329,6 +329,20 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `seed` per sticker keeps a rebuild the same. Another brand or another way is one line in those
   lists. The picker keeps the shrunken pictures (`ChristmasArt.shrunk`) instead of reading every file
   again on each redraw.
+- **Effects, and turning them off** (Dec 6): the hearts, stars and sparkles strewn round a saying or a
+  wordmark are its **effects** (the word is the app's; not to be confused with a placed sticker's
+  shadow / glow, `StickerEffectKind`). Every sticker that has them also has a picture **without** them —
+  just the words, or the wordmark with its die-cut edge: `Sticker.plain` names it (`Saying07Plain`; a
+  brand's sparkle and hearts / stars stickers share one — `PlainVSPink`, `PlainAerie`, `PlainPLT`…), made
+  by `--pictures` (`saying_image(…, effects=False)`, `plain_logo_image`). The picker has an **Effects**
+  switch wherever something on show has effects (remembered while the app runs — `ChristmasArt.effectsOn`;
+  off, a brand's six ways show once), and a placed sticker has the same switch in the sticker panel
+  (`setStickerEffects`): the other picture takes its place. **The words keep their size on the photo
+  either way** — the plain picture is only as wide as the words, so its placed width is the full one's
+  times `plainRatio` (`plain_ratio`: for a saying the two files' widths; for a wordmark the share of
+  each picture the lettering takes). A wordmark whose effects sat above or below it (arch, row) shifts
+  by a few hundredths of its width when switched; a saying doesn't. The plain pictures roughly double
+  the sayings' files: `PhotoBrowser/Stickers` is about 23 MB.
 - **Search finds every sticker** (Dec 6): both pickers have a search field, and it looks through *all* the
   packs at once, whichever was opened (`ChristmasArt.search`). Each sticker carries `words` — made in the
   generator by `search_words`: its name, its key, its pack, what kind it is ("sticker drawing", "saying

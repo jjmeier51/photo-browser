@@ -1344,8 +1344,9 @@ def _darker(c: str, by: float = 0.38):
     return tuple(round(v * (1 - by)) for v in (r, g, b)) + (255,)
 
 
-def saying_image(pic: dict, width: int = 1400, ss: int = 2):
-    """One saying as a sticker: the words in their style, glyphs strewn clear of them, a die-cut edge."""
+def saying_image(pic: dict, width: int = 1400, ss: int = 2, effects: bool = True):
+    """One saying as a sticker: the words in their style, its effects (glyphs strewn clear of them), a die-cut
+    edge. Without `effects` it is the words alone, the same size, on a canvas that just holds them."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
     words, font, style, c1, c2, glyph, glyph_colours, count = pic["saying"]
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1435,23 +1436,29 @@ def saying_image(pic: dict, width: int = 1400, ss: int = 2):
         put_words("#FFFFFF", sw, c1)
 
     x0, top, x1, bottom = big.getbbox()
-    pad = int(w * 0.11)
+    full_w = w
+    if not effects:                              # the words alone: the canvas shrinks to them, the letters don't
+        pad = int(full_w * 0.03)
+        w = (x1 - x0) + 2 * pad
+    else:
+        pad = int(w * 0.11)
     h = (bottom - top) + 2 * pad
     art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     art.alpha_composite(big.crop((x0, top, x1, bottom)), ((w - (x1 - x0)) // 2, pad))
-    rng, rim, q = Rand(pic["seed"]), w * 0.012, 8
-    sizes = [v * w for v in (0.042, 0.037, 0.031, 0.026, 0.022, 0.018, 0.016)[:count]]
-    mask = art.getchannel("A").resize((w // q, h // q), Image.BILINEAR)
-    da = ImageDraw.Draw(art, "RGBA")
-    for i, (x, y, r) in enumerate(_strewn(rng, mask, q, w, h, sizes, rim)):
-        _glyph(da, glyph, x, y, r, glyph_colours[i % len(glyph_colours)], (rng.next() - 0.5) * (0.7 if glyph == "heart" else 0.5))
+    if effects:
+        rng, rim, q = Rand(pic["seed"]), w * 0.012, 8
+        sizes = [v * w for v in (0.042, 0.037, 0.031, 0.026, 0.022, 0.018, 0.016)[:count]]
+        mask = art.getchannel("A").resize((w // q, h // q), Image.BILINEAR)
+        da = ImageDraw.Draw(art, "RGBA")
+        for i, (x, y, r) in enumerate(_strewn(rng, mask, q, w, h, sizes, rim)):
+            _glyph(da, glyph, x, y, r, glyph_colours[i % len(glyph_colours)], (rng.next() - 0.5) * (0.7 if glyph == "heart" else 0.5))
     if not edge:
-        return art.resize((width, h // ss), Image.LANCZOS)
-    grown = art.getchannel("A").filter(ImageFilter.GaussianBlur(w * 0.007)).point(lambda a: 255 if a > 10 else 0)
+        return art.resize((w // ss, h // ss), Image.LANCZOS)
+    grown = art.getchannel("A").filter(ImageFilter.GaussianBlur(full_w * 0.007)).point(lambda a: 255 if a > 10 else 0)
     out = Image.new("RGBA", (w, h), (255, 255, 255, 0))
     out.putalpha(grown.filter(ImageFilter.GaussianBlur(ss)))
     out.alpha_composite(art)
-    return out.resize((width, h // ss), Image.LANCZOS)
+    return out.resize((w // ss, h // ss), Image.LANCZOS)
 
 
 def _lighter(c: str, by: float = 0.7):
@@ -1596,20 +1603,80 @@ def picture_image(pic: dict, width: int = 2000, ss: int = 2):
     return out.resize((width, h // ss), Image.LANCZOS)
 
 
+# --- effects off: the same sticker without its hearts, stars and sparkles
+
+#: A wordmark with effects → the one picture of it without them (a brand's six ways share it).
+PLAIN_LOGOS = {"victorias-secret-pink.png": "PlainVSPink", "victorias-secret-black.png": "PlainVSBlack", "pink.png": "PlainPINK",
+               "aerie.png": "PlainAerie", "prettylittlething.png": "PlainPLT", "asos.png": "PlainAsos"}
+PLAIN_LOGO_W, PLAIN_LOGO_PAD = 1200, 48
+
+
+def plain_name(pic: dict) -> str:
+    """The picture this one becomes with its effects off ("" when it has none to take off)."""
+    if pic.get("saying"):
+        return pic["image"] + "Plain"
+    if pic.get("sparkles") or pic.get("deco"):
+        return PLAIN_LOGOS[pic["file"]]
+    return ""
+
+
+def plain_logo_image(file: str, ss: int = 2):
+    """A wordmark with its die-cut edge and nothing else."""
+    from PIL import Image, ImageFilter
+    here = os.path.dirname(os.path.abspath(__file__))
+    logo = Image.open(os.path.join(here, ART, file)).convert("RGBA")
+    logo = logo.crop(logo.getbbox())
+    lw, pad = PLAIN_LOGO_W * ss, PLAIN_LOGO_PAD * ss
+    lh = round(logo.height * lw / logo.width)
+    w, h = lw + 2 * pad, lh + 2 * pad
+    art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    art.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), (pad, pad))
+    grown = art.getchannel("A").filter(ImageFilter.GaussianBlur(lw / 0.7 * 0.008)).point(lambda a: 255 if a > 10 else 0)
+    out = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    out.putalpha(grown.filter(ImageFilter.GaussianBlur(ss)))
+    out.alpha_composite(art)
+    return out.resize((w // ss, h // ss), Image.LANCZOS)
+
+
+def plain_ratio(pic: dict) -> float:
+    """How much narrower (as a part of the photo's width) the plain picture must be placed so that the words stay
+    the size they were: (how much of the full picture's width the words take) ÷ (how much of the plain one's)."""
+    if not plain_name(pic):
+        return 1.0
+    if pic.get("saying"):                        # same letters, same pixels: the widths of the two files say it
+        from PIL import Image
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), STICKER_DIR)
+        try:
+            return Image.open(os.path.join(root, plain_name(pic) + ".png")).width / Image.open(
+                os.path.join(root, pic["image"] + ".png")).width
+        except OSError:
+            return 0.75
+    full = 0.74 if pic.get("sparkles") else (0.62 if pic["deco"][0] == "flank" else 0.7)
+    return full / (PLAIN_LOGO_W / (PLAIN_LOGO_W + 2 * PLAIN_LOGO_PAD))
+
+
 def write_pictures() -> list[str]:
     from PIL import Image
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     os.makedirs(os.path.join(root, STICKER_DIR), exist_ok=True)
     made = []
-    for pic in PICTURES:
-        path = os.path.join(root, STICKER_DIR, pic["image"] + ".png")
-        im = picture_image(pic)
+
+    def keep(im, name, flat):
         # Flat colour with soft edges fits a 255-colour palette (with transparency) at a fifth of the size and no
         # visible change; a glow or a gradient bands in one, so those two styles stay full colour.
-        if not (pic.get("saying") and pic["saying"][2] in ("neon", "gold")):
+        if flat:
             im = im.quantize(255, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        path = os.path.join(root, STICKER_DIR, name + ".png")
         im.save(path, optimize=True)
         made.append(path)
+
+    for pic in PICTURES:
+        flat = not (pic.get("saying") and pic["saying"][2] in ("neon", "gold"))
+        keep(picture_image(pic), pic["image"], flat)
+        if pic.get("saying"):
+            keep(saying_image(pic, effects=False), plain_name(pic), flat)
+    for file, name in PLAIN_LOGOS.items():
+        keep(plain_logo_image(file), name, True)
     return made
 
 
@@ -1697,7 +1764,7 @@ def sticker_list() -> list[dict]:
 
     def add(key, title, shapes, edge=WHITE, pack="christmas"):
         S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY, "pack": pack,
-                  "image": "", "kind": ""})
+                  "image": "", "kind": "", "plain": "", "ratio": 1})
 
     def cheeky(key, title, shapes, edge=WHITE):
         add(key, title, shapes, edge, "cheeky")
@@ -1820,7 +1887,8 @@ def sticker_list() -> list[dict]:
     first = next(i for i, st in enumerate(S) if st["pack"] == "cheeky")
     for n, pic in enumerate(PICTURES):      # the pack opens with the wordmarks
         S.insert(first + n, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
-                               "pack": "cheeky", "image": pic["image"], "kind": pic.get("kind", "logo")})
+                               "pack": "cheeky", "image": pic["image"], "kind": pic.get("kind", "logo"),
+                               "plain": plain_name(pic), "ratio": round(plain_ratio(pic), 4)})
     return S
 
 
@@ -2189,6 +2257,7 @@ def data() -> dict:
     return {"edge": EDGE, "fit": FIT,
             "stickers": [{"key": s["key"], "title": s["title"], "edge": s["edge"], "listed": s["listed"],
                           "pack": s["pack"], "image": s["image"], "kind": s["kind"], "words": search_words(s),
+                          "plain": s["plain"], "ratio": s["ratio"],
                           "shapes": _round(s["shapes"])}
                          for s in sticker_list()],
             "frames": frame_list()}

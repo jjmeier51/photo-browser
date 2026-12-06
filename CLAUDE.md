@@ -475,7 +475,9 @@ actions the app makes no network calls.
   `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **162 sayings** (`SAYINGS`, `saying_image`:
   words in the bundled fonts, eight styles) are picture stickers too (`kind` "saying"); the picker switches between
   Stickers / Sayings / Logos and **its search field finds any sticker of any pack** (`ChristmasArt.search` over each
-  sticker's `words`, made by `search_words` — add a line to `ALSO` for another word a sticker should be found by). Picture stickers are palette PNGs except the neon and gold sayings. **Sticker
+  sticker's `words`, made by `search_words` — add a line to `ALSO` for another word a sticker should be found by). Picture stickers are palette PNGs except the neon and gold sayings. **Effects** = the hearts / stars / sparkles round a saying or
+  wordmark: each such sticker has a `plain` picture without them (`plain_name`, `plainRatio` keeps the words' size),
+  switched in the picker and on a placed sticker (`setStickerEffects`). **Sticker
   handling** (`StickerOverlay`): drag to move; pinch / twist on the sticker or — with one selected — anywhere; a ✕
   and a one-finger resize-and-turn handle on the selected one; a 44-pt grab square; pack stickers are
   standard-range sRGB so they sit at ordinary white on an HDR photo (`preferredRange = .standard`,

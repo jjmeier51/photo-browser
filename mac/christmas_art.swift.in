@@ -40,6 +40,13 @@ nonisolated enum ChristmasArt {
         let kind: String
         /// Everything it can be found by — its name, what it shows, its pack — lower case, no accents or punctuation.
         let words: String
+        /// The bundled picture of this sticker **without its effects** (the hearts, stars and sparkles strewn
+        /// round a saying or a wordmark), when it has any to take off.
+        let plain: String?
+        /// Placed without effects, the sticker's width (as a part of the photo's) times this keeps the words the
+        /// size they were: the plain picture is only as wide as the words.
+        let plainRatio: Double
+        var hasEffects: Bool { plain != nil }
         let shapes: [Shape]
         var id: String { key }
     }
@@ -141,7 +148,9 @@ nonisolated enum ChristmasArt {
             if let image, pictureURL(image) == nil { return nil }
             return Sticker(key: key, title: title, edge: edgeHex.isEmpty ? nil : rgba(edgeHex), listed: listed,
                            pack: pack, image: image, kind: (item["kind"] as? String) ?? "",
-                           words: (item["words"] as? String) ?? title.lowercased(), shapes: shapes)
+                           words: (item["words"] as? String) ?? title.lowercased(),
+                           plain: (item["plain"] as? String).flatMap { $0.isEmpty || pictureURL($0) == nil ? nil : $0 },
+                           plainRatio: (item["ratio"] as? NSNumber)?.doubleValue ?? 1, shapes: shapes)
         }
         let rawFrames = (root["frames"] as? [[String: Any]]) ?? []
         let frames: [Frame] = rawFrames.compactMap { item in
@@ -236,16 +245,24 @@ nonisolated enum ChristmasArt {
             ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Stickers")
     }
 
+    /// Whether the picker last had effects on — remembered while the app runs, so the next sticker comes the same way.
+    nonisolated(unsafe) static var effectsOn = true
+
+    /// The bundled picture a sticker is: its own, or — effects off — the one without them.
+    private static func pictureName(_ sticker: Sticker, effects: Bool) -> String? {
+        effects ? sticker.image : (sticker.plain ?? sticker.image)
+    }
+
     /// A picture sticker's own file, as bundled — what the editor keeps and composites, so nothing is re-encoded.
-    static func pictureData(_ sticker: Sticker) -> Data? {
-        guard let name = sticker.image, let url = pictureURL(name) else { return nil }
+    static func pictureData(_ sticker: Sticker, effects: Bool = true) -> Data? {
+        guard let name = pictureName(sticker, effects: effects), let url = pictureURL(name) else { return nil }
         return try? Data(contentsOf: url)
     }
 
     /// A sticker as a picture with a clear background: a drawing square, `side` pixels each way; a bundled
     /// picture in its own shape, its longer side no more than `side`.
-    static func image(_ sticker: Sticker, side: CGFloat, edge: Bool = true) -> UIImage {
-        if let name = sticker.image {
+    static func image(_ sticker: Sticker, side: CGFloat, edge: Bool = true, effects: Bool = true) -> UIImage {
+        if let name = pictureName(sticker, effects: effects) {
             let cacheKey = "\(name)|\(Int(side))" as NSString
             if let ready = shrunk.object(forKey: cacheKey) { return ready }
             guard let url = pictureURL(name), let picture = UIImage(contentsOfFile: url.path) else { return UIImage() }
@@ -564,7 +581,8 @@ struct ChristmasFrameView: View {
 struct ChristmasStickerPicker: View {
     var title = "Christmas Stickers"
     var stickers: [ChristmasArt.Sticker] = ChristmasArt.stickers
-    let onPick: (ChristmasArt.Sticker) -> Void
+    /// The sticker picked, and whether it goes on with its effects (always true for one that has none).
+    let onPick: (ChristmasArt.Sticker, Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     private let columns = [GridItem(.adaptive(minimum: 68), spacing: 14)]
     private let wideColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
@@ -577,6 +595,8 @@ struct ChristmasStickerPicker: View {
     @State private var part: Part = .stickers
     @State private var query = ""
     @State private var detent: PresentationDetent = .medium
+    /// Effects: the hearts, stars and sparkles round a saying or a wordmark. Off shows — and places — just the words.
+    @State private var effects = true
 
     private func list(_ part: Part, of all: [ChristmasArt.Sticker]) -> [ChristmasArt.Sticker] {
         switch part {
@@ -590,10 +610,10 @@ struct ChristmasStickerPicker: View {
     /// which this sheet's dark background would swallow.
     private func tile(_ sticker: ChristmasArt.Sticker, width: CGFloat, height: CGFloat, card: Bool = false) -> some View {
         Button {
-            onPick(sticker)
+            onPick(sticker, effects || !sticker.hasEffects)
             dismiss()
         } label: {
-            Image(uiImage: ChristmasArt.image(sticker, side: max(width, height) * 2.4))
+            Image(uiImage: ChristmasArt.image(sticker, side: max(width, height) * 2.4, effects: effects))
                 .resizable()
                 .scaledToFit()
                 .padding(card ? 10 : 0)
@@ -604,11 +624,28 @@ struct ChristmasStickerPicker: View {
         .accessibilityLabel(sticker.title)
     }
 
+    /// With effects off, a wordmark's six ways are one picture: show it once.
+    private func withoutRepeats(_ list: [ChristmasArt.Sticker]) -> [ChristmasArt.Sticker] {
+        var seen = Set<String>()
+        return list.filter { seen.insert($0.plain ?? $0.key).inserted }
+    }
+
+    /// The switch, offered wherever something on show has effects to turn off.
+    @ViewBuilder
+    private func effectsSwitch(for list: [ChristmasArt.Sticker]) -> some View {
+        if list.contains(where: { $0.hasEffects }) {
+            Toggle(isOn: $effects) {
+                Label("Effects (hearts, stars, sparkles)", systemImage: "sparkles").font(.subheadline)
+            }
+            .padding([.horizontal, .top])
+        }
+    }
+
     /// Drawings in small square tiles; pictures (sayings, then logos) in wide ones.
     @ViewBuilder
     private func grids(_ all: [ChristmasArt.Sticker], parts: [Part]) -> some View {
         ForEach(parts) { part in
-            let these = list(part, of: all)
+            let these = effects ? list(part, of: all) : withoutRepeats(list(part, of: all))
             if !these.isEmpty {
                 LazyVGrid(columns: part == .stickers ? columns : wideColumns, spacing: 14) {
                     ForEach(these) { sticker in
@@ -640,6 +677,7 @@ struct ChristmasStickerPicker: View {
                             .font(.caption).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding([.horizontal, .top])
+                        effectsSwitch(for: found)
                         grids(found, parts: [.stickers, .sayings, .logos])
                     }
                 } else {
@@ -650,6 +688,7 @@ struct ChristmasStickerPicker: View {
                         .pickerStyle(.segmented)
                         .padding([.horizontal, .top])
                     }
+                    effectsSwitch(for: list(shown, of: stickers))
                     grids(stickers, parts: [shown])
                 }
             }
@@ -669,6 +708,8 @@ struct ChristmasStickerPicker: View {
         .onChange(of: query) { _, now in
             if !now.isEmpty { detent = .large }      // results need the room the keyboard takes
         }
+        .onAppear { effects = ChristmasArt.effectsOn }
+        .onChange(of: effects) { _, now in ChristmasArt.effectsOn = now }
     }
 }
 
