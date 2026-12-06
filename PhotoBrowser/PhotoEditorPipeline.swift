@@ -132,6 +132,13 @@ enum EditPipeline {
         guard e.width > 0, e.height > 0 else { return image }
         var img = image
         for s in stickers {
+            if let key = s.frameKey {                     // a Christmas frame: drawn for this photo's own shape
+                if let frame = ChristmasArt.frameOverlay(key, extent: e) {
+                    img = frame.applyingFilter("CISourceOverCompositing",
+                                               parameters: [kCIInputBackgroundImageKey: img]).cropped(to: e)
+                }
+                continue
+            }
             let se = s.image.extent
             guard se.width > 0, se.height > 0 else { continue }
             let scaleF = (s.scale * Double(e.width)) / Double(se.width)

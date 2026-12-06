@@ -92,6 +92,9 @@ struct PhotoEditorView: View {
     @State private var stickerPickerItem: PhotosPickerItem?
     @State private var showStickerPicker = false
     @State private var showStickerFiles = false
+    @State private var showChristmasStickers = false
+    @State private var showChristmasFrames = false
+    @State private var frameKey: String?                      // the Christmas frame round the photo (nil: none)
     @State private var retouchStrokes: [RetouchStroke] = []   // object-removal brush strokes
     @State private var editProxy: CIImage?                    // proxy with object removal baked in (render source)
     @State private var retouchBrush: CGFloat = 0.03
@@ -308,12 +311,14 @@ struct PhotoEditorView: View {
                 } else if tab == .stickers {
                     ZStack {
                         Image(uiImage: preview).resizable().scaledToFit()
+                        if let frameKey { ChristmasFrameView(frameKey: frameKey, imageSize: preview.size) }
                         StickerOverlay(stickers: $stickers, selected: $selectedSticker, imageSize: preview.size)
                     }
                     .padding(10)
                 } else if tab == .text {
                     ZStack {
                         Image(uiImage: preview).resizable().scaledToFit()
+                        if let frameKey { ChristmasFrameView(frameKey: frameKey, imageSize: preview.size) }
                         TextOverlay(texts: $texts, selected: $selectedText, imageSize: preview.size)
                     }
                     .padding(10)
@@ -333,6 +338,10 @@ struct PhotoEditorView: View {
                                         imageSize: preview.size,
                                         normalizedRatio: cropConstraint,
                                         onBegin: { snapshot() })
+                        } else if let frameKey {
+                            // The Christmas frame, as it will be saved (not while cropping: the crop tab
+                            // shows the photo before the crop, which isn't the shape the frame goes round).
+                            ChristmasFrameView(frameKey: frameKey, imageSize: preview.size)
                         }
                     }
                     .padding(10)
@@ -1280,8 +1289,34 @@ struct PhotoEditorView: View {
             }
             .tint(.white)
 
+            HStack(spacing: 10) {
+                Button { showChristmasStickers = true } label: {
+                    Label("Christmas Stickers", systemImage: "snowflake")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.thinMaterial, in: Capsule())
+                }
+                .sheet(isPresented: $showChristmasStickers) {
+                    ChristmasStickerPicker { addChristmasSticker($0) }
+                }
+                Button { showChristmasFrames = true } label: {
+                    Label(frameKey.flatMap { ChristmasArt.frame($0)?.title } ?? "Christmas Frame",
+                          systemImage: "square.dashed")
+                        .font(.caption.weight(.medium)).lineLimit(1)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.thinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(frameKey == nil ? Color.clear : Color.white, lineWidth: 1.5))
+                }
+                .sheet(isPresented: $showChristmasFrames) {
+                    ChristmasFramePicker(selected: frameKey) { key in
+                        frameKey = key
+                    }
+                }
+            }
+            .tint(.white)
+
             if stickers.isEmpty {
-                Text("Add an image (from Photos or your in-app folders), then drag to move and pinch to resize. Cut out its subject to drop just the person on top.")
+                Text("Add an image (from Photos or your in-app folders) or a Christmas sticker, then drag to move and pinch to resize. Cut out an image's subject to drop just the person on top. A Christmas frame goes round the whole photo.")
                     .font(.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal)
             } else if let sel = stickers.first(where: { $0.id == selectedSticker }) {
@@ -1340,6 +1375,19 @@ struct PhotoEditorView: View {
         }
     }
 
+    /// One of the fifty Christmas stickers, placed like an imported image: drawn large from its shapes (so
+    /// it stays sharp when enlarged) and kept as PNG data, which is what the save re-reads.
+    private func addChristmasSticker(_ sticker: ChristmasArt.Sticker) {
+        let image = ChristmasArt.image(sticker, side: 1024)
+        guard let data = image.pngData() else { return }
+        var item = StickerItem(data: data, image: image, original: image)
+        item.scale = 0.28
+        let n = CGFloat(stickers.count % 5)                     // (not all on one spot)
+        item.center = CGPoint(x: 0.34 + 0.08 * n, y: 0.36 + 0.07 * n)
+        stickers.append(item)
+        selectedSticker = item.id
+    }
+
     private func addStickerFromFiles(_ result: Result<[URL], Error>) {
         guard case .success(let urls) = result else { return }
         for url in urls {
@@ -1381,11 +1429,30 @@ struct PhotoEditorView: View {
     }
 
     private var textPanel: some View {
-        VStack(spacing: 10) {
+        let _ = TextRender.festiveReady                      // the festive fonts, registered before they're shown
+        return VStack(spacing: 10) {
             Button { addText() } label: {
                 Label("Add Text", systemImage: "plus.circle.fill").font(.subheadline.weight(.medium))
             }
             .tint(.white)
+
+            // Ready-made Christmas text: a tap places it in its own festive font, colour and effect.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Image(systemName: "snowflake").font(.caption).foregroundStyle(.secondary)
+                    ForEach(TextRender.festiveTexts) { festive in
+                        Button { addFestiveText(festive) } label: {
+                            Text(festive.phrase)
+                                .font(.custom(TextRender.fontName(for: festive.font), size: 15))
+                                .lineLimit(1)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(.thinMaterial, in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
 
             if let sel = texts.first(where: { $0.id == selectedText }) {
                 TextField("Type text", text: Binding(get: { sel.string },
@@ -1399,9 +1466,18 @@ struct PhotoEditorView: View {
                     styleToggle("B", on: sel.bold, weight: .bold) { updateText(sel.id) { $0.bold.toggle() } }
                     styleToggle("I", on: sel.italic, italic: true) { updateText(sel.id) { $0.italic.toggle() } }
                     Menu {
-                        ForEach(TextRender.fonts, id: \.self) { f in
-                            Button { updateText(sel.id) { $0.fontName = f } } label: {
-                                Text(f).font(.custom(f, size: 17))   // preview each name in its own font
+                        Section("Festive") {
+                            ForEach(TextRender.festiveFonts) { f in
+                                Button { updateText(sel.id) { $0.fontName = f.label } } label: {
+                                    Text(f.label).font(.custom(f.name, size: 17))
+                                }
+                            }
+                        }
+                        Section("Fonts") {
+                            ForEach(TextRender.fonts, id: \.self) { f in
+                                Button { updateText(sel.id) { $0.fontName = f } } label: {
+                                    Text(f).font(.custom(f, size: 17))   // preview each name in its own font
+                                }
                             }
                         }
                     } label: {
@@ -1433,7 +1509,7 @@ struct PhotoEditorView: View {
                     .padding(.horizontal)
                 }
             } else {
-                Text("Add text, then drag to move and pinch to resize. Pick a font, color, style (bold/italic), and one of 15 effects.")
+                Text("Add text — or tap a Christmas greeting above — then drag to move and pinch to resize. Pick a font (the festive ones come first), color, style (bold/italic), and one of 20 effects.")
                     .font(.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal)
             }
@@ -1456,6 +1532,18 @@ struct PhotoEditorView: View {
     }
     private func addText() {
         var t = TextOverlayItem()
+        t.image = renderTextImage(t)
+        texts.append(t)
+        selectedText = t.id
+    }
+    private func addFestiveText(_ festive: TextRender.Festive) {
+        var t = TextOverlayItem()
+        t.string = festive.phrase
+        t.fontName = festive.font
+        t.color = Color(red: festive.red, green: festive.green, blue: festive.blue)
+        t.bold = festive.bold
+        t.effect = festive.effect
+        t.scale = 0.7
         t.image = renderTextImage(t)
         texts.append(t)
         selectedText = t.id
@@ -1678,7 +1766,7 @@ struct PhotoEditorView: View {
     }
     /// Any edit at all — recipe changes, placed stickers, or object removal — gates Save/Reset/Compare.
     private var hasEdits: Bool {
-        !recipe.isIdentity || !stickers.isEmpty || !retouchStrokes.isEmpty || !texts.isEmpty
+        !recipe.isIdentity || !stickers.isEmpty || !retouchStrokes.isEmpty || !texts.isEmpty || frameKey != nil
     }
 
     private func reset() {
@@ -1686,6 +1774,7 @@ struct PhotoEditorView: View {
         snapshot()
         stickers.removeAll(); selectedSticker = nil
         texts.removeAll(); selectedText = nil
+        frameKey = nil
         retouchStrokes.removeAll(); editProxy = nil
         recipe = EditRecipe()
         scheduleRender()
@@ -1773,7 +1862,8 @@ struct PhotoEditorView: View {
         guard hasEdits else { dismiss(); return }
         let r = recipe
         let src = entry.url
-        let placed = editStickers() + editTexts()
+        // The Christmas frame first (drawn for the saved photo's own shape), stickers and text on top of it.
+        let placed = (frameKey.map { [EditSticker.frame($0)] } ?? []) + editStickers() + editTexts()
         let strokes = retouchStrokes
         let title = upscale == .none ? "Saving edited photo…" : "Saving & upscaling photo…"
         let keepShape = cropAspect.fixedRatio != nil

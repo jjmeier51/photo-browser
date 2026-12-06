@@ -1,0 +1,1070 @@
+#!/usr/bin/env python3
+"""Christmas stickers and frames for the iPhone app's photo editor — drawn once here, as plain shapes.
+
+    python3 mac/christmas_art.py              lists them
+    python3 mac/christmas_art.py --swift      writes PhotoBrowser/ChristmasArt.swift
+    python3 mac/christmas_art.py --sheet DIR  draws contact sheets (stickers.png, frames.png) to look at
+
+The same idea as wallpapers.py (whose shapes and motifs this builds on): a drawing is a list of filled polygons,
+filled circles and strokes in its own box (−1…1 each way, y down), so it can be drawn sharp at any size — a sticker
+on a 48-megapixel photo is as crisp as one on a screenshot. The iPhone draws them from the generated Swift file
+(never edit that by hand); this file's own renderer (Pillow) exists only to look at them while drawing.
+
+**Stickers** (50): each has a key, a title, its shapes and an `edge` colour — the die-cut border a sticker has
+(drawn first, every shape grown by `EDGE`), so it reads on any photo.
+
+**Frames** (30): a frame can't be a picture — photos come in every shape — so each is a short list of *layers*
+the app draws for the photo's own size, every measure a fraction of the photo's short side:
+
+    band     a border of solid colour                                   n: w (width), i (inset)       s: c
+    stripes  a border of diagonal stripes (candy cane)                  n: w, i, p (stripe period)    s: c (2+)
+    line     a thin rule                                                n: i, t (thickness)           s: c
+    dots     dots round a rectangle (pearls, bulbs)                     n: i, r, gap                  s: c (cycled)
+    corners  a sticker in each corner                                   n: z (size), i, turn (0/1)    s: s (keys), at
+    edge     stickers along the sides (tilt 1: turned to lie along it)  n: z, i, gap, tilt            s: s, sides
+    scatter  stickers strewn through the border                         n: n, z0, z1, w, seed         s: s
+    snow     a snow bank along the bottom ("b") or caps on top ("t")    n: h                          s: side, c
+    garland  a swagged wire of lights along the top                     n: swags, drop, r, t          s: c (wire), bulbs
+    frost    a soft glow fading in from the edges                       n: w, a (strength)            s: c
+
+`scatter` uses its own tiny generator (`Rand`, the same arithmetic in Swift) so both sides strew alike.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+
+from wallpapers import (arc_pts, circle, ellipse_pts, gingerbread, holly, ornament, poly, present,
+                        rect_pts, santa, snowflake, star_pts, stroke, tree, _leaf, _place)
+
+EDGE = 0.075            # how far the die-cut border reaches past a sticker's shapes (in its −1…1 box)
+FIT = 0.86              # stickers are drawn at this share of their box, leaving room for the border
+SWIFT = "PhotoBrowser/ChristmasArt.swift"
+# Drawings the frames use that aren't offered in the sticker picker (which holds fifty).
+FRAME_ONLY = {"snow-cloud", "pine", "poinsettia", "mittens", "santa-boot", "candy-cane-green", "gift-stack",
+              "ornament-drop", "bulb-red", "gift-blue", "drum", "cracker"}
+
+RED, DARK_RED, GREEN, DARK_GREEN, GOLD, WHITE = "#D62839", "#A61B29", "#1F8A4C", "#14633A", "#F2C14E", "#FFFFFF"
+SNOW, ICE, NAVY, BROWN, TAN, BLACK, SKIN = "#F4F8FB", "#9FD8F5", "#1D3557", "#6B4226", "#C98A4B", "#2B2B2B", "#F6CBA5"
+
+
+def ell(c, cx, cy, rx, ry, a=0.0, n=24):
+    return poly(c, ellipse_pts(cx, cy, rx, ry, a, n))
+
+
+def rr(c, x0, y0, x1, y1, r=0.0):
+    return poly(c, rect_pts(x0, y0, x1, y1, r))
+
+
+def put(motif, x=0.0, y=0.0, s=1.0, a=0.0):
+    return _place(motif, x, y, s, a)
+
+
+def bow(c=RED, dark=DARK_RED):
+    return [poly(c, [(0, 0), (-0.95, -0.55), (-0.95, 0.55)]), poly(c, [(0, 0), (0.95, -0.55), (0.95, 0.55)]),
+            poly(dark, [(0, 0), (-0.62, -0.2), (-0.62, 0.2)]), poly(dark, [(0, 0), (0.62, -0.2), (0.62, 0.2)]),
+            poly(c, [(-0.08, 0.1), (-0.5, 0.95), (-0.2, 0.86), (-0.05, 0.98), (0.06, 0.15)]),
+            poly(c, [(0.08, 0.1), (0.5, 0.95), (0.2, 0.86), (0.05, 0.98), (-0.06, 0.15)]),
+            rr(dark, -0.2, -0.22, 0.2, 0.22, 0.08)]
+
+
+# ----------------------------------------------------------------------------- the stickers' drawings
+
+def tree_snowy():
+    return [rr(BROWN, -0.13, 0.62, 0.13, 0.95, 0.03),
+            poly("#1B6E43", [(-0.78, 0.7), (0.78, 0.7), (0, 0.02)]),
+            poly(SNOW, [(-0.3, 0.28), (0.3, 0.28), (0.46, 0.42), (0.3, 0.4), (0.16, 0.5), (0, 0.4), (-0.16, 0.5),
+                        (-0.3, 0.4), (-0.46, 0.42)]),
+            poly("#22824F", [(-0.62, 0.32), (0.62, 0.32), (0, -0.38)]),
+            poly(SNOW, [(-0.22, -0.12), (0.22, -0.12), (0.36, 0.04), (0.22, 0.02), (0.1, 0.1), (0, 0.02), (-0.1, 0.1),
+                        (-0.22, 0.02), (-0.36, 0.04)]),
+            poly("#2A9A5E", [(-0.46, -0.08), (0.46, -0.08), (0, -0.74)]),
+            poly(SNOW, [(0, -0.74), (0.17, -0.5), (0.08, -0.52), (0, -0.44), (-0.08, -0.52), (-0.17, -0.5)]),
+            poly(GOLD, star_pts(0, -0.8, 0.2, 0.085))]
+
+
+def tree_lights():
+    out = [rr(BROWN, -0.14, 0.66, 0.14, 0.96, 0.03), poly("#145C38", [(-0.82, 0.72), (0.82, 0.72), (0, -0.82)])]
+    for y, half in ((0.44, 0.62), (0.08, 0.42), (-0.28, 0.22)):
+        out.append(stroke("#F6E7A8", [(-half, y + 0.06)] + [(-half + 2 * half * i / 6, y + 0.06 - 0.1 * math.sin(math.pi * i / 6))
+                                                             for i in range(1, 7)], 0.035))
+    cols = [RED, GOLD, "#4FC3F7", "#FF8FAB", WHITE, "#7BD389"]
+    spots = [(-0.5, 0.56), (-0.2, 0.6), (0.14, 0.58), (0.48, 0.52), (-0.32, 0.22), (0, 0.24), (0.3, 0.18),
+             (-0.14, -0.14), (0.12, -0.18), (0, -0.46), (-0.36, 0.42), (0.36, 0.38), (0.18, 0.02), (-0.2, 0.02)]
+    for i, (x, y) in enumerate(spots):
+        out.append(circle(cols[i % len(cols)], x, y, 0.065))
+    out.append(poly(GOLD, star_pts(0, -0.82, 0.2, 0.085)))
+    return out
+
+
+def santa_hat():
+    return [poly(RED, [(-0.7, 0.42), (-0.5, -0.2), (-0.1, -0.66), (0.4, -0.78), (0.78, -0.42), (0.86, 0.02),
+                       (0.66, -0.12), (0.5, -0.18), (0.62, 0.42)]),
+            poly(DARK_RED, [(0.5, -0.18), (0.66, -0.12), (0.86, 0.02), (0.8, -0.2), (0.62, -0.36)]),
+            rr(SNOW, -0.86, 0.36, 0.78, 0.74, 0.19), circle(SNOW, 0.84, 0.14, 0.2)]
+
+
+def snowman():
+    return [circle(SNOW, 0, 0.5, 0.48), circle(SNOW, 0, -0.2, 0.36),
+            stroke(BROWN, [(-0.4, 0.3), (-0.82, 0.0), (-0.92, -0.14)], 0.05), stroke(BROWN, [(-0.82, 0.0), (-0.92, 0.06)], 0.04),
+            stroke(BROWN, [(0.4, 0.3), (0.82, 0.0), (0.92, -0.14)], 0.05), stroke(BROWN, [(0.82, 0.0), (0.92, 0.06)], 0.04),
+            rr(RED, -0.36, 0.02, 0.36, 0.18, 0.07), poly(RED, [(0.14, 0.14), (0.32, 0.14), (0.4, 0.56), (0.2, 0.56)]),
+            poly(DARK_RED, [(0.2, 0.44), (0.4, 0.44), (0.4, 0.56), (0.2, 0.56)]),
+            circle(BLACK, -0.13, -0.28, 0.045), circle(BLACK, 0.13, -0.28, 0.045),
+            poly("#F58A1F", [(0, -0.2), (0.34, -0.13), (0, -0.08)]),
+            circle(BLACK, -0.14, -0.04, 0.025), circle(BLACK, -0.05, 0.0, 0.025), circle(BLACK, 0.05, 0.0, 0.025),
+            circle(BLACK, 0.14, -0.04, 0.025),
+            circle(BLACK, 0, 0.36, 0.045), circle(BLACK, 0, 0.56, 0.045), circle(BLACK, 0, 0.76, 0.045),
+            rr(BLACK, -0.4, -0.56, 0.4, -0.46, 0.04), rr(BLACK, -0.26, -0.96, 0.26, -0.5, 0.04),
+            rr(RED, -0.26, -0.64, 0.26, -0.54)]
+
+
+def snowflake_crystal(c):
+    out = []
+    for k in range(8):
+        a = k * math.pi / 4
+        long = k % 2 == 0
+        r = 0.95 if long else 0.6
+        out.append(stroke(c, [(0, 0), (r * math.cos(a), r * math.sin(a))], 0.09 if long else 0.07))
+        if long:
+            for t in (0.5, 0.75):
+                bx, by = t * math.cos(a), t * math.sin(a)
+                for side in (1, -1):
+                    b = a + side * math.pi / 3.2
+                    out.append(stroke(c, [(bx, by), (bx + 0.2 * math.cos(b), by + 0.2 * math.sin(b))], 0.065))
+    out.append(poly(c, star_pts(0, 0, 0.3, 0.16, 8, 0)))
+    out.append(circle(WHITE, 0, 0, 0.08))
+    return out
+
+
+def snowflake_ring(c):
+    out = [stroke(c, ellipse_pts(0, 0, 0.46, 0.46, 0, 6) + [ellipse_pts(0, 0, 0.46, 0.46, 0, 6)[0]], 0.08)]
+    for k in range(6):
+        a = k * math.pi / 3
+        out.append(stroke(c, [(0.2 * math.cos(a), 0.2 * math.sin(a)), (0.95 * math.cos(a), 0.95 * math.sin(a))], 0.09))
+        tip = (0.74 * math.cos(a), 0.74 * math.sin(a))
+        for side in (1, -1):
+            b = a + side * math.pi / 3.4
+            out.append(stroke(c, [tip, (tip[0] + 0.24 * math.cos(b), tip[1] + 0.24 * math.sin(b))], 0.07))
+        out.append(circle(c, 0.95 * math.cos(a), 0.95 * math.sin(a), 0.07))
+    out.append(circle(c, 0, 0, 0.12))
+    return out
+
+
+def cane(colour):
+    path = [(0.22, 0.95), (0.22, -0.3)] + arc_pts(-0.14, -0.3, 0.36, 0.0, -math.pi, 14)[1:] + [(-0.5, -0.12)]
+    return [stroke(WHITE, path, 0.3), stroke(colour, path, 0.3, 0.14)]
+
+
+def crossed_canes():
+    return put(cane(RED), -0.12, 0.05, 0.86, -0.5) + put([(k, c, [-v if i % 2 == 0 else v for i, v in enumerate(vals)], *rest)
+                                                          for (k, c, vals, *rest) in cane(GREEN)], 0.12, 0.05, 0.86, 0.5) \
+        + put(bow(), 0, 0.28, 0.3)
+
+
+def gift_stack():
+    return put(present("#1F8A4C", GOLD), -0.3, 0.38, 0.6) + put(present(RED, WHITE), 0.42, 0.5, 0.48) \
+        + put(present("#2D6CDF", "#DCE6F2"), 0.02, -0.42, 0.42)
+
+
+def ornament_striped(c, band):
+    return [stroke("#C9A227", [(0, -0.72), (0.09, -0.86), (0, -0.98), (-0.09, -0.86), (0, -0.74)], 0.05),
+            rr("#D4AF37", -0.19, -0.8, 0.19, -0.6, 0.04), circle(c, 0, 0.02, 0.66),
+            poly(band, [(-0.64, -0.14), (0.64, -0.14), (0.66, 0.02), (0.64, 0.18), (-0.64, 0.18), (-0.66, 0.02)]),
+            stroke(WHITE, [(-0.6, -0.02), (-0.4, 0.08), (-0.2, -0.02), (0, 0.08), (0.2, -0.02), (0.4, 0.08), (0.6, -0.02)], 0.045),
+            circle("#FFFFFF73", -0.26, -0.3, 0.13)]
+
+
+def ornament_drop(c, light):
+    body = [(0, -0.56), (0.3, -0.36), (0.44, 0.0), (0.36, 0.4), (0.14, 0.76), (0, 0.96), (-0.14, 0.76), (-0.36, 0.4),
+            (-0.44, 0.0), (-0.3, -0.36)]
+    return [stroke("#C9A227", [(0, -0.74), (0.08, -0.86), (0, -0.98), (-0.08, -0.86), (0, -0.76)], 0.045),
+            rr("#D4AF37", -0.15, -0.78, 0.15, -0.56, 0.04), poly(c, body),
+            stroke(light, [(-0.4, -0.08), (0.4, -0.08)], 0.07), stroke(light, [(-0.38, 0.22), (0.38, 0.22)], 0.07),
+            poly(GOLD, star_pts(0, 0.07, 0.12, 0.05, 4, 0)), circle("#FFFFFF73", -0.18, -0.3, 0.09)]
+
+
+def ornament_star(c):
+    return [stroke("#C9A227", [(0, -0.82), (0.07, -0.9), (0, -0.98), (-0.07, -0.9), (0, -0.82)], 0.04),
+            poly(c, star_pts(0, 0.06, 0.9, 0.4)), poly("#FFFFFF4D", star_pts(0, 0.06, 0.5, 0.22)),
+            circle(WHITE, 0, 0.06, 0.09)]
+
+
+def bethlehem_star():
+    return [poly("#FFE9A8", star_pts(0, 0, 0.5, 0.12, 8, math.pi / 8)), poly(GOLD, star_pts(0, 0, 0.98, 0.14, 4, -math.pi / 2)),
+            poly("#FFF4CC", star_pts(0, 0, 0.5, 0.1, 4, -math.pi / 2)), circle(WHITE, 0, 0, 0.12)]
+
+
+def gold_star():
+    return [poly("#E0A526", star_pts(0, 0.03, 0.98, 0.42)), poly(GOLD, star_pts(0, 0, 0.9, 0.38)),
+            poly("#FFE08A", [(0, -0.9), (0.21, -0.26), (0, 0), (-0.21, -0.26)]), circle("#FFFFFFB3", -0.2, -0.2, 0.06)]
+
+
+def wreath(with_bow=True):
+    out = [stroke("#145C38", ellipse_pts(0, 0, 0.66, 0.66, 0, 40) + [(0.66, 0)], 0.36)]
+    for k in range(18):
+        a = k * 2 * math.pi / 18
+        r = 0.66 + (0.07 if k % 2 else -0.07)
+        out += _leaf(r * math.cos(a), r * math.sin(a), 0.2, 0.4, a + math.pi / 2 + (0.5 if k % 2 else -0.5),
+                     "#239B56" if k % 2 else "#1E8449")
+    for k in range(9):
+        a = k * 2 * math.pi / 9 + 0.3
+        out.append(circle(RED if k % 3 else "#E03145", 0.66 * math.cos(a), 0.66 * math.sin(a), 0.07))
+    if with_bow:
+        out += put(bow(), 0, 0.68, 0.34)
+    return out
+
+
+def mistletoe():
+    out = [stroke("#6B8E4E", [(0, -0.9), (0, -0.3)], 0.06), stroke("#6B8E4E", [(0, -0.3), (-0.4, 0.2)], 0.05),
+           stroke("#6B8E4E", [(0, -0.3), (0.4, 0.2)], 0.05), stroke("#6B8E4E", [(0, -0.3), (0, 0.3)], 0.05)]
+    for (x, y, a) in ((-0.56, 0.42, 2.2), (-0.26, 0.5, 1.75), (0.56, 0.42, 0.95), (0.26, 0.5, 1.4), (-0.1, 0.62, 1.7),
+                      (0.12, 0.62, 1.45)):
+        out.append(ell("#3E9A5B", x, y, 0.34, 0.12, a))
+        out.append(stroke("#2B7A45", [(x - 0.26 * math.cos(a), y - 0.26 * math.sin(a)), (x + 0.26 * math.cos(a), y + 0.26 * math.sin(a))], 0.025))
+    out += [circle(SNOW, -0.1, 0.1, 0.1), circle(SNOW, 0.1, 0.12, 0.1), circle(SNOW, 0.0, 0.26, 0.1),
+            circle("#D9E4EA", -0.07, 0.13, 0.03), circle("#D9E4EA", 0.13, 0.15, 0.03)]
+    out += put(bow(), 0, -0.58, 0.3)
+    return out
+
+
+def bell(c=GOLD, dark="#D49B1E"):
+    body = [(-0.1, -0.7), (0.1, -0.7), (0.34, -0.5), (0.46, -0.1), (0.52, 0.3), (0.74, 0.56), (-0.74, 0.56),
+            (-0.52, 0.3), (-0.46, -0.1), (-0.34, -0.5)]
+    return [circle(dark, 0, 0.68, 0.16), stroke(dark, [(0, -0.72), (0.08, -0.84), (0, -0.94), (-0.08, -0.84), (0, -0.72)], 0.05),
+            poly(c, body), rr(dark, -0.78, 0.48, 0.78, 0.64, 0.08), stroke("#FFFFFF80", [(-0.28, -0.4), (-0.38, 0.1)], 0.07)]
+
+
+def bells_pair():
+    return put(bell(), -0.3, 0.14, 0.66, 0.42) + put(bell("#F7D070", "#D9A62B"), 0.3, 0.14, 0.66, -0.42) \
+        + put(bow(), 0, -0.5, 0.36) + [circle(RED, 0, -0.5, 0.06)]
+
+
+def stocking(c=RED, dark=DARK_RED):
+    return [poly(c, [(-0.3, -0.6), (0.36, -0.6), (0.36, 0.2), (0.3, 0.42), (0.1, 0.62), (-0.2, 0.9), (-0.52, 0.96),
+                     (-0.74, 0.8), (-0.76, 0.56), (-0.56, 0.36), (-0.3, 0.2)]),
+            poly(dark, [(-0.76, 0.6), (-0.6, 0.62), (-0.48, 0.76), (-0.5, 0.96), (-0.74, 0.8)]),
+            poly(dark, [(0.08, 0.22), (0.36, 0.2), (0.3, 0.42), (0.1, 0.62), (0.0, 0.42)]),
+            rr(SNOW, -0.42, -0.9, 0.48, -0.5, 0.14), stroke("#C9A227", [(0.3, -0.9), (0.46, -1.0), (0.56, -0.9), (0.4, -0.84)], 0.045),
+            circle(WHITE, 0.04, -0.2, 0.05), circle(WHITE, -0.12, 0.04, 0.05), circle(WHITE, 0.2, 0.02, 0.05)]
+
+
+def gingerbread_house():
+    return [rr("#B8743A", -0.62, -0.06, 0.62, 0.9), poly("#9C5E2B", [(-0.8, -0.02), (0, -0.82), (0.8, -0.02)]),
+            stroke(WHITE, [(-0.8, -0.02), (-0.64, 0.06), (-0.48, -0.04), (-0.32, 0.06), (-0.16, -0.04), (0, 0.06),
+                           (0.16, -0.04), (0.32, 0.06), (0.48, -0.04), (0.64, 0.06), (0.8, -0.02)], 0.08),
+            stroke(WHITE, [(-0.74, -0.08), (0, -0.82), (0.74, -0.08)], 0.07),
+            rr("#7A4320", -0.16, 0.36, 0.16, 0.9, 0.14), circle(GOLD, 0.09, 0.64, 0.03),
+            rr("#FFE9A8", -0.5, 0.2, -0.26, 0.48, 0.03), rr("#FFE9A8", 0.26, 0.2, 0.5, 0.48, 0.03),
+            stroke(WHITE, [(-0.38, 0.2), (-0.38, 0.48)], 0.03), stroke(WHITE, [(0.38, 0.2), (0.38, 0.48)], 0.03),
+            circle(RED, 0, -0.32, 0.1), circle(WHITE, 0, -0.32, 0.045),
+            circle(RED, -0.5, 0.76, 0.06), circle(GREEN, -0.34, 0.8, 0.06), circle(RED, 0.5, 0.76, 0.06), circle(GREEN, 0.34, 0.8, 0.06),
+            rr(RED, 0.34, -0.74, 0.5, -0.36), rr(SNOW, 0.3, -0.82, 0.54, -0.7, 0.05)]
+
+
+def reindeer():
+    antler = [(-0.26, -0.46), (-0.44, -0.8), (-0.4, -0.96)]
+    out = []
+    for sx in (1, -1):
+        out.append(stroke("#8A5A2B", [(sx * x, y) for x, y in antler], 0.07))
+        out.append(stroke("#8A5A2B", [(sx * -0.4, -0.72), (sx * -0.62, -0.84)], 0.06))
+        out.append(stroke("#8A5A2B", [(sx * -0.33, -0.6), (sx * -0.14, -0.78)], 0.06))
+        out.append(ell("#A8703A", sx * 0.52, -0.3, 0.26, 0.13, sx * -0.5))
+        out.append(ell("#E9B7A0", sx * 0.52, -0.3, 0.15, 0.06, sx * -0.5))
+    out += [ell("#B87D45", 0, 0.1, 0.5, 0.6), ell("#E6C39B", 0, 0.42, 0.34, 0.3),
+            circle(BLACK, -0.2, -0.06, 0.06), circle(BLACK, 0.2, -0.06, 0.06), circle(WHITE, -0.18, -0.08, 0.02),
+            circle(WHITE, 0.22, -0.08, 0.02), circle(RED, 0, 0.3, 0.15), circle("#FFFFFF99", -0.05, 0.25, 0.04),
+            stroke(BLACK, arc_pts(0, 0.44, 0.14, 0.5, math.pi - 0.5, 8), 0.035)]
+    return out
+
+
+def mitten(c=RED, cuff=SNOW):
+    return [poly(c, rect_pts(-0.4, -0.5, 0.36, 0.6, 0.34)), ell(c, 0.5, 0.06, 0.2, 0.34, 0.5),
+            rr(cuff, -0.48, 0.5, 0.44, 0.92, 0.1), stroke("#00000022", [(-0.3, 0.6), (-0.3, 0.84)], 0.04),
+            stroke("#00000022", [(-0.1, 0.6), (-0.1, 0.84)], 0.04), stroke("#00000022", [(0.1, 0.6), (0.1, 0.84)], 0.04),
+            stroke("#00000022", [(0.3, 0.6), (0.3, 0.84)], 0.04)] + put(snowflake(WHITE), -0.02, 0.02, 0.24)
+
+
+def mittens_pair():
+    left = put(mitten(), 0, 0, 1)
+    mirrored = [(k, c, [-v if i % 2 == 0 else v for i, v in enumerate(vals)] if k != "circle" else [-vals[0], vals[1], vals[2]], *rest)
+                for (k, c, vals, *rest) in mitten(GREEN)]
+    return put(mirrored, -0.42, 0.12, 0.58, -0.2) + put(left, 0.42, 0.12, 0.58, 0.2) \
+        + [stroke("#C9A227", [(-0.5, -0.36), (-0.2, -0.8), (0.2, -0.8), (0.5, -0.36)], 0.035)]
+
+
+def beanie():
+    return [poly(RED, [(-0.7, 0.4), (-0.66, -0.1), (-0.4, -0.5), (0, -0.64), (0.4, -0.5), (0.66, -0.1), (0.7, 0.4)]),
+            stroke(WHITE, [(-0.62, 0.04), (-0.42, -0.16), (-0.22, 0.04), (0, -0.16), (0.22, 0.04), (0.42, -0.16), (0.62, 0.04)], 0.07),
+            rr(SNOW, -0.8, 0.3, 0.8, 0.72, 0.12), circle(SNOW, 0, -0.74, 0.22),
+            stroke("#00000018", [(-0.5, 0.38), (-0.5, 0.64)], 0.04), stroke("#00000018", [(-0.25, 0.38), (-0.25, 0.64)], 0.04),
+            stroke("#00000018", [(0, 0.38), (0, 0.64)], 0.04), stroke("#00000018", [(0.25, 0.38), (0.25, 0.64)], 0.04),
+            stroke("#00000018", [(0.5, 0.38), (0.5, 0.64)], 0.04)]
+
+
+def candle():
+    return [poly("#FFB52E", [(0, -0.98), (0.16, -0.66), (0.1, -0.48), (0, -0.42), (-0.1, -0.48), (-0.16, -0.66)]),
+            poly("#FFE68A", [(0, -0.8), (0.07, -0.62), (0, -0.5), (-0.07, -0.62)]),
+            stroke(BLACK, [(0, -0.46), (0, -0.34)], 0.035), rr(RED, -0.24, -0.34, 0.24, 0.62, 0.05),
+            poly("#F2646F", [(-0.24, -0.3), (-0.08, -0.3), (-0.1, -0.02), (-0.18, 0.06), (-0.24, -0.04)]),
+            rr("#D4AF37", -0.5, 0.58, 0.5, 0.74, 0.07)] + put(holly(), 0, 0.72, 0.42)
+
+
+def light_string():
+    wire = [(-0.98, -0.5)] + [(-0.98 + 1.96 * i / 20, -0.5 + 0.34 * math.sin(math.pi * i / 10) ** 2 * (1 if i < 10 else 1))
+                              for i in range(1, 21)]
+    out = [stroke("#2D4A3A", wire, 0.045)]
+    cols = [RED, GOLD, "#4FC3F7", GREEN, "#FF8FAB"]
+    for n, i in enumerate((2, 6, 10, 14, 18)):
+        x, y = wire[i]
+        out += [rr("#3A3A3A", x - 0.07, y - 0.02, x + 0.07, y + 0.12, 0.02),
+                poly(cols[n], [(x - 0.14, y + 0.12), (x + 0.14, y + 0.12), (x + 0.17, y + 0.36), (x, y + 0.66), (x - 0.17, y + 0.36)]),
+                circle("#FFFFFF80", x - 0.05, y + 0.26, 0.04)]
+    return out
+
+
+def big_bulb(c):
+    return [rr("#3A3A3A", -0.2, -0.92, 0.2, -0.5, 0.05), stroke("#6A6A6A", [(-0.2, -0.78), (0.2, -0.78)], 0.04),
+            stroke("#6A6A6A", [(-0.2, -0.64), (0.2, -0.64)], 0.04),
+            poly(c, [(-0.3, -0.5), (0.3, -0.5), (0.52, -0.1), (0.46, 0.4), (0, 0.96), (-0.46, 0.4), (-0.52, -0.1)]),
+            ell("#FFFFFF80", -0.2, -0.08, 0.09, 0.22, 0.3)] + put([poly("#FFFFFF59", star_pts(0, 0, 1, 0.3, 4, 0))], 0.16, 0.3, 0.16)
+
+
+def snow_globe():
+    return [circle("#CFEAF7", 0, -0.14, 0.76), circle("#E8F6FC", 0, -0.14, 0.68)] + put(tree(), 0, -0.02, 0.44) + [
+        poly(SNOW, [(-0.6, 0.3), (-0.3, 0.2), (0, 0.28), (0.3, 0.2), (0.6, 0.3), (0.46, 0.5), (-0.46, 0.5)]),
+        circle(WHITE, -0.4, -0.4, 0.04), circle(WHITE, 0.38, -0.5, 0.04), circle(WHITE, 0.46, -0.1, 0.035),
+        circle(WHITE, -0.48, -0.06, 0.035), circle(WHITE, -0.12, -0.66, 0.035), circle(WHITE, 0.2, -0.7, 0.03),
+        ell("#FFFFFF99", -0.44, -0.5, 0.07, 0.18, 0.7),
+        poly(RED, [(-0.56, 0.46), (0.56, 0.46), (0.7, 0.92), (-0.7, 0.92)]), rr("#D4AF37", -0.6, 0.44, 0.6, 0.56, 0.05)]
+
+
+def cocoa():
+    return [stroke(RED, arc_pts(0.5, 0.2, 0.26, -1.3, 1.3, 10), 0.11), rr(RED, -0.56, -0.2, 0.5, 0.82, 0.16),
+            ell("#5A3420", -0.03, -0.2, 0.53, 0.14), circle(SNOW, -0.2, -0.24, 0.12), circle(SNOW, 0.06, -0.2, 0.12),
+            circle(SNOW, -0.06, -0.32, 0.11), rr(WHITE, -0.56, 0.2, 0.5, 0.34),
+            stroke("#FFFFFFB3", [(-0.24, -0.5), (-0.34, -0.66), (-0.2, -0.8), (-0.3, -0.96)], 0.05),
+            stroke("#FFFFFFB3", [(0.12, -0.5), (0.02, -0.66), (0.16, -0.8), (0.06, -0.96)], 0.05)] + put(snowflake(WHITE), -0.03, 0.58, 0.16)
+
+
+def elf_hat():
+    return [poly(GREEN, [(-0.64, 0.42), (-0.4, -0.2), (0.0, -0.6), (0.5, -0.8), (0.82, -0.6), (0.6, -0.5), (0.5, -0.1), (0.6, 0.42)]),
+            poly(RED, [(-0.82, 0.36), (-0.6, 0.56), (-0.4, 0.38), (-0.2, 0.58), (0, 0.38), (0.2, 0.58), (0.4, 0.38),
+                       (0.6, 0.56), (0.78, 0.36), (0.6, 0.2), (-0.64, 0.2)]),
+            circle(GOLD, 0.84, -0.56, 0.13), circle("#D49B1E", 0.84, -0.5, 0.04),
+            circle(GOLD, -0.6, 0.6, 0.05), circle(GOLD, -0.2, 0.62, 0.05), circle(GOLD, 0.2, 0.62, 0.05), circle(GOLD, 0.6, 0.6, 0.05)]
+
+
+def sleigh():
+    return [stroke("#D4AF37", [(-0.8, 0.5), (-0.6, 0.78), (0.7, 0.78), (0.92, 0.62), (0.92, 0.44)], 0.07),
+            stroke("#D4AF37", [(-0.4, 0.42), (-0.4, 0.78)], 0.05), stroke("#D4AF37", [(0.4, 0.42), (0.4, 0.78)], 0.05),
+            poly(RED, [(-0.9, -0.5), (-0.66, -0.56), (-0.5, -0.1), (0.3, -0.1), (0.5, -0.34), (0.86, -0.4), (0.78, 0.1),
+                       (0.6, 0.46), (-0.6, 0.46), (-0.82, 0.2)]),
+            stroke(GOLD, [(-0.86, -0.46), (-0.72, 0.2), (-0.56, 0.36), (0.56, 0.36), (0.72, 0.08), (0.8, -0.32)], 0.05),
+            poly("#7A4320", [(-0.44, -0.1), (-0.3, -0.5), (0.1, -0.56), (0.26, -0.1)])] + put(present(GREEN, GOLD), -0.12, -0.5, 0.26)
+
+
+def penguin():
+    return [ell(BLACK, 0, 0.14, 0.56, 0.76), ell(SNOW, 0, 0.3, 0.38, 0.56), ell(BLACK, -0.58, 0.2, 0.12, 0.34, 0.3),
+            ell(BLACK, 0.58, 0.2, 0.12, 0.34, -0.3), circle(WHITE, -0.17, -0.24, 0.12), circle(WHITE, 0.17, -0.24, 0.12),
+            circle(BLACK, -0.15, -0.22, 0.055), circle(BLACK, 0.15, -0.22, 0.055),
+            poly("#F58A1F", [(-0.12, -0.08), (0.12, -0.08), (0, 0.08)]),
+            ell("#F58A1F", -0.22, 0.9, 0.2, 0.08), ell("#F58A1F", 0.22, 0.9, 0.2, 0.08),
+            rr(RED, -0.46, 0.04, 0.46, 0.2, 0.07), poly(RED, [(0.16, 0.16), (0.36, 0.16), (0.42, 0.56), (0.22, 0.56)]),
+            rr(WHITE, -0.46, 0.09, 0.46, 0.13)] + put(santa_hat(), 0.04, -0.66, 0.44, 0.12)
+
+
+def poinsettia():
+    out = []
+    for k in range(6):
+        a = k * math.pi / 3 + 0.2
+        out += _leaf(0.6 * math.cos(a), 0.6 * math.sin(a), 0.4, 0.42, a, "#1E8449" if k % 2 else "#239B56")
+    for k in range(6):
+        a = k * math.pi / 3 + math.pi / 6 + 0.2
+        tip = (0.86 * math.cos(a), 0.86 * math.sin(a))
+        out.append(poly(RED, [(0, 0), (0.46 * math.cos(a - 0.5), 0.46 * math.sin(a - 0.5)), tip,
+                              (0.46 * math.cos(a + 0.5), 0.46 * math.sin(a + 0.5))]))
+        out.append(stroke(DARK_RED, [(0.1 * math.cos(a), 0.1 * math.sin(a)), (0.7 * math.cos(a), 0.7 * math.sin(a))], 0.03))
+    for k in range(5):
+        a = k * 2 * math.pi / 5
+        tip = (0.5 * math.cos(a), 0.5 * math.sin(a))
+        out.append(poly("#F2646F", [(0, 0), (0.26 * math.cos(a - 0.5), 0.26 * math.sin(a - 0.5)), tip,
+                                    (0.26 * math.cos(a + 0.5), 0.26 * math.sin(a + 0.5))]))
+    out += [circle(GOLD, 0, 0, 0.1), circle("#C9A227", -0.05, -0.03, 0.03), circle("#C9A227", 0.05, 0.03, 0.03),
+            circle(GREEN, 0.02, -0.06, 0.025)]
+    return out
+
+
+def peppermint():
+    out = [poly(SNOW, [(-0.52, 0), (-0.96, -0.3), (-0.84, 0), (-0.96, 0.3)]), poly(SNOW, [(0.52, 0), (0.96, -0.3), (0.84, 0), (0.96, 0.3)]),
+           stroke(RED, [(-0.9, -0.22), (-0.66, -0.06)], 0.04), stroke(RED, [(-0.9, 0.22), (-0.66, 0.06)], 0.04),
+           stroke(RED, [(0.9, -0.22), (0.66, -0.06)], 0.04), stroke(RED, [(0.9, 0.22), (0.66, 0.06)], 0.04),
+           circle(SNOW, 0, 0, 0.6)]
+    for k in range(6):
+        a0 = k * math.pi / 3
+        pts = [(0, 0)]
+        for i in range(7):
+            t = i / 6
+            r = 0.6 * t
+            pts.append((r * math.cos(a0 + 0.9 * t), r * math.sin(a0 + 0.9 * t)))
+        for i in range(6, -1, -1):
+            t = i / 6
+            r = 0.6 * t
+            pts.append((r * math.cos(a0 + 0.9 * t + 0.5 * t + 0.02), r * math.sin(a0 + 0.9 * t + 0.5 * t + 0.02)))
+        out.append(poly(RED, pts))
+    out += [stroke("#FFFFFF66", arc_pts(0, 0, 0.5, -2.6, -1.7, 6), 0.06), circle(WHITE, 0, 0, 0.08)]
+    return out
+
+
+def star_cookie():
+    return [poly("#B8743A", star_pts(0, 0.03, 0.98, 0.5)), poly(TAN, star_pts(0, 0, 0.92, 0.47)),
+            stroke(WHITE, star_pts(0, 0, 0.7, 0.36) + [star_pts(0, 0, 0.7, 0.36)[0]], 0.06),
+            circle(RED, 0, -0.34, 0.05), circle(GREEN, 0.32, -0.1, 0.05), circle(RED, 0.2, 0.28, 0.05),
+            circle(GREEN, -0.2, 0.28, 0.05), circle(RED, -0.32, -0.1, 0.05), circle(WHITE, 0, 0, 0.08)]
+
+
+def pudding():
+    return [ell("#DCE6F2", 0, 0.78, 0.84, 0.16), poly("#5A3420", arc_pts(0, 0.66, 0.68, math.pi, 2 * math.pi, 20) + [(0.68, 0.7), (-0.68, 0.7)]),
+            poly(SNOW, arc_pts(0, 0.66, 0.68, math.pi + 0.5, 2 * math.pi - 0.5, 16)
+                 + [(0.56, 0.3), (0.42, 0.18), (0.3, 0.42), (0.14, 0.2), (0, 0.5), (-0.14, 0.2), (-0.3, 0.42), (-0.42, 0.18), (-0.56, 0.3)]),
+            circle("#3A2114", -0.4, 0.5, 0.045), circle("#3A2114", 0.36, 0.56, 0.045), circle("#3A2114", 0.1, 0.62, 0.04),
+            circle("#3A2114", -0.14, 0.58, 0.04)] + put(holly(), 0, -0.2, 0.36)
+
+
+def gift_tag():
+    return [poly(TAN, [(-0.5, -0.5), (0, -0.92), (0.5, -0.5), (0.5, 0.9), (-0.5, 0.9)]),
+            poly("#E3B67E", [(-0.4, -0.44), (0, -0.78), (0.4, -0.44), (0.4, 0.8), (-0.4, 0.8)]),
+            circle(WHITE, 0, -0.56, 0.09), stroke(RED, [(0, -0.56), (0.2, -0.86), (0.5, -0.98)], 0.04),
+            stroke("#A9773F", [(-0.24, 0.5), (0.24, 0.5)], 0.035), stroke("#A9773F", [(-0.24, 0.66), (0.24, 0.66)], 0.035)] \
+        + put(holly(), 0, 0.02, 0.34)
+
+
+def candy_heart():
+    pts = []
+    for i in range(40):
+        t = 2 * math.pi * i / 40
+        x = 16 * math.sin(t) ** 3
+        y = -(13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))
+        pts.append((x / 18, y / 18 - 0.06))
+    out = [poly(RED, pts)]
+    out.append(poly("#FFFFFF33", [(p[0] * 0.8 - 0.06, p[1] * 0.8 - 0.06) for p in pts[20:34]]))
+    out += put(snowflake(WHITE), 0, -0.06, 0.34)
+    return out
+
+
+def ice_skate():
+    return [poly(SNOW, [(-0.36, -0.9), (0.14, -0.9), (0.16, -0.1), (0.52, 0.12), (0.76, 0.3), (0.78, 0.52), (-0.5, 0.52), (-0.46, 0.0)]),
+            rr(RED, -0.42, -0.98, 0.2, -0.74, 0.1), rr("#B9C4CC", -0.52, 0.5, 0.8, 0.6, 0.03),
+            stroke("#B9C4CC", [(-0.3, 0.6), (-0.3, 0.76)], 0.05), stroke("#B9C4CC", [(0.5, 0.6), (0.5, 0.76)], 0.05),
+            stroke("#8A98A3", [(-0.7, 0.66), (-0.56, 0.8), (0.9, 0.8)], 0.06),
+            stroke(RED, [(-0.08, -0.6), (0.14, -0.5)], 0.035), stroke(RED, [(-0.08, -0.42), (0.14, -0.32)], 0.035),
+            stroke(RED, [(-0.06, -0.24), (0.16, -0.14)], 0.035), stroke(RED, [(0.06, -0.02), (0.3, 0.04)], 0.035)]
+
+
+def pine_branch():
+    out = [stroke(BROWN, [(-0.9, 0.5), (0.9, -0.5)], 0.06)]
+    for i in range(11):
+        t = -0.82 + 1.64 * i / 10
+        x, y = t, -t * 0.5556
+        for side in (1, -1):
+            a = math.atan2(-0.5, 0.9) + side * 1.1
+            ln = 0.42 - 0.02 * abs(i - 5)
+            out.append(stroke("#1E8449" if (i + side) % 2 else "#2A9A5E", [(x, y), (x + ln * math.cos(a) + 0.12, y + ln * math.sin(a))], 0.045))
+    out += [circle(RED, -0.5, 0.42, 0.1), circle("#E03145", -0.32, 0.36, 0.1), circle("#FFFFFF80", -0.53, 0.39, 0.03)]
+    return out
+
+
+def crescent_moon():
+    outer = arc_pts(0, 0, 0.82, math.pi * 0.38, math.pi * 1.62, 28)
+    inner = arc_pts(0.34, 0, 0.66, math.pi * 1.46, math.pi * 0.54, 24)
+    return [poly("#FFE08A", outer + inner), poly(GOLD, star_pts(0.52, -0.5, 0.2, 0.085)),
+            poly("#FFE9A8", star_pts(0.74, 0.14, 0.12, 0.05)), poly("#FFE9A8", star_pts(0.42, 0.56, 0.11, 0.04, 4, 0)),
+            circle("#F2C14E66", -0.4, 0.3, 0.07), circle("#F2C14E66", -0.52, -0.1, 0.05)]
+
+
+def cracker():
+    return [poly(RED, [(-0.44, -0.3), (0.44, -0.3), (0.44, 0.3), (-0.44, 0.3)]),
+            poly(GREEN, [(-0.44, -0.2), (-0.62, 0), (-0.44, 0.2)]), poly(GREEN, [(0.44, -0.2), (0.62, 0), (0.44, 0.2)]),
+            poly(RED, [(-0.62, 0), (-0.96, -0.36), (-0.96, 0.36)]), poly(RED, [(0.62, 0), (0.96, -0.36), (0.96, 0.36)]),
+            stroke(GOLD, [(-0.52, -0.22), (-0.52, 0.22)], 0.05), stroke(GOLD, [(0.52, -0.22), (0.52, 0.22)], 0.05),
+            stroke(GOLD, [(-0.28, -0.3), (-0.28, 0.3)], 0.05), stroke(GOLD, [(0.28, -0.3), (0.28, 0.3)], 0.05),
+            stroke(WHITE, [(-0.94, -0.2), (-0.86, -0.08), (-0.94, 0.04), (-0.86, 0.16)], 0.03),
+            stroke(WHITE, [(0.94, -0.2), (0.86, -0.08), (0.94, 0.04), (0.86, 0.16)], 0.03),
+            poly(GOLD, star_pts(0, 0, 0.2, 0.085))]
+
+
+def drum():
+    return [rr(RED, -0.6, -0.3, 0.6, 0.6), ell(RED, 0, 0.6, 0.6, 0.18), ell("#F4E6C8", 0, -0.3, 0.6, 0.18),
+            stroke(GOLD, ellipse_pts(0, -0.3, 0.6, 0.18) + [(0.6, -0.3)], 0.06),
+            stroke(GOLD, [(0.6 * math.cos(math.pi * i / 12), 0.6 + 0.18 * math.sin(math.pi * i / 12)) for i in range(13)], 0.06),
+            stroke(GOLD, [(-0.6, -0.26), (-0.36, 0.72), (-0.1, -0.12), (0.14, 0.76), (0.38, -0.14), (0.6, 0.62)], 0.04),
+            stroke(BROWN, [(-0.5, -0.9), (0.1, -0.36)], 0.06), stroke(BROWN, [(0.5, -0.9), (-0.1, -0.36)], 0.06),
+            circle(TAN, -0.5, -0.9, 0.08), circle(TAN, 0.5, -0.9, 0.08)]
+
+
+def nutcracker():
+    return [rr(BLACK, -0.3, -0.98, 0.3, -0.52, 0.04), rr(GOLD, -0.3, -0.62, 0.3, -0.54), poly(GOLD, star_pts(0, -0.78, 0.1, 0.045)),
+            rr(SKIN, -0.26, -0.52, 0.26, -0.1, 0.06), rr(SNOW, -0.3, -0.56, -0.2, -0.2, 0.04), rr(SNOW, 0.2, -0.56, 0.3, -0.2, 0.04),
+            circle(BLACK, -0.1, -0.38, 0.035), circle(BLACK, 0.1, -0.38, 0.035), rr(BLACK, -0.16, -0.3, 0.16, -0.25, 0.02),
+            rr(SNOW, -0.14, -0.22, 0.14, -0.06, 0.05), rr(WHITE, -0.1, -0.24, 0.1, -0.17),
+            rr(RED, -0.36, -0.1, 0.36, 0.5, 0.05), rr(RED, -0.58, -0.08, -0.38, 0.4, 0.07), rr(RED, 0.38, -0.08, 0.58, 0.4, 0.07),
+            circle(SKIN, -0.48, 0.44, 0.08), circle(SKIN, 0.48, 0.44, 0.08),
+            rr(GOLD, -0.36, 0.2, 0.36, 0.3), circle(GOLD, 0, -0.0, 0.035), circle(GOLD, 0, 0.12, 0.035),
+            stroke(GOLD, [(-0.36, -0.08), (0, 0.2), (0.36, -0.08)], 0.035),
+            rr("#1D3557", -0.3, 0.5, -0.04, 0.84), rr("#1D3557", 0.04, 0.5, 0.3, 0.84), rr(BLACK, -0.36, 0.8, -0.02, 0.96, 0.04),
+            rr(BLACK, 0.02, 0.8, 0.36, 0.96, 0.04)]
+
+
+def milk_cookies():
+    return [poly("#DCEAF2", [(-0.7, -0.6), (-0.06, -0.6), (-0.14, 0.86), (-0.62, 0.86)]),
+            poly(WHITE, [(-0.66, -0.36), (-0.1, -0.36), (-0.17, 0.8), (-0.59, 0.8)]),
+            stroke("#FFFFFF", [(-0.7, -0.6), (-0.06, -0.6)], 0.05),
+            stroke(RED, [(-0.2, -0.36), (0.04, -0.96)], 0.07), stroke(WHITE, [(-0.2, -0.36), (0.04, -0.96)], 0.07, 0.09),
+            circle("#B8743A", 0.44, 0.44, 0.44), circle(TAN, 0.42, 0.42, 0.42),
+            circle("#5A3420", 0.24, 0.26, 0.07), circle("#5A3420", 0.56, 0.24, 0.07), circle("#5A3420", 0.4, 0.5, 0.07),
+            circle("#5A3420", 0.66, 0.54, 0.06), circle("#5A3420", 0.22, 0.6, 0.06), circle("#5A3420", 0.46, 0.72, 0.05)]
+
+
+def lollipop():
+    out = [stroke(SNOW, [(0, 0.2), (0, 0.98)], 0.1), circle(SNOW, 0, -0.26, 0.66)]
+    pts = []
+    for i in range(60):
+        t = i / 59
+        a = t * 4.5 * math.pi
+        pts.append((0.6 * t * math.cos(a), -0.26 + 0.6 * t * math.sin(a)))
+    out.append(stroke(RED, pts, 0.13))
+    out.append(stroke(GREEN, [(p[0] * 0.999, p[1]) for p in pts[::1]][30:], 0.04))
+    out.append(stroke("#FFFFFF80", arc_pts(0, -0.26, 0.54, -2.5, -1.8, 6), 0.06))
+    out += put(bow(), 0, 0.5, 0.24)
+    return out
+
+
+def santa_button():
+    return [circle(DARK_RED, 0, 0.03, 0.92), circle(RED, 0, 0, 0.9), rr(BLACK, -0.9, -0.16, 0.9, 0.16),
+            rr(GOLD, -0.3, -0.26, 0.3, 0.26, 0.06), rr(BLACK, -0.18, -0.14, 0.18, 0.14, 0.03), rr(GOLD, -0.04, -0.14, 0.2, -0.0, 0.02),
+            circle(SNOW, 0, -0.56, 0.07), circle(SNOW, 0, 0.56, 0.07), ell("#FFFFFF33", -0.42, -0.5, 0.26, 0.12, -0.6)]
+
+
+def santa_boot():
+    return [poly(BLACK, [(-0.34, -0.5), (0.3, -0.5), (0.3, 0.2), (0.62, 0.34), (0.8, 0.56), (0.8, 0.84), (-0.4, 0.84), (-0.4, 0.2)]),
+            rr("#4A4A4A", -0.44, 0.78, 0.84, 0.94, 0.05), rr(SNOW, -0.48, -0.86, 0.44, -0.44, 0.16),
+            rr(GOLD, -0.42, 0.06, 0.34, 0.2), rr(BLACK, -0.14, 0.09, 0.06, 0.17), stroke("#FFFFFF33", [(-0.22, -0.34), (-0.22, 0.0)], 0.06)]
+
+
+def snow_cloud():
+    out = [circle(SNOW, -0.42, -0.2, 0.32), circle(SNOW, 0, -0.38, 0.42), circle(SNOW, 0.44, -0.2, 0.3), rr(SNOW, -0.7, -0.22, 0.72, 0.1, 0.16)]
+    for (x, y, s) in ((-0.5, 0.42, 0.16), (0, 0.5, 0.2), (0.5, 0.4, 0.16), (-0.24, 0.8, 0.13), (0.28, 0.8, 0.14)):
+        out += put(snowflake(ICE), x, y, s)
+    return out
+
+
+def angel():
+    return [ell("#FFE9A8", -0.5, -0.06, 0.4, 0.2, -0.5), ell("#FFE9A8", 0.5, -0.06, 0.4, 0.2, 0.5),
+            ell(WHITE, -0.46, -0.04, 0.3, 0.13, -0.5), ell(WHITE, 0.46, -0.04, 0.3, 0.13, 0.5),
+            poly(SNOW, [(0, -0.3), (0.5, 0.9), (-0.5, 0.9)]), poly("#DCEAF2", [(0, 0.2), (0.18, 0.9), (-0.18, 0.9)]),
+            circle(SKIN, 0, -0.42, 0.24), poly(GOLD, arc_pts(0, -0.44, 0.26, math.pi, 2 * math.pi, 10) + [(0.2, -0.36), (-0.2, -0.36)]),
+            stroke(GOLD, ellipse_pts(0, -0.82, 0.24, 0.07) + [(0.24, -0.82)], 0.045),
+            circle(BLACK, -0.08, -0.4, 0.025), circle(BLACK, 0.08, -0.4, 0.025), circle("#F28B8299", -0.14, -0.32, 0.04),
+            circle("#F28B8299", 0.14, -0.32, 0.04), poly(GOLD, star_pts(0, 0.1, 0.12, 0.05))]
+
+
+def teddy():
+    return [circle("#A8703A", -0.44, -0.6, 0.2), circle("#A8703A", 0.44, -0.6, 0.2), circle("#E6C39B", -0.44, -0.6, 0.1),
+            circle("#E6C39B", 0.44, -0.6, 0.1), ell("#A8703A", 0, 0.44, 0.5, 0.52), ell("#E6C39B", 0, 0.5, 0.3, 0.34),
+            ell("#A8703A", -0.54, 0.26, 0.16, 0.3, 0.5), ell("#A8703A", 0.54, 0.26, 0.16, 0.3, -0.5),
+            ell("#A8703A", -0.3, 0.86, 0.2, 0.14), ell("#A8703A", 0.3, 0.86, 0.2, 0.14),
+            circle("#B87D45", 0, -0.3, 0.5), ell("#E6C39B", 0, -0.16, 0.22, 0.17), circle(BLACK, -0.18, -0.38, 0.05),
+            circle(BLACK, 0.18, -0.38, 0.05), ell(BLACK, 0, -0.22, 0.07, 0.05),
+            rr(RED, -0.4, 0.06, 0.4, 0.2, 0.07), poly(RED, [(0.1, 0.16), (0.3, 0.16), (0.36, 0.54), (0.16, 0.54)]),
+            rr(WHITE, -0.4, 0.11, 0.4, 0.15)]
+
+
+def sticker_list() -> list[dict]:
+    """The fifty, in the order the picker shows them."""
+    S = []
+
+    def add(key, title, shapes, edge=WHITE):
+        S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY})
+    add("tree", "Christmas Tree", tree())
+    add("tree-snowy", "Snowy Tree", tree_snowy())
+    add("tree-lights", "Tree with Lights", tree_lights())
+    add("santa", "Santa", santa())
+    add("santa-hat", "Santa Hat", santa_hat())
+    add("santa-button", "Santa's Belt", santa_button())
+    add("santa-boot", "Santa's Boot", santa_boot())
+    add("elf-hat", "Elf Hat", elf_hat())
+    add("reindeer", "Reindeer", reindeer())
+    add("snowman", "Snowman", snowman(), ICE)
+    add("penguin", "Penguin", penguin())
+    add("teddy", "Teddy Bear", teddy())
+    add("angel", "Angel", angel(), "#FFE9A8")
+    add("nutcracker", "Nutcracker", nutcracker())
+    add("gingerbread", "Gingerbread Man", gingerbread())
+    add("gingerbread-house", "Gingerbread House", gingerbread_house())
+    add("snowflake", "Snowflake", snowflake(WHITE), ICE)
+    add("snowflake-crystal", "Ice Crystal", snowflake_crystal("#BFE6FA"), "#3B7FB0")
+    add("snowflake-ring", "Frost Flake", snowflake_ring(ICE), WHITE)
+    add("snow-cloud", "Snow Cloud", snow_cloud(), ICE)
+    add("candy-cane", "Candy Cane", cane(RED), "#E8C9CE")
+    add("candy-cane-green", "Green Candy Cane", cane(GREEN), "#C9E3D3")
+    add("candy-canes", "Crossed Candy Canes", crossed_canes(), "#E8C9CE")
+    add("peppermint", "Peppermint", peppermint(), "#E8C9CE")
+    add("lollipop", "Lollipop", lollipop(), "#E8C9CE")
+    add("gift-red", "Red Present", present(RED, GOLD))
+    add("gift-green", "Green Present", present(GREEN, RED))
+    add("gift-blue", "Blue Present", present("#2D6CDF", "#DCE6F2"))
+    add("gift-stack", "Pile of Presents", gift_stack())
+    add("gift-tag", "Gift Tag", gift_tag())
+    add("ornament-red", "Red Ornament", ornament(RED))
+    add("ornament-gold", "Gold Ornament", ornament_striped("#E0A526", RED))
+    add("ornament-blue", "Blue Ornament", ornament_striped("#2D6CDF", "#1D3557"))
+    add("ornament-drop", "Drop Ornament", ornament_drop(GREEN, "#7BD389"))
+    add("ornament-star", "Star Ornament", ornament_star(RED))
+    add("star", "Gold Star", gold_star())
+    add("star-bethlehem", "Christmas Star", bethlehem_star(), "#FFF4CC")
+    add("moon", "Winter Moon", crescent_moon(), WHITE)
+    add("holly", "Holly", holly())
+    add("wreath", "Wreath", wreath())
+    add("mistletoe", "Mistletoe", mistletoe())
+    add("poinsettia", "Poinsettia", poinsettia())
+    add("pine", "Pine Branch", pine_branch())
+    add("bell", "Bell", bell())
+    add("bells", "Jingle Bells", bells_pair())
+    add("bow", "Red Bow", bow())
+    add("stocking", "Stocking", stocking())
+    add("mittens", "Mittens", mittens_pair())
+    add("beanie", "Winter Hat", beanie())
+    add("ice-skate", "Ice Skate", ice_skate(), ICE)
+    add("candle", "Candle", candle())
+    add("lights", "String of Lights", light_string())
+    add("bulb-red", "Red Light", big_bulb(RED))
+    add("snow-globe", "Snow Globe", snow_globe())
+    add("cocoa", "Hot Cocoa", cocoa())
+    add("milk-cookies", "Milk and Cookies", milk_cookies())
+    add("star-cookie", "Star Cookie", star_cookie())
+    add("pudding", "Christmas Pudding", pudding())
+    add("cracker", "Christmas Cracker", cracker())
+    add("drum", "Toy Drum", drum())
+    add("sleigh", "Sleigh", sleigh())
+    add("heart", "Snowflake Heart", candy_heart())
+    return S
+
+
+# ----------------------------------------------------------------------------- the frames
+
+def L(kind: str, **kw) -> dict:
+    """One layer: numbers under "n", lists of text (colours, sticker keys, sides) under "s"."""
+    n, s = {}, {}
+    for k, v in kw.items():
+        if isinstance(v, (int, float)):
+            n[k] = float(v)
+        elif isinstance(v, str):
+            s[k] = [v]
+        else:
+            s[k] = list(v)
+    return {"k": kind, "n": n, "s": s}
+
+
+def frame_list() -> list[dict]:
+    """The thirty, in the picker's order."""
+    F = []
+
+    def add(key, title, *layers):
+        F.append({"key": key, "title": title, "layers": list(layers)})
+    cream, pine, berry, night = "#FBF6EA", "#14633A", "#B3202A", "#12233F"
+    add("candy-cane", "Candy Cane", L("stripes", w=0.055, p=0.05, c=[RED, WHITE]), L("line", i=0.055, t=0.006, c=WHITE))
+    add("candy-green", "Peppermint Twist", L("stripes", w=0.055, p=0.075, c=[RED, WHITE, GREEN, WHITE]), L("line", i=0.055, t=0.006, c=WHITE))
+    add("holly-corners", "Holly Corners", L("band", w=0.04, c=cream), L("line", i=0.04, t=0.005, c=berry),
+        L("corners", s="holly", z=0.24, i=0.1, turn=1))
+    add("red-gold", "Red and Gold", L("band", w=0.06, c=berry), L("line", i=0.012, t=0.004, c=GOLD), L("line", i=0.048, t=0.004, c=GOLD),
+        L("corners", s="star", z=0.12, i=0.06))
+    add("green-gold", "Evergreen and Gold", L("band", w=0.06, c=pine), L("line", i=0.012, t=0.004, c=GOLD), L("line", i=0.048, t=0.004, c=GOLD),
+        L("corners", s="star-bethlehem", z=0.16, i=0.06))
+    add("snowflakes", "Snowflake Border", L("band", w=0.085, c="#2D6CA8"), L("line", i=0.085, t=0.005, c=WHITE),
+        L("edge", s=["snowflake", "snowflake-ring"], z=0.07, i=0.0425, gap=0.1, sides="tblr"),
+        L("corners", s="snowflake-crystal", z=0.085, i=0.0425))
+    add("frost", "Frosted Glass", L("frost", w=0.2, a=0.85, c=WHITE),
+        L("scatter", s=["snowflake", "snowflake-ring", "snowflake-crystal"], n=26, z0=0.04, z1=0.1, w=0.13, seed=7))
+    add("snowfall", "Snowfall", L("frost", w=0.12, a=0.5, c=WHITE),
+        L("scatter", s=["snowflake"], n=44, z0=0.018, z1=0.055, w=0.5, seed=21), L("snow", side="b", h=0.075, c=WHITE))
+    add("lights", "String of Lights", L("frost", w=0.08, a=0.35, c="#000000"),
+        L("garland", swags=5, drop=0.055, r=0.02, t=0.007, c="#2D4A3A", bulbs=[RED, GOLD, "#4FC3F7", GREEN, "#FF8FAB"]))
+    add("lights-all", "Lights All Round", L("band", w=0.022, c=night), L("line", i=0.04, t=0.004, c="#2D4A3A"),
+        L("dots", i=0.04, r=0.016, gap=0.066, c=[RED, GOLD, "#4FC3F7", GREEN, "#FF8FAB"]))
+    add("gifts", "Presents", L("band", w=0.035, c=cream), L("snow", side="b", h=0.03, c=cream),
+        L("edge", s=["gift-red", "gift-green", "gift-blue", "gift-stack"], z=0.17, i=0.1, gap=0.19, sides="b"))
+    add("ornaments", "Hanging Ornaments", L("band", w=0.03, c=pine),
+        L("edge", s=["ornament-red", "ornament-gold", "ornament-blue", "ornament-drop", "ornament-star"], z=0.15, i=0.1, gap=0.17, sides="t"))
+    add("wreath-corners", "Wreaths", L("band", w=0.045, c=berry), L("line", i=0.045, t=0.005, c=GOLD), L("corners", s="wreath", z=0.22, i=0.1))
+    add("gingerbread", "Gingerbread", L("band", w=0.06, c="#B8743A"), L("dots", i=0.03, r=0.009, gap=0.045, c=[WHITE]),
+        L("line", i=0.06, t=0.007, c=WHITE), L("corners", s="gingerbread", z=0.2, i=0.1))
+    add("plaid", "Christmas Plaid", L("band", w=0.065, c=berry), L("stripes", w=0.065, p=0.13, c=["#00000000", "#0B3D2466"]),
+        L("line", i=0.02, t=0.006, c=pine), L("line", i=0.045, t=0.006, c=pine), L("line", i=0.0325, t=0.003, c=GOLD),
+        L("line", i=0.065, t=0.004, c=GOLD))
+    add("poinsettia", "Poinsettias", L("band", w=0.03, c=cream), L("line", i=0.03, t=0.004, c=berry), L("corners", s="poinsettia", z=0.26, i=0.1))
+    add("santa", "Santa's Coat", L("band", w=0.07, c=RED), L("snow", side="b", h=0.06, c=SNOW), L("snow", side="t", h=0.05, c=SNOW),
+        L("corners", s="santa-button", z=0.11, i=0.085, at="tl-tr"))
+    add("north-pole", "North Pole", L("stripes", w=0.04, p=0.05, c=[RED, WHITE]), L("corners", s="santa", z=0.24, i=0.13, at="bl"),
+        L("corners", s="reindeer", z=0.24, i=0.13, at="br"), L("corners", s="star-bethlehem", z=0.16, i=0.1, at="tl-tr"))
+    add("starry", "Starry Night", L("frost", w=0.22, a=0.8, c=night),
+        L("scatter", s=["star", "star-bethlehem"], n=30, z0=0.02, z1=0.07, w=0.16, seed=3), L("corners", s="moon", z=0.18, i=0.11, at="tr"))
+    add("gold-foil", "Gold Foil", L("band", w=0.022, c="#C9A227"), L("line", i=0.03, t=0.003, c=GOLD), L("line", i=0.007, t=0.003, c="#FFE9A8"),
+        L("corners", s="star-bethlehem", z=0.16, i=0.03))
+    add("silver-snow", "Silver and Snow", L("band", w=0.05, c="#C9D3DB"), L("line", i=0.05, t=0.004, c=WHITE), L("line", i=0.012, t=0.003, c=WHITE),
+        L("corners", s="snowflake-crystal", z=0.17, i=0.055))
+    add("bells-bows", "Bells and Bows", L("band", w=0.04, c=cream), L("line", i=0.04, t=0.004, c=GOLD),
+        L("corners", s="bells", z=0.24, i=0.115, at="tl-tr"), L("corners", s="bow", z=0.17, i=0.09, at="bl-br"))
+    add("cozy", "Cosy Winter", L("band", w=0.05, c="#6B4226"), L("line", i=0.05, t=0.005, c=cream),
+        L("corners", s="cocoa", z=0.2, i=0.11, at="bl"), L("corners", s="mittens", z=0.22, i=0.12, at="br"),
+        L("corners", s="beanie", z=0.19, i=0.11, at="tl"), L("corners", s="ice-skate", z=0.19, i=0.11, at="tr"))
+    add("sweets", "Sweet Shop", L("band", w=0.045, c="#FFE3EA"), L("line", i=0.045, t=0.005, c=RED),
+        L("edge", s=["peppermint", "lollipop", "candy-cane", "star-cookie", "candy-cane-green"], z=0.11, i=0.06, gap=0.15, sides="tb"))
+    add("evergreen", "Evergreen Boughs", L("edge", s=["pine"], z=0.2, i=0.05, gap=0.15, sides="tblr", tilt=1),
+        L("corners", s="holly", z=0.2, i=0.08))
+    add("ribbon", "Wrapped with a Bow", L("band", w=0.03, c=RED), L("line", i=0.015, t=0.004, c=GOLD), L("corners", s="bow", z=0.26, i=0.12, at="tl"),
+        L("corners", s="gift-tag", z=0.22, i=0.14, at="br"))
+    add("nutcracker", "Toy Parade", L("band", w=0.045, c=night), L("line", i=0.045, t=0.005, c=GOLD),
+        L("corners", s="nutcracker", z=0.26, i=0.14, at="bl-br"), L("corners", s="drum", z=0.16, i=0.1, at="tl-tr"))
+    add("penguins", "Penguin Pals", L("frost", w=0.1, a=0.5, c=ICE), L("snow", side="b", h=0.085, c=WHITE),
+        L("corners", s="penguin", z=0.24, i=0.15, at="bl"), L("corners", s="snowman", z=0.26, i=0.16, at="br"),
+        L("scatter", s=["snowflake"], n=18, z0=0.02, z1=0.05, w=0.3, seed=11))
+    add("angels", "Angels and Stars", L("band", w=0.035, c="#FFF4CC"), L("line", i=0.035, t=0.004, c=GOLD),
+        L("corners", s="angel", z=0.24, i=0.125, at="tl-tr"), L("corners", s="candle", z=0.22, i=0.125, at="bl-br"))
+    add("polaroid", "Christmas Card", L("band", w=0.05, c=cream), L("snow", side="b", h=0.1, c=cream),
+        L("line", i=0.05, t=0.003, c="#D9CDB4"), L("corners", s="holly", z=0.18, i=0.095, at="bl"),
+        L("corners", s="tree", z=0.2, i=0.11, at="br"))
+    return F
+
+
+# ----------------------------------------------------------------------------- the generator both sides share
+
+class Rand:
+    """The scatter layers' numbers: x → (x · 1103515245 + 12345) mod 2³¹, as a fraction. The same in Swift."""
+
+    def __init__(self, seed: float) -> None:
+        self.x = (int(seed) * 2654435761 + 1) & 0x7FFFFFFF
+
+    def next(self) -> float:
+        self.x = (self.x * 1103515245 + 12345) & 0x7FFFFFFF
+        return self.x / 0x80000000
+
+
+# ----------------------------------------------------------------------------- drawing them here (to look at)
+
+def _rgba(c: str):
+    c = c.lstrip("#")
+    v = int(c, 16)
+    if len(c) == 8:
+        return ((v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255)
+    return ((v >> 16) & 255, (v >> 8) & 255, v & 255, 255)
+
+
+def _draw_shapes(img, shapes, at, scale, grow=0.0, colour=None):
+    """`shapes` onto `img` (RGBA) through `at` (a point in the box → pixels); strokes' widths × `scale`. With
+    `grow`, every shape is drawn `grow` larger in `colour` — the die-cut border."""
+    from PIL import Image, ImageDraw
+    for sh in shapes:
+        kind, c, v = sh[0], sh[1], sh[2]
+        rgba = _rgba(colour or c)
+        if grow and _rgba(c)[3] < 40:
+            continue
+        layer = img if rgba[3] == 255 else Image.new("RGBA", img.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        if kind == "circle":
+            x, y = at(v[0], v[1])
+            r = (v[2] + grow) * scale
+            d.ellipse([x - r, y - r, x + r, y + r], fill=rgba)
+        else:
+            pts = [at(v[i], v[i + 1]) for i in range(0, len(v), 2)]
+            if kind == "poly":
+                d.polygon(pts, fill=rgba)
+                if grow:
+                    _line(d, pts + [pts[0]], 2 * grow * scale, rgba)
+            else:
+                w, dash = sh[3] * scale, sh[4] * scale
+                if dash > 0 and not grow:
+                    _dashed(d, pts, w, dash, rgba)
+                else:
+                    _line(d, pts, w + 2 * grow * scale, rgba)
+        if layer is not img:
+            img.alpha_composite(layer)
+
+
+def _line(d, pts, w, rgba):
+    d.line(pts, fill=rgba, width=max(1, int(round(w))), joint="curve")
+    r = w / 2
+    for x, y in pts:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=rgba)
+
+
+def _dashed(d, pts, w, dash, rgba):
+    pos, on = 0.0, True
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        seg = math.hypot(x1 - x0, y1 - y0)
+        t = 0.0
+        while t < seg - 1e-9:
+            step = min(dash - pos, seg - t)
+            if on:
+                a, b = t / seg, (t + step) / seg
+                d.line([(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a), (x0 + (x1 - x0) * b, y0 + (y1 - y0) * b)], fill=rgba,
+                       width=max(1, int(round(w))))
+            t += step
+            pos += step
+            if pos >= dash - 1e-9:
+                pos, on = 0.0, not on
+
+
+def sticker_image(st: dict, side: int = 256, edge: bool = True, ss: int = 3):
+    from PIL import Image
+    n = side * ss
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    half = n / 2 * FIT
+
+    def at(x, y):
+        return (n / 2 + x * half, n / 2 + y * half)
+    if edge and st.get("edge"):
+        _draw_shapes(img, st["shapes"], at, half, EDGE, st["edge"])
+    _draw_shapes(img, st["shapes"], at, half)
+    return img.resize((side, side), Image.LANCZOS)
+
+
+def _motif(img, st, cx, cy, size, angle):
+    ca, sa = math.cos(angle), math.sin(angle)
+    half = size / 2 * FIT
+
+    def at(x, y):
+        return (cx + half * (x * ca - y * sa), cy + half * (x * sa + y * ca))
+    _draw_shapes(img, st["shapes"], at, half)
+
+
+def _corner_spots(W, H, inset, at):
+    names = {"tl": (inset, inset, 0), "tr": (W - inset, inset, 1), "br": (W - inset, H - inset, 2), "bl": (inset, H - inset, 3)}
+    want = ["tl", "tr", "br", "bl"] if at in ("", "all") else at.split("-")
+    return [names[k] for k in want if k in names]
+
+
+def frame_image(fr: dict, W: int, H: int, stickers: dict | None = None, ss: int = 2):
+    """A frame for a W×H photo — the same steps, in the same order, as `ChristmasArt.drawFrame` in the Swift file."""
+    from PIL import Image, ImageDraw
+    stickers = stickers or {s["key"]: s for s in sticker_list()}
+    W0, H0 = W, H
+    W, H = W * ss, H * ss
+    S = min(W, H)
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    for layer in fr["layers"]:
+        k, n, s = layer["k"], layer["n"], layer["s"]
+        cols = s.get("c", [WHITE])
+        if k in ("band", "stripes"):
+            i, w = n.get("i", 0) * S, n["w"] * S
+            mask = Image.new("L", (W, H), 0)
+            md = ImageDraw.Draw(mask)
+            md.rectangle([i, i, W - i, H - i], fill=255)
+            md.rectangle([i + w, i + w, W - i - w, H - i - w], fill=0)
+            tile = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            td = ImageDraw.Draw(tile)
+            if k == "band":
+                td.rectangle([0, 0, W, H], fill=_rgba(cols[0]))
+            else:
+                p = n["p"] * S
+                step = p / len(cols)
+                x, j = -H - p, 0
+                while x < W + p:
+                    td.polygon([(x, 0), (x + step, 0), (x + step + H, H), (x + H, H)], fill=_rgba(cols[j % len(cols)]))
+                    x += step
+                    j += 1
+            tile.putalpha(Image.composite(tile.getchannel("A"), Image.new("L", (W, H), 0), mask))
+            img.alpha_composite(tile)
+        elif k == "line":
+            i, t = n["i"] * S, max(1.0, n["t"] * S)
+            lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            ImageDraw.Draw(lay).rectangle([i - t / 2, i - t / 2, W - i + t / 2, H - i + t / 2], outline=_rgba(cols[0]), width=int(round(t)))
+            img.alpha_composite(lay)
+        elif k == "dots":
+            i, r, gap = n["i"] * S, n["r"] * S, n["gap"] * S
+            d = ImageDraw.Draw(img)
+            for j, (x, y) in enumerate(_perimeter(W, H, i, gap)):
+                d.ellipse([x - r, y - r, x + r, y + r], fill=_rgba(cols[j % len(cols)]))
+        elif k == "corners":
+            keys = s.get("s", [])
+            for j, (x, y, q) in enumerate(_corner_spots(W, H, n["i"] * S, (s.get("at") or ["all"])[0])):
+                st = stickers.get(keys[j % len(keys)]) if keys else None
+                if st:
+                    _motif(img, st, x, y, n["z"] * S, q * math.pi / 2 if n.get("turn") else 0.0)
+        elif k == "edge":
+            keys, sides = s.get("s", []), (s.get("sides") or ["tblr"])[0]
+            j = 0
+            for side in sides:
+                for (x, y, a) in _along(W, H, side, n["i"] * S, n["gap"] * S):
+                    st = stickers.get(keys[j % len(keys)]) if keys else None
+                    if st:
+                        _motif(img, st, x, y, n["z"] * S, a if n.get("tilt") else 0.0)
+                    j += 1
+        elif k == "scatter":
+            keys, rnd, band = s.get("s", []), Rand(n.get("seed", 1)), n["w"] * S
+            for _ in range(int(n["n"])):
+                u, v, zz, kk, aa = rnd.next(), rnd.next(), rnd.next(), rnd.next(), rnd.next()
+                x, y = _in_border(W, H, band, u, v)
+                st = stickers.get(keys[int(kk * len(keys)) % len(keys)]) if keys else None
+                if st:
+                    _motif(img, st, x, y, (n["z0"] + (n["z1"] - n["z0"]) * zz) * S, (aa - 0.5) * 1.2)
+        elif k == "snow":
+            h, side = n["h"] * S, (s.get("side") or ["b"])[0]
+            d = ImageDraw.Draw(img)
+            c = _rgba(cols[0])
+            r = h * 0.9
+            count = max(3, int(math.ceil(W / (r * 1.3))))
+            for j in range(count + 1):
+                x = W * j / count
+                rr_ = r * (1.0 if j % 2 == 0 else 0.72)
+                if side == "b":
+                    d.ellipse([x - rr_, H - h * 0.55 - rr_, x + rr_, H - h * 0.55 + rr_], fill=c)
+                else:
+                    d.ellipse([x - rr_, h * 0.45 - rr_, x + rr_, h * 0.45 + rr_], fill=c)
+            if side == "b":
+                d.rectangle([0, H - h * 0.55, W, H], fill=c)
+            else:
+                d.rectangle([0, 0, W, h * 0.45], fill=c)
+        elif k == "garland":
+            swags, drop, r, t = int(n["swags"]), n["drop"] * S, n["r"] * S, max(1.0, n["t"] * S)
+            bulbs = s.get("bulbs", [RED])
+            pts = []
+            per = 16
+            for j in range(swags * per + 1):
+                u = j / per
+                x = W * u / swags
+                y = t + drop * math.sin(math.pi * (u % 1.0)) + S * 0.012
+                pts.append((x, y))
+            d = ImageDraw.Draw(img)
+            _line(d, pts, t, _rgba(cols[0]))
+            b = 0
+            for j in range(2, len(pts) - 1, 4):
+                x, y = pts[j]
+                d.ellipse([x - r, y + r * 0.2, x + r, y + r * 2.6], fill=_rgba(bulbs[b % len(bulbs)]))
+                d.rectangle([x - r * 0.45, y - r * 0.2, x + r * 0.45, y + r * 0.6], fill=_rgba("#3A3A3A"))
+                b += 1
+        elif k == "frost":
+            import numpy as np
+            w, a = n["w"] * S, n.get("a", 0.6)
+            yy, xx = np.mgrid[0:H, 0:W]
+            dist = np.minimum(np.minimum(xx, W - 1 - xx), np.minimum(yy, H - 1 - yy)).astype("float32")
+            alpha = np.clip(1.0 - dist / max(1.0, w), 0.0, 1.0) ** 2 * a
+            c = _rgba(cols[0])
+            arr = np.zeros((H, W, 4), dtype="uint8")
+            arr[..., 0], arr[..., 1], arr[..., 2] = c[0], c[1], c[2]
+            arr[..., 3] = (alpha * 255).astype("uint8")
+            img.alpha_composite(Image.fromarray(arr, "RGBA"))
+    return img.resize((W0, H0), Image.LANCZOS)
+
+
+def _perimeter(W, H, inset, gap):
+    """Points round the rectangle `inset` in from the edges, about `gap` apart, clockwise from the top left."""
+    w, h = W - 2 * inset, H - 2 * inset
+    nx, ny = max(1, int(round(w / gap))), max(1, int(round(h / gap)))
+    out = [(inset + w * j / nx, inset) for j in range(nx)]
+    out += [(W - inset, inset + h * j / ny) for j in range(ny)]
+    out += [(W - inset - w * j / nx, H - inset) for j in range(nx)]
+    out += [(inset, H - inset - h * j / ny) for j in range(ny)]
+    return out
+
+
+def _along(W, H, side, inset, gap):
+    """Centres along one side ("t", "b", "l", "r"), evenly spaced about `gap` apart, clear of the corners; with the
+    angle a sticker laid along that side would turn by."""
+    if side in "tb":
+        count = max(1, int(round((W - 2 * gap) / gap)))
+        y = inset if side == "t" else H - inset
+        return [(gap + (W - 2 * gap) * (j + 0.5) / count, y, 0.0 if side == "t" else math.pi) for j in range(count)]
+    count = max(1, int(round((H - 2 * gap) / gap)))
+    x = inset if side == "l" else W - inset
+    return [(x, gap + (H - 2 * gap) * (j + 0.5) / count, -math.pi / 2 if side == "l" else math.pi / 2) for j in range(count)]
+
+
+def _in_border(W, H, band, u, v):
+    """A point in the border `band` wide, from two fractions: `u` picks the place round the photo, `v` the depth."""
+    per = 2 * (W + H)
+    d = u * per
+    depth = v * band
+    if d < W:
+        return (d, depth)
+    d -= W
+    if d < H:
+        return (W - depth, d)
+    d -= H
+    if d < W:
+        return (W - d, H - depth)
+    return (depth, H - (d - W))
+
+
+# ----------------------------------------------------------------------------- the Swift file
+
+def _round(shapes):
+    out = []
+    for sh in shapes:
+        code = {"poly": 0, "circle": 1, "stroke": 2}[sh[0]]
+        out.append([code, sh[1], [round(v, 3) for v in sh[2]]] + [round(v, 3) for v in sh[3:]])
+    return out
+
+
+def data() -> dict:
+    return {"edge": EDGE, "fit": FIT,
+            "stickers": [{"key": s["key"], "title": s["title"], "edge": s["edge"], "listed": s["listed"],
+                          "shapes": _round(s["shapes"])} for s in sticker_list()],
+            "frames": frame_list()}
+
+
+def swift_source() -> str:
+    blob = json.dumps(data(), separators=(",", ":"))
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(here, "christmas_art.swift.in"), encoding="utf-8") as f:
+        template = f.read()
+    assert "__JSON__" in template
+    return template.replace("__JSON__", blob)
+
+
+def main() -> None:
+    stickers, frames = sticker_list(), frame_list()
+    if "--swift" in sys.argv:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        path = os.path.join(root, SWIFT)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(swift_source())
+        print(f"wrote {path} ({sum(1 for s in stickers if s['listed'])} stickers, {len(frames)} frames)")
+        return
+    if "--sheet" in sys.argv:
+        from PIL import Image, ImageDraw
+        out = sys.argv[sys.argv.index("--sheet") + 1]
+        os.makedirs(out, exist_ok=True)
+        cols, cell = 10, 200
+        rows = (len(stickers) + cols - 1) // cols
+        sheet = Image.new("RGBA", (cols * cell, rows * cell), (70, 84, 100, 255))
+        shown = [st for st in stickers if st["listed"]] + [st for st in stickers if not st["listed"]]
+        for i, st in enumerate(shown):
+            sheet.alpha_composite(sticker_image(st, cell - 16), ((i % cols) * cell + 8, (i // cols) * cell + 8))
+        sheet.convert("RGB").save(os.path.join(out, "stickers.png"))
+        by_key = {s["key"]: s for s in stickers}
+        fw, fh, fcols = 300, 380, 6
+        frows = (len(frames) + fcols - 1) // fcols
+        fs = Image.new("RGBA", (fcols * (fw + 12) + 12, frows * (fh + 12) + 12), (40, 40, 44, 255))
+        for i, fr in enumerate(frames):
+            w, h = (fw, fh) if i % 3 else (fw, int(fw * 0.7))
+            photo = Image.new("RGBA", (w, h), (120, 140, 160, 255))
+            pd = ImageDraw.Draw(photo)
+            for y in range(h):
+                pd.line([(0, y), (w, y)], fill=(90 + y * 60 // h, 120 + y * 40 // h, 150 - y * 30 // h, 255))
+            photo.alpha_composite(frame_image(fr, w, h, by_key))
+            fs.alpha_composite(photo, (12 + (i % fcols) * (fw + 12), 12 + (i // fcols) * (fh + 12)))
+        fs.convert("RGB").save(os.path.join(out, "frames.png"))
+        print(f"wrote {out}/stickers.png and frames.png")
+        return
+    for s in stickers:
+        print(f"sticker {s['key']:20s} {s['title']:22s} {len(s['shapes']):3d} shapes")
+    for f in frames:
+        print(f"frame   {f['key']:20s} {f['title']:22s} {' '.join(layer['k'] for layer in f['layers'])}")
+    print(f"{sum(1 for s in stickers if s['listed'])} stickers in the picker (+{sum(1 for s in stickers if not s['listed'])} "
+          f"for frames only), {len(frames)} frames")
+
+
+if __name__ == "__main__":
+    main()

@@ -247,6 +247,43 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
 - **HDR‑preserving**: the sticker is re‑decoded from its original data in HDR (`expandToHDR`)
   for the final composite, so imported HDR stickers keep their headroom.
 
+### 14a. Christmas stickers, frames, fonts and text (Dec 6, 2026)
+
+- **50 Christmas stickers** (Stickers tab ▸ *Christmas Stickers*): trees, Santa, reindeer, snowmen,
+  snowflakes, candy canes, presents, ornaments, stars, holly, wreaths, bells, stockings, gingerbread,
+  cocoa… A tap places one like any image sticker (move / pinch / rotate / shadow / glow / delete).
+  They are **vector drawings**, not pictures: `ChristmasArt.image(_, side: 1024)` draws one from plain
+  shapes (polygons, circles, strokes) each time, with a die‑cut border so it reads on any photo.
+- **30 Christmas frames** (Stickers tab ▸ *Christmas Frame*; "None" takes it off): candy‑cane and
+  plaid borders, holly / wreath / poinsettia corners, strings of lights, snowfall and frosted edges,
+  presents along the bottom, ornaments hanging from the top… A frame is **not a picture** — photos
+  come in every shape — but a short list of layers (`band`, `stripes`, `line`, `dots`, `corners`,
+  `edge`, `scatter`, `snow`, `garland`, `frost`), every measure a fraction of the photo's short side,
+  drawn for the photo's own size. In the pipeline it rides as one `EditSticker` with `frameKey` set
+  (`EditSticker.frame(_:)`): `stickerStage` draws it over the whole rendered extent
+  (`ChristmasArt.frameOverlay`, up to 4096 px on the long side, then enlarged), so it fits whatever the
+  crop made of the photo; it goes first, with stickers and text on top. The preview shows it as a
+  `ChristmasFrameView` over the image (every tab but Crop, which shows the photo before the crop).
+  The frame isn't part of undo (stickers and text aren't either); Reset takes it off.
+- **Where the drawings come from**: `PhotoBrowser/ChristmasArt.swift` is **generated** — by
+  `python3 mac/christmas_art.py --swift`, from the drawings in `mac/christmas_art.py` and the Swift
+  drawing code in `mac/christmas_art.swift.in`. Never edit the generated file. The Python file renders
+  the same shapes (`--sheet DIR` writes contact sheets), which is how they were looked at; its
+  `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
+  the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
+  drawings exist only for frames to use (`FRAME_ONLY`).
+- **22 festive fonts** ship with the app (`PhotoBrowser/Fonts/*.ttf`: Mountains of Christmas, Festive,
+  Great Vibes, Berkshire Swash, Emilys Candy, Snowburst One, Cinzel Decorative, Spicy Rice… — open
+  licences, SIL OFL 1.1 or Apache 2.0, printed in `Fonts/FestiveFonts-Licenses.txt`, which must stay
+  beside them). iOS has no Christmas typefaces of its own. They're registered with the system the first
+  time the Text tool is used (`TextRender.festiveReady` → `CTFontManagerRegisterFontsForURL`; no
+  Info.plist entry), listed first in the font menu, and looked up by their PostScript names
+  (`TextRender.fontName(for:)`). A font that didn't register falls back to the system font.
+- **Christmas text**: a row of 24 ready‑made greetings ("Merry Christmas", "Ho Ho Ho!", "Let It
+  Snow"…) in the Text panel — a tap places one in its own festive font, colour and effect
+  (`TextRender.festiveTexts`) — and five new effects (20 in all): **Candy Cane** (striped letters),
+  **Red & Green** (alternating letters), **Holly**, **Snowy**, **Noel** (gold in a deep‑red edge).
+
 ---
 
 ## 15. Save & export (`FR-SAVE-01`, partial `FR-SAVE-02`)
@@ -322,5 +359,8 @@ HDR retention, save‑time upscaling.
 | `MLInpainter.swift` | Optional CoreML (LaMa‑class) inpainting engine; no‑op unless a model is bundled |
 | `PhotoEditorCutout.swift` | subject mask (`VNGenerateForegroundInstanceMaskRequest`) |
 | `PhotoEditorSticker.swift` | `EditSticker`, HDR sticker decode + cutout |
+| `PhotoEditorText.swift` | `TextRender` (fonts incl. the bundled festive ones, 20 effects, Christmas greetings) |
+| `ChristmasArt.swift` | **generated** (`mac/christmas_art.py --swift`): the Christmas stickers and frames, their drawing code and pickers |
+| `Fonts/` | the festive fonts and their licences |
 
 *(Hair recoloring was implemented and later removed — it did not work well.)*

@@ -1,12 +1,15 @@
 import UIKit
 import CoreImage
+import CoreText
 
 /// On-device text rendering for the editor's Text tool. A `TextRender.image(...)` call rasterizes a string
-/// with a chosen font, color, bold/italic style and one of 15 styled effects (glow, fire, gold, …) into a
+/// with a chosen font, color, bold/italic style and one of 20 styled effects (glow, fire, gold, … and five
+/// Christmas ones: candy cane, red & green, holly, snowy, Noel) into a
 /// transparent UIImage. The image is then placed/scaled/rotated like a sticker and composited by the
 /// pipeline, so text inherits the same metadata-preserving, HDR-aware save path.
 enum TextEffect: String, CaseIterable, Identifiable {
     case plain, shadow, glow, outline, neon, fire, ice, gold, chrome, rainbow, threeD, sticker, retro, bubble, emboss
+    case candyCane, christmas, holly, snowy, noel
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -15,8 +18,12 @@ enum TextEffect: String, CaseIterable, Identifiable {
         case .ice: return "Ice";       case .gold: return "Gold";     case .chrome: return "Chrome"
         case .rainbow: return "Rainbow"; case .threeD: return "3D";   case .sticker: return "Sticker"
         case .retro: return "Retro";   case .bubble: return "Bubble"; case .emboss: return "Emboss"
+        case .candyCane: return "Candy Cane"; case .christmas: return "Red & Green"; case .holly: return "Holly"
+        case .snowy: return "Snowy";   case .noel: return "Noel"
         }
     }
+    /// The five Christmas effects, for the festive row of the Text panel.
+    static let festive: [TextEffect] = [.candyCane, .christmas, .holly, .snowy, .noel]
 }
 
 enum TextRender {
@@ -32,8 +39,97 @@ enum TextRender {
         "Khmer Sangam MN", "Tamil Sangam MN", "PingFang SC",
     ]
 
+    /// Festive fonts that come with the app (`PhotoBrowser/Fonts/*.ttf`, open-licensed — the licences are
+    /// beside them): the name the picker shows → the font's own (PostScript) name. iOS has no Christmas
+    /// typefaces of its own, so these are registered with the system when the Text tool is first used.
+    struct FestiveFont: Identifiable {
+        let label: String
+        let name: String
+        var id: String { label }
+    }
+
+    static let festiveFonts: [FestiveFont] = [
+        FestiveFont(label: "Mountains of Christmas", name: "MountainsofChristmas-Regular"),
+        FestiveFont(label: "Festive", name: "Festive-Regular"),
+        FestiveFont(label: "Great Vibes", name: "GreatVibes-Regular"),
+        FestiveFont(label: "Berkshire Swash", name: "BerkshireSwash-Regular"),
+        FestiveFont(label: "Emilys Candy", name: "EmilysCandy-Regular"),
+        FestiveFont(label: "Snowburst One", name: "SnowburstOne-Regular"),
+        FestiveFont(label: "Fredericka the Great", name: "FrederickatheGreat-Regular"),
+        FestiveFont(label: "Henny Penny", name: "HennyPenny-Regular"),
+        FestiveFont(label: "Cinzel Decorative", name: "CinzelDecorative-Regular"),
+        FestiveFont(label: "Spicy Rice", name: "SpicyRice-Regular"),
+        FestiveFont(label: "Sacramento", name: "Sacramento-Regular"),
+        FestiveFont(label: "Kaushan Script", name: "KaushanScript-Regular"),
+        FestiveFont(label: "Codystar", name: "Codystar"),
+        FestiveFont(label: "Rye", name: "Rye-Regular"),
+        FestiveFont(label: "UnifrakturMaguntia", name: "UnifrakturMaguntia"),
+        FestiveFont(label: "Pacifico", name: "Pacifico-Regular"),
+        FestiveFont(label: "Lobster", name: "Lobster-Regular"),
+        FestiveFont(label: "Parisienne", name: "Parisienne-Regular"),
+        FestiveFont(label: "Pinyon Script", name: "PinyonScript-Regular"),
+        FestiveFont(label: "Almendra Display", name: "AlmendraDisplay-Regular"),
+        FestiveFont(label: "Eagle Lake", name: "EagleLake-Regular"),
+        FestiveFont(label: "Mystery Quest", name: "MysteryQuest"),
+    ]
+
+    /// Registers the bundled fonts with the system, once (reading this is what does it). True when at least
+    /// one was found — the festive names fall back to the system font otherwise.
+    static let festiveReady: Bool = {
+        var urls: [URL] = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? []
+        urls += Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? []
+        for url in urls {
+            _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)   // (already registered: a harmless error)
+        }
+        return !urls.isEmpty
+    }()
+
+    /// The name to hand `UIFont(name:)` / `Font.custom` for a name the picker shows.
+    static func fontName(for label: String) -> String {
+        festiveFonts.first { $0.label == label }?.name ?? label
+    }
+
+    /// A ready-made piece of Christmas text: the words, and the font, colour and effect they're set in.
+    struct Festive: Identifiable {
+        let phrase: String
+        let font: String
+        let red: Double, green: Double, blue: Double
+        let effect: TextEffect
+        var bold = false
+        var id: String { phrase }
+    }
+
+    static let festiveTexts: [Festive] = [
+        Festive(phrase: "Merry Christmas", font: "Mountains of Christmas", red: 0.84, green: 0.16, blue: 0.22, effect: .sticker, bold: true),
+        Festive(phrase: "Happy Holidays", font: "Great Vibes", red: 0.95, green: 0.76, blue: 0.31, effect: .gold),
+        Festive(phrase: "Ho Ho Ho!", font: "Spicy Rice", red: 0.84, green: 0.16, blue: 0.22, effect: .candyCane),
+        Festive(phrase: "Let It Snow", font: "Snowburst One", red: 1, green: 1, blue: 1, effect: .snowy),
+        Festive(phrase: "Joy to the World", font: "Berkshire Swash", red: 0.12, green: 0.54, blue: 0.30, effect: .holly),
+        Festive(phrase: "Season's Greetings", font: "Cinzel Decorative", red: 0.95, green: 0.76, blue: 0.31, effect: .noel),
+        Festive(phrase: "Merry & Bright", font: "Emilys Candy", red: 0.84, green: 0.16, blue: 0.22, effect: .christmas),
+        Festive(phrase: "Feliz Navidad", font: "Pacifico", red: 0.84, green: 0.16, blue: 0.22, effect: .sticker),
+        Festive(phrase: "Noël", font: "Pinyon Script", red: 0.95, green: 0.76, blue: 0.31, effect: .noel),
+        Festive(phrase: "Peace on Earth", font: "Parisienne", red: 1, green: 1, blue: 1, effect: .glow),
+        Festive(phrase: "Believe", font: "Festive", red: 0.95, green: 0.76, blue: 0.31, effect: .gold),
+        Festive(phrase: "Naughty or Nice?", font: "Henny Penny", red: 0.12, green: 0.54, blue: 0.30, effect: .christmas),
+        Festive(phrase: "Baby It's Cold Outside", font: "Fredericka the Great", red: 0.75, green: 0.90, blue: 0.98, effect: .ice),
+        Festive(phrase: "Santa's Favorite", font: "Lobster", red: 0.84, green: 0.16, blue: 0.22, effect: .bubble),
+        Festive(phrase: "Dear Santa…", font: "Sacramento", red: 0.84, green: 0.16, blue: 0.22, effect: .shadow),
+        Festive(phrase: "Winter Wonderland", font: "Kaushan Script", red: 1, green: 1, blue: 1, effect: .snowy),
+        Festive(phrase: "Fa La La La La", font: "Mystery Quest", red: 0.12, green: 0.54, blue: 0.30, effect: .holly),
+        Festive(phrase: "Jingle All the Way", font: "Rye", red: 0.95, green: 0.76, blue: 0.31, effect: .noel),
+        Festive(phrase: "'Tis the Season", font: "Eagle Lake", red: 0.84, green: 0.16, blue: 0.22, effect: .sticker),
+        Festive(phrase: "Silent Night", font: "UnifrakturMaguntia", red: 1, green: 1, blue: 1, effect: .glow),
+        Festive(phrase: "Under the Mistletoe", font: "Almendra Display", red: 0.12, green: 0.54, blue: 0.30, effect: .outline),
+        Festive(phrase: "Twinkle Twinkle", font: "Codystar", red: 1, green: 0.91, blue: 0.54, effect: .neon),
+        Festive(phrase: "Christmas 2026", font: "Mountains of Christmas", red: 0.84, green: 0.16, blue: 0.22, effect: .candyCane, bold: true),
+        Festive(phrase: "Happy New Year", font: "Great Vibes", red: 0.95, green: 0.76, blue: 0.31, effect: .noel),
+    ]
+
     static func font(name: String, size: CGFloat, bold: Bool, italic: Bool) -> UIFont {
-        let base = UIFont(name: name, size: size) ?? UIFont.systemFont(ofSize: size)
+        _ = festiveReady
+        let base = UIFont(name: fontName(for: name), size: size) ?? UIFont(name: name, size: size)
+            ?? UIFont.systemFont(ofSize: size)
         var traits: UIFontDescriptor.SymbolicTraits = []
         if bold { traits.insert(.traitBold) }
         if italic { traits.insert(.traitItalic) }
@@ -161,7 +257,82 @@ enum TextRender {
             drawText(attrs(UIColor.black.withAlphaComponent(0.5)),
                      at: CGPoint(x: origin.x + 1.5, y: origin.y + 1.5))
             drawText(attrs(color), at: origin)
+
+        // The Christmas five. They bring their own colours (like Fire and Ice do).
+        case .candyCane:
+            stripedText(ns, font: font, origin: origin, textSize: textSize, canvas: canvas, ctx: ctx,
+                        base: .white, stripe: Self.berry, outline: Self.darkBerry)
+
+        case .christmas:
+            drawText(attrs(.white, stroke: (.white, 14)), at: origin)               // a white halo, as on a sticker
+            let letters = NSMutableAttributedString(string: ns as String, attributes: [.font: font])
+            var index = 0, count = 0
+            while index < ns.length {
+                let r = ns.rangeOfComposedCharacterSequence(at: index)
+                if !ns.substring(with: r).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    letters.addAttribute(.foregroundColor, value: count % 2 == 0 ? Self.berry : Self.pine, range: r)
+                    count += 1
+                }
+                index = r.location + max(1, r.length)
+            }
+            letters.draw(at: origin)
+
+        case .holly:
+            let depth = max(1, Int(font.pointSize * 0.05))
+            for i in stride(from: depth, through: 1, by: -1) {
+                drawText(attrs(Self.darkBerry), at: CGPoint(x: origin.x + CGFloat(i), y: origin.y + CGFloat(i)))
+            }
+            drawText(attrs(Self.pine, stroke: (.white, -3)), at: origin)
+
+        case .snowy:
+            let frost = UIColor(red: 0.45, green: 0.72, blue: 0.93, alpha: 1)
+            ctx.saveGState()
+            for _ in 0..<2 {
+                ctx.setShadow(offset: .zero, blur: font.pointSize * 0.2, color: frost.cgColor)
+                drawText(attrs(.white), at: origin)
+            }
+            ctx.restoreGState()
+            drawText(attrs(.white, stroke: (frost, -3)), at: origin)
+
+        case .noel:
+            drawText(attrs(Self.darkBerry, stroke: (Self.darkBerry, 12)), at: origin)   // a deep red edge…
+            gradientText(ns, font: font, origin: origin, textSize: textSize, canvas: canvas, ctx: ctx,   // …round gold
+                         colors: [UIColor(red: 1, green: 0.94, blue: 0.62, alpha: 1),
+                                  UIColor(red: 0.95, green: 0.76, blue: 0.31, alpha: 1),
+                                  UIColor(red: 0.62, green: 0.45, blue: 0.08, alpha: 1)], vertical: true)
         }
+    }
+
+    private static let berry = UIColor(red: 0.84, green: 0.16, blue: 0.22, alpha: 1)
+    private static let darkBerry = UIColor(red: 0.55, green: 0.08, blue: 0.12, alpha: 1)
+    private static let pine = UIColor(red: 0.12, green: 0.54, blue: 0.30, alpha: 1)
+
+    /// Letters in `base` with diagonal stripes of `stripe` — a candy cane — inside a thin `outline`. The
+    /// glyphs are drawn into a sub-image and the stripes painted over them with `.sourceIn`, so they show
+    /// only inside the letters (the way `gradientText` lays its gradient).
+    private static func stripedText(_ ns: NSString, font: UIFont, origin: CGPoint, textSize: CGSize, canvas: CGSize,
+                                    ctx: CGContext, base: UIColor, stripe: UIColor, outline: UIColor) {
+        ns.draw(at: origin, withAttributes: [.font: font, .foregroundColor: outline,
+                                             .strokeColor: outline, .strokeWidth: 9])
+        let fmt = UIGraphicsImageRendererFormat.default(); fmt.opaque = false; fmt.scale = 1
+        let striped = UIGraphicsImageRenderer(size: canvas, format: fmt).image { gc in
+            let c = gc.cgContext
+            ns.draw(at: origin, withAttributes: [.font: font, .foregroundColor: base])
+            c.setBlendMode(.sourceIn)
+            c.setFillColor(stripe.cgColor)
+            let step = max(4, font.pointSize * 0.16)
+            var x = origin.x - canvas.height
+            while x < origin.x + textSize.width + canvas.height {
+                c.move(to: CGPoint(x: x, y: canvas.height))
+                c.addLine(to: CGPoint(x: x + step, y: canvas.height))
+                c.addLine(to: CGPoint(x: x + step + canvas.height, y: 0))
+                c.addLine(to: CGPoint(x: x + canvas.height, y: 0))
+                c.closePath()
+                c.fillPath()
+                x += step * 2
+            }
+        }
+        striped.draw(at: .zero)
     }
 
     /// Fills the text glyphs with a gradient. Draws the glyphs into a sub-image, then paints the gradient

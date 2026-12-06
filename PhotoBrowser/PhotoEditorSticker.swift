@@ -12,6 +12,14 @@ struct EditSticker: Sendable {
     let rotation: Double  // radians
     var effect: StickerEffectKind = .none
     var effectAmount: Double = 0.5   // 0…1 — size/intensity of the shadow or glow
+    /// Set on the one "sticker" that is a Christmas frame: the pipeline draws that frame over the whole
+    /// rendered photo, at the photo's own shape (`ChristmasArt.frameOverlay`), instead of placing `image`.
+    var frameKey: String? = nil
+
+    /// A Christmas frame as a pipeline sticker (it goes first, so placed stickers and text sit on top of it).
+    static func frame(_ key: String) -> EditSticker {
+        EditSticker(image: CIImage.empty(), center: CGPoint(x: 0.5, y: 0.5), scale: 1, rotation: 0, frameKey: key)
+    }
 }
 
 /// Optional decoration drawn *under* an image sticker.
