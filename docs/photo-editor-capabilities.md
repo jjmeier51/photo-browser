@@ -272,7 +272,7 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 22 drawings + 4 wordmarks): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 30 drawings + 13 wordmarks): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
@@ -293,6 +293,19 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   only: take `PhotoBrowser/Stickers/` and `mac/sticker_art/` out before the app is ever given to anyone
   else**, and don't add other companies' characters or artwork (a wordmark is only lettering; a
   character is someone's drawing). Never seen in the app — the PNGs were looked at as files.
+- **Plain wordmarks** (nine more, nothing added — no sparkles, no edge, a clear background): Victoria's
+  Secret (black, pink), Victoria's Secret Fashion Show, Skims, PrettyLittleThing, ASOS, American Eagle,
+  Lululemon (its round mark), Nordstrom. A `PICTURES` entry without `sparkles` is one of these. Two
+  aren't Commons' own files (`SOURCES.txt` says how each was made): the Fashion Show one is the
+  one-line wordmark with FASHION SHOW set beneath it here, and PrettyLittleThing's is a small file from
+  English Wikipedia, enlarged. Most are black lettering, so the picker shows every picture on a pale
+  card (its sheet is dark), and **on a dark photo they need the sticker's Glow or a lighter spot** —
+  there are no white versions. A wide one goes on at half the photo's width, a square one at 0.28.
+- **Eight more girls winking and blowing a kiss** (`kiss_girl` in the generator: skin, hair colour, a
+  back-hair style — long, waves, bob, straight, pigtails, puffs, buns, ponytail — a fringe, eye and lip
+  colours, and extras: bow, flower, hoops, studs, pearls, freckles, beauty mark, horns, halo; `mirror`
+  turns her the other way). Add another by adding a `cheeky(...)` line and raising `CHEEKY_DRAWN`
+  (the pictures are slotted in before that many drawings). Our own drawings, not anyone's characters.
 - **22 festive fonts** ship with the app (`PhotoBrowser/Fonts/*.ttf`: Mountains of Christmas, Festive,
   Great Vibes, Berkshire Swash, Emilys Candy, Snowburst One, Cinzel Decorative, Spicy Rice… — open
   licences, SIL OFL 1.1 or Apache 2.0, printed in `Fonts/FestiveFonts-Licenses.txt`, which must stay

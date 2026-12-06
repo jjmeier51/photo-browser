@@ -1398,7 +1398,8 @@ struct PhotoEditorView: View {
         let image = ChristmasArt.image(sticker, side: sticker.image == nil ? 1024 : 2000)
         guard let data = image.pngData() else { return }
         var item = StickerItem(data: data, image: image, original: image)
-        item.scale = sticker.image == nil ? 0.28 : 0.5
+        // (a wide wordmark reads at half the photo's width; a square mark or a drawing at about a quarter)
+        item.scale = image.size.width > image.size.height * 1.5 ? 0.5 : 0.28
         let n = CGFloat(stickers.count % 5)                     // (not all on one spot)
         item.center = CGPoint(x: 0.34 + 0.08 * n, y: 0.36 + 0.07 * n)
         stickers.append(item)

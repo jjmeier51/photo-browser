@@ -674,6 +674,109 @@ def blowing_kiss():
     return out
 
 
+def _hair_back(style, hair, tie):
+    """The hair behind the head, by style."""
+    if style == "long":
+        return [ell(hair, 0, 0.0, 0.74, 0.86), ell(hair, -0.5, 0.52, 0.3, 0.44, 0.2), ell(hair, 0.5, 0.52, 0.3, 0.44, -0.2)]
+    if style == "waves":
+        out = [ell(hair, 0, -0.04, 0.72, 0.8)]
+        for i, y in enumerate((0.26, 0.52, 0.76)):
+            for sx in (-1, 1):
+                out.append(circle(hair, sx * (0.63 - 0.06 * i), y, 0.22))
+        return out
+    if style == "bob":
+        return [ell(hair, 0, -0.06, 0.72, 0.72), rr(hair, -0.72, -0.06, 0.72, 0.52, 0.2)]
+    if style == "straight":
+        return [ell(hair, 0, -0.04, 0.7, 0.78), poly(hair, [(-0.7, -0.04), (0.7, -0.04), (0.6, 0.94), (0.3, 0.86), (-0.3, 0.86),
+                                                          (-0.6, 0.94)])]
+    if style == "pigtails":
+        out = []
+        for sx in (-1, 1):
+            out += [ell(hair, sx * 0.82, 0.24, 0.2, 0.46, -sx * 0.22), circle(tie, sx * 0.66, -0.16, 0.09)]
+        return out + [ell(hair, 0, -0.04, 0.62, 0.7)]
+    if style == "puffs":
+        out = []
+        for sx in (-1, 1):
+            for (dx, dy, r) in ((0.6, -0.56, 0.3), (0.78, -0.4, 0.2), (0.42, -0.78, 0.2), (0.74, -0.74, 0.18)):
+                out.append(circle(hair, sx * dx, dy, r))
+        return out + [ell(hair, 0, -0.04, 0.6, 0.68)]
+    if style == "buns":
+        return [circle(hair, -0.44, -0.72, 0.25), circle(hair, 0.44, -0.72, 0.25), ell(hair, 0, -0.04, 0.63, 0.7),
+                ell(hair, -0.52, 0.42, 0.16, 0.3, 0.15), ell(hair, 0.52, 0.42, 0.16, 0.3, -0.15)]
+    if style == "ponytail":
+        return [ell(hair, 0.66, -0.46, 0.2, 0.5, -0.75), ell(hair, 0.9, -0.02, 0.16, 0.34, -0.1), circle(tie, 0.34, -0.68, 0.1),
+                ell(hair, 0, -0.04, 0.6, 0.68)]
+    return [ell(hair, 0, -0.04, 0.62, 0.7)]
+
+
+def _hair_front(style, hair):
+    """The hair over the forehead, by style."""
+    part = [(-0.53, 0.08), (-0.47, -0.42), (0.0, -0.59), (0.0, -0.43), (-0.2, -0.35), (-0.38, -0.18)]
+    if style == "swept":
+        return [poly(hair, [(-0.52, 0.0), (-0.4, -0.5), (0.1, -0.62), (0.52, -0.36), (0.5, 0.0), (0.3, -0.3), (-0.2, -0.36)])]
+    if style == "part":
+        return [poly(hair, part), poly(hair, [(-x, y) for (x, y) in part])]
+    if style == "bangs":
+        return [poly(hair, [(-0.53, 0.04), (-0.47, -0.44), (0, -0.58), (0.47, -0.44), (0.53, 0.04), (0.44, -0.13), (0.22, -0.17),
+                            (0, -0.14), (-0.22, -0.17), (-0.44, -0.13)])]
+    return [ell(hair, 0, -0.41, 0.46, 0.19)]
+
+
+def kiss_girl(skin, hair, back, front, iris="#4A7BD0", lip=HOT, tie=PINK, hearts=(HOT, PINK), blush="#FF8FAB80",
+              extras=(), mirror=False):
+    """A girl winking and blowing a kiss: one eye shut with lashes, the other open, puckered lips, hearts flying off."""
+    out = _hair_back(back, hair, tie)
+    if "horns" in extras:
+        for sx in (-1, 1):
+            out.append(poly(RED, [(sx * 0.5, -0.56), (sx * 0.66, -1.0), (sx * 0.24, -0.72)]))
+    out.append(ell(skin, 0, 0.08, 0.5, 0.6))
+    out += _hair_front(front, hair)
+    if "headband" in extras:
+        out.append(stroke(tie, arc_pts(0, 0.02, 0.6, math.pi + 0.62, 2 * math.pi - 0.62, 12), 0.08))
+    # the winking eye (left) and the open one (right)
+    out.append(stroke(LACE, arc_pts(-0.22, 0.02, 0.12, 0.25, math.pi - 0.25, 8), 0.045))
+    for dx, a in ((-0.1, 2.3), (0.0, 1.57), (0.1, 0.85)):
+        x, y = -0.22 + dx, 0.12
+        out.append(stroke(LACE, [(x, y), (x + 0.07 * math.cos(a), y + 0.07 * math.sin(a))], 0.03))
+    out += [ell(WHITE, 0.22, 0.05, 0.105, 0.115), circle(iris, 0.225, 0.06, 0.078), circle(LACE, 0.225, 0.06, 0.04),
+            circle(WHITE, 0.195, 0.03, 0.024),
+            stroke(LACE, arc_pts(0.22, 0.07, 0.13, math.pi + 0.3, 2 * math.pi - 0.25, 8), 0.042),
+            stroke(LACE, [(0.33, 0.0), (0.4, -0.07)], 0.034)]
+    if front != "bangs":
+        out += [stroke(hair, [(-0.33, -0.14), (-0.22, -0.18), (-0.11, -0.15)], 0.032),
+                stroke(hair, [(0.11, -0.2), (0.23, -0.25), (0.35, -0.2)], 0.032)]
+    if "freckles" in extras:
+        for (x, y) in ((-0.3, 0.22), (-0.2, 0.25), (-0.25, 0.3), (0.3, 0.22), (0.2, 0.25), (0.25, 0.3), (0.0, 0.24)):
+            out.append(circle("#C4764E", x, y, 0.017))
+    out += [circle(blush, -0.31, 0.31, 0.1), circle(blush, 0.31, 0.31, 0.1),
+            poly(lip, heart_pts(0, 0.47, 0.105)), circle("#FFFFFF80", -0.03, 0.44, 0.02)]
+    if "mark" in extras:
+        out.append(circle(LACE, 0.17, 0.4, 0.018))
+    if "hoops" in extras:
+        for sx in (-1, 1):
+            out.append(stroke(GOLD, ellipse_pts(sx * 0.53, 0.44, 0.075, 0.105) + [(sx * 0.53 + 0.075, 0.44)], 0.036))
+    if "studs" in extras:
+        for sx in (-1, 1):
+            out += twinkle(GOLD, sx * 0.53, 0.36, 0.085)
+    if "pearls" in extras:
+        for sx in (-1, 1):
+            out.append(circle(SNOW, sx * 0.52, 0.36, 0.05))
+    if "bow" in extras:
+        out += put(bow(tie, tie), -0.36, -0.52, 0.2, -0.35)
+        out.append(circle("#FFFFFF59", -0.36, -0.52, 0.03))
+    if "flower" in extras:
+        for k in range(5):
+            a = 2 * math.pi * k / 5
+            out.append(circle(tie, 0.4 + 0.085 * math.cos(a), -0.44 + 0.085 * math.sin(a), 0.07))
+        out.append(circle(GOLD, 0.4, -0.44, 0.05))
+    if "halo" in extras:
+        out.append(stroke(GOLD, ellipse_pts(0, -0.9, 0.36, 0.09) + [(0.36, -0.9)], 0.065))
+    out += [poly(hearts[0], heart_pts(0.7, -0.14, 0.2)), poly(hearts[1], heart_pts(0.9, -0.56, 0.12)),
+            poly(hearts[0], heart_pts(0.56, 0.4, 0.085))]
+    out += twinkle(GOLD, -0.8, -0.5, 0.14) + twinkle(GOLD, 0.92, 0.22, 0.1) + twinkle(GOLD, -0.86, 0.5, 0.08)
+    return flip(out) if mirror else out
+
+
 def high_heel():
     return [poly(RED, [(-0.92, 0.62), (-0.62, 0.3), (-0.2, 0.14), (0.3, -0.36), (0.66, -0.72), (0.86, -0.6), (0.72, -0.1),
                        (0.4, 0.26), (-0.05, 0.56), (-0.6, 0.72)]),
@@ -791,6 +894,7 @@ def garter():
 
 # ----------------------------------------------------------------------------- picture stickers (brand wordmarks)
 
+CHEEKY_DRAWN = 30                       # how many drawings the cheeky pack holds (the pictures go in before them)
 ART = "sticker_art"                     # beside this file: the pictures as fetched (see SOURCES.txt there)
 STICKER_DIR = "PhotoBrowser/Stickers"   # the finished stickers, which the app bundles
 
@@ -809,15 +913,36 @@ PICTURES = [
     {"key": "logo-aerie", "title": "Aerie", "file": "aerie.png", "image": "StickerAerie",
      "sparkles": [(0.22, 0.26, 0.055), (0.38, 0.12, 0.028), (0.57, 0.2, 0.022), (0.945, 0.26, 0.045), (0.95, 0.8, 0.028),
                   (0.06, 0.9, 0.028)]},
+    # plain: the wordmark alone, nothing added — no sparkles, no edge
+    {"key": "logo-vs", "title": "Victoria's Secret Logo", "file": "victorias-secret-black.png", "image": "LogoVictoriasSecret"},
+    {"key": "logo-vs-rose", "title": "Victoria's Secret Logo (Pink)", "file": "victorias-secret-pink.png",
+     "image": "LogoVictoriasSecretPink"},
+    {"key": "logo-vsfs", "title": "Victoria's Secret Fashion Show Logo", "file": "victorias-secret-fashion-show.png",
+     "image": "LogoVSFashionShow"},
+    {"key": "logo-skims", "title": "Skims Logo", "file": "skims.png", "image": "LogoSkims"},
+    {"key": "logo-plt", "title": "PrettyLittleThing Logo", "file": "prettylittlething.png", "image": "LogoPrettyLittleThing"},
+    {"key": "logo-asos", "title": "ASOS Logo", "file": "asos.png", "image": "LogoAsos"},
+    {"key": "logo-ae", "title": "American Eagle Logo", "file": "american-eagle.png", "image": "LogoAmericanEagle"},
+    {"key": "logo-lululemon", "title": "Lululemon Logo", "file": "lululemon.png", "image": "LogoLululemon", "width": 1100},
+    {"key": "logo-nordstrom", "title": "Nordstrom Logo", "file": "nordstrom.png", "image": "LogoNordstrom"},
 ]
 
 
 def picture_image(pic: dict, width: int = 2000, ss: int = 2):
-    """One picture sticker: the wordmark, its sparkles, and a white die-cut edge round both."""
+    """One picture sticker: the wordmark, its sparkles, and a white die-cut edge round both — or, for an entry
+    without sparkles, the wordmark alone at `width` across with a hair of clear space round it."""
     from PIL import Image, ImageDraw, ImageFilter
     here = os.path.dirname(os.path.abspath(__file__))
     logo = Image.open(os.path.join(here, ART, pic["file"])).convert("RGBA")
     logo = logo.crop(logo.getbbox())
+    if not pic.get("sparkles"):
+        width = min(width, pic.get("width", width))
+        rim = max(2, width // 100)
+        lw = width - 2 * rim
+        lh = round(logo.height * lw / logo.width)
+        out = Image.new("RGBA", (width, lh + 2 * rim), (0, 0, 0, 0))
+        out.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), (rim, rim))
+        return out
     w = width * ss
     lw = int(w * 0.74)
     lh = round(logo.height * lw / logo.width)
@@ -928,6 +1053,25 @@ def sticker_list() -> list[dict]:
     cheeky("lingerie-set", "Bra and Thong", lingerie_set())
     cheeky("garter", "Lace Garter", garter())
     cheeky("blowing-kiss", "Blowing a Kiss", blowing_kiss())
+    cheeky("wink-blonde", "Wink and a Kiss: Blonde", kiss_girl("#FFDCC2", "#F2CF6B", "waves", "part", extras=("bow", "pearls")))
+    cheeky("wink-redhead", "Wink and a Kiss: Redhead",
+           kiss_girl("#FFE0CC", "#C8502A", "pigtails", "part", iris="#3E9B5F", lip=RED, tie="#3FA7D6", hearts=(PINK, HOT),
+                     extras=("freckles",), mirror=True))
+    cheeky("wink-bob", "Wink and a Kiss: Black Bob",
+           kiss_girl("#F3C6A5", LACE, "bob", "bangs", iris="#7A5230", lip=RED, hearts=(RED, PINK), extras=("studs", "mark")))
+    cheeky("wink-puffs", "Wink and a Kiss: Puffs",
+           kiss_girl("#8D5A3B", "#2A1A14", "puffs", "cap", iris="#3B2416", lip="#D81B60", blush="#E0607A80",
+                     extras=("hoops",), mirror=True))
+    cheeky("wink-pink", "Wink and a Kiss: Pink Buns",
+           kiss_girl("#FFDCC2", "#FF8FC2", "buns", "bangs", iris="#8E5BD0", lip=HOT, hearts=(RED, "#B56BE0"), extras=("studs",)))
+    cheeky("wink-ponytail", "Wink and a Kiss: Ponytail",
+           kiss_girl("#D9A374", "#3B2416", "ponytail", "swept", iris="#5A3A1E", lip="#E0457B", tie="#FFD166", blush="#F0708A80",
+                     extras=("hoops", "mark"), mirror=True))
+    cheeky("wink-devil", "Wink and a Kiss: Little Devil",
+           kiss_girl("#FFE0CC", "#5B2A86", "straight", "part", iris="#C0283A", lip=DARK_RED, hearts=(RED, DARK_RED), extras=("horns",)))
+    cheeky("wink-angel", "Wink and a Kiss: Angel",
+           kiss_girl("#C68E5F", "#7A4A22", "long", "swept", iris="#3E9B5F", lip=HOT, tie=WHITE, blush="#F0708A80",
+                     extras=("halo", "pearls", "flower"), mirror=True))
     cheeky("kiss", "Kiss Mark", kiss_print(), BLUSH)
     cheeky("lips", "Glossy Lips", lips())
     cheeky("lipstick", "Lipstick", lipstick())
@@ -944,7 +1088,7 @@ def sticker_list() -> list[dict]:
     cheeky("cherries", "Cherries", cherries())
     cheeky("handcuffs", "Fuzzy Handcuffs", handcuffs())
     for pic in PICTURES:                    # the pack opens with the wordmarks
-        S.insert(len(S) - 22, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
+        S.insert(len(S) - CHEEKY_DRAWN, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
                                "pack": "cheeky", "image": pic["image"]})
     return S
 

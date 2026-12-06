@@ -466,8 +466,10 @@ actions the app makes no network calls.
   bundled (`PhotoBrowser/Fonts/`, licences beside them — keep that file) and registered at run time
   (`TextRender.festiveReady`); 24 ready-made greetings and five Christmas text effects (`TextEffect.festive`).
   The same generator holds the **Cheeky pack** (22: bras, thongs, kisses, sparkles… — a sticker's `pack` field,
-  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`). It opens with four **wordmark stickers**
-  (Victoria's Secret ×2, PINK, Aerie — the owner's request, private use): pictures, not drawings — a sticker's
+  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`; 30 drawings, eight of them `kiss_girl` winkers —
+  `CHEEKY_DRAWN` must match the count). It opens with thirteen **wordmark stickers** (four with sparkles: Victoria's
+  Secret ×2, PINK, Aerie; nine plain: VS ×2, VS Fashion Show, Skims, PrettyLittleThing, ASOS, American Eagle,
+  Lululemon, Nordstrom — the owner's request, private use): pictures, not drawings — a sticker's
   `image` names a PNG in `PhotoBrowser/Stickers/`, made by `python3 mac/christmas_art.py --pictures` from
   `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **Take both folders out before the app is ever
   given to anyone else; no other companies' characters or artwork go in.**

@@ -537,7 +537,9 @@ struct ChristmasStickerPicker: View {
     private var pictures: [ChristmasArt.Sticker] { stickers.filter { $0.image != nil } }
     private var drawings: [ChristmasArt.Sticker] { stickers.filter { $0.image == nil } }
 
-    private func tile(_ sticker: ChristmasArt.Sticker, width: CGFloat, height: CGFloat) -> some View {
+    /// One sticker to tap. A picture gets a pale card behind it: most wordmarks are black lettering on nothing,
+    /// which this sheet's dark background would swallow.
+    private func tile(_ sticker: ChristmasArt.Sticker, width: CGFloat, height: CGFloat, card: Bool = false) -> some View {
         Button {
             onPick(sticker)
             dismiss()
@@ -545,7 +547,9 @@ struct ChristmasStickerPicker: View {
             Image(uiImage: ChristmasArt.image(sticker, side: max(width, height) * 2.4))
                 .resizable()
                 .scaledToFit()
+                .padding(card ? 10 : 0)
                 .frame(width: width, height: height)
+                .background(card ? Color(white: 0.86) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(sticker.title)
@@ -556,7 +560,7 @@ struct ChristmasStickerPicker: View {
             ScrollView {
                 if !pictures.isEmpty {
                     LazyVGrid(columns: wideColumns, spacing: 14) {
-                        ForEach(pictures) { tile($0, width: 150, height: 76) }
+                        ForEach(pictures) { tile($0, width: 150, height: 76, card: true) }
                     }
                     .padding([.horizontal, .top])
                 }

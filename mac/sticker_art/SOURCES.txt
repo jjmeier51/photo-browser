@@ -10,5 +10,22 @@ victorias-secret-pink.png   File:Victoria's Secret.svg                 Victoria'
 victorias-secret-black.png  File:Victoria’s Secret (logo, 2021).svg    Victoria's Secret Stores Brand Management
 pink.png                    File:PINK (logo, 2021).svg                 Victoria's Secret Stores Brand Management
 aerie.png                   File:Aerie logo.svg                        American Eagle Outfitters / Aerie
+skims.png                   File:Skims Logo.svg                        Skims Body, Inc.
+asos.png                    File:Asos.svg                              ASOS plc
+american-eagle.png          File:American Eagle Outfitters wordmark.svg   American Eagle Outfitters
+lululemon.png               File:Lululemon Athletica logo.svg          Lululemon Athletica
+nordstrom.png               File:Nordstrom Logo 2019.svg               Nordstrom, Inc.
+
+Two are not straight from Commons:
+
+victorias-secret-fashion-show.png
+    Commons has no file for the show's logo. This is Commons' one-line wordmark
+    (File:Victoria's Secret logo.svg) with the words FASHION SHOW set beneath it in Cinzel (SIL Open
+    Font License) in the same grey — put together here, not the show's own artwork.
+prettylittlething.png
+    English Wikipedia's File:PrettyLittleThing Logo.png (en.wikipedia.org, not Commons; its licence
+    tag there was not read — plain lettering like the rest). The file is 500 pixels wide, so it was
+    enlarged four times and its edges made crisp again; the letters' corners are a little rounder
+    than the original's.
 
 Fetched Dec 6, 2026 from commons.wikimedia.org.
