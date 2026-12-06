@@ -1612,6 +1612,9 @@ def _plain(text: str) -> str:
 def search_words(st: dict) -> str:
     """Everything a sticker can be found by, as one plain string."""
     parts = [st["title"], st["title"].replace("'", ""), st["key"], st["pack"]]
+    if st["pack"] == "christmas" or any(w in st["title"].lower() for w in ("santa", "xmas", "christmas", "claus", "snow", "sleigh",
+                                                                      "jingle", "mistletoe", "merry", "festive", "holiday", "ho ho")):
+        parts += ["christmas xmas holiday festive"]
     parts += [more for (part, more) in ALSO if part in st["key"]]
     pic = next((p for p in PICTURES if p["image"] == st["image"]), None) if st["image"] else None
     if pic and pic.get("saying"):
