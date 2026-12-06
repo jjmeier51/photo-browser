@@ -291,7 +291,7 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 66 drawings + 211 sayings + 55 wordmark stickers): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 66 drawings + 213 sayings + 55 wordmark stickers): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
@@ -358,7 +358,8 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   Kisses and "I'm hot" / "im hot" find the same sticker. Results show drawings, then sayings, then
   logos, with a count; nothing found is the system's "no results" view. Typing lifts the sheet to full
   height. **A sticker that should be findable by another word gets a line in `ALSO`.**
-- **211 sayings** (fifty, sixty more, twenty-one, sixteen, fifteen, then forty-nine — the same words may come in two looks; `SAYINGS`
+- **213 sayings** (fifty, sixty more, twenty-one, sixteen, fifteen, then fifty-one — that last batch only in
+  pink, red, light orange or red-and-green, effects included, as asked: `_PEACH`, `_PEACHES`, `_XMAS` — the same words may come in two looks; `SAYINGS`
   is checked for repeats by words + font + style — "Lingerie Haul", "Merry Xmas", "I Love You",
   "How Do I Look?", "Mirror Selfie", "Let It Snow"…): the first fifty ("Naughty or Nice", "Get Ready With Me", "Try-On Haul", "Strike a Pose", "Ho Ho Ho",
   "Babydoll"… — `SAYINGS` in the generator): words set in the bundled festive fonts and saved as picture
