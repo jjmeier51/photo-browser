@@ -272,16 +272,27 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 22): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 22 drawings + 4 wordmarks): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
   sticker carries a `pack` ("christmas" / "cheeky"), `ChristmasArt.stickers` is the Christmas picker's
   list and `ChristmasArt.cheeky` this one's, and `ChristmasStickerPicker(title:stickers:)` shows either
   (a new pack = a `pack` name in `christmas_art.py`, a list in the template's `Book`, a button). They
-  are placed by the same `addChristmasSticker`. **All original drawings — no brand's logo or character
-  is in the app** (a real logo can be brought in as an image with Add Sticker ▸ From Photos / Files,
-  and the sparkle stickers laid over it). The three pack buttons sit in a row that scrolls sideways.
+  are placed by the same `addChristmasSticker`. The three pack buttons sit in a row that scrolls
+  sideways.
+- **Wordmarks in the Cheeky pack** (Dec 6, at the owner's request, for their own use): Victoria's Secret
+  (pink and black), PINK and Aerie, each with gold sparkles and a white die-cut edge. These are
+  **pictures, not drawings**: a sticker with an `image` names a PNG bundled from
+  `PhotoBrowser/Stickers/` (2000 px across), and `ChristmasArt.image` hands that back (shrunk for the
+  picker, which gives pictures wider tiles of their own, first). They are put together by
+  `python3 mac/christmas_art.py --pictures` from the files in `mac/sticker_art/` — the wordmarks as
+  Wikimedia Commons has them (marked public domain there as text-only logos; `SOURCES.txt` beside them
+  says which file each is) — with the sparkles' places in `PICTURES`. A picture missing from the build
+  just isn't offered (`parse` drops it). **They are the brands' trademarks and are here for private use
+  only: take `PhotoBrowser/Stickers/` and `mac/sticker_art/` out before the app is ever given to anyone
+  else**, and don't add other companies' characters or artwork (a wordmark is only lettering; a
+  character is someone's drawing). Never seen in the app — the PNGs were looked at as files.
 - **22 festive fonts** ship with the app (`PhotoBrowser/Fonts/*.ttf`: Mountains of Christmas, Festive,
   Great Vibes, Berkshire Swash, Emilys Candy, Snowburst One, Cinzel Decorative, Spicy Rice… — open
   licences, SIL OFL 1.1 or Apache 2.0, printed in `Fonts/FestiveFonts-Licenses.txt`, which must stay

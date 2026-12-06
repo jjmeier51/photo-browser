@@ -1394,10 +1394,11 @@ struct PhotoEditorView: View {
     /// One of the drawn stickers (Christmas or Cheeky pack), placed like an imported image: drawn large from its shapes (so
     /// it stays sharp when enlarged) and kept as PNG data, which is what the save re-reads.
     private func addChristmasSticker(_ sticker: ChristmasArt.Sticker) {
-        let image = ChristmasArt.image(sticker, side: 1024)
+        // A wordmark is a wide picture kept at its full size (2000 px across); a drawing is made at 1024.
+        let image = ChristmasArt.image(sticker, side: sticker.image == nil ? 1024 : 2000)
         guard let data = image.pngData() else { return }
         var item = StickerItem(data: data, image: image, original: image)
-        item.scale = 0.28
+        item.scale = sticker.image == nil ? 0.28 : 0.5
         let n = CGFloat(stickers.count % 5)                     // (not all on one spot)
         item.center = CGPoint(x: 0.34 + 0.08 * n, y: 0.36 + 0.07 * n)
         stickers.append(item)

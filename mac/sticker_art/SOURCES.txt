@@ -1,0 +1,14 @@
+Brand wordmarks used by the photo editor's Cheeky sticker pack (mac/christmas_art.py --pictures).
+
+Each is the 1920-pixel PNG rendering of a file on Wikimedia Commons, where it is marked as in the
+public domain as a text-only logo (below the threshold of originality). They remain the trademarks
+of their owners; they are here for the app owner's own private use on their own devices and are
+not part of anything sold, published or promoted. Take this folder and PhotoBrowser/Stickers out
+before the app is ever distributed to anyone else.
+
+victorias-secret-pink.png   File:Victoria's Secret.svg                 Victoria's Secret Stores Brand Management
+victorias-secret-black.png  File:Victoria’s Secret (logo, 2021).svg    Victoria's Secret Stores Brand Management
+pink.png                    File:PINK (logo, 2021).svg                 Victoria's Secret Stores Brand Management
+aerie.png                   File:Aerie logo.svg                        American Eagle Outfitters / Aerie
+
+Fetched Dec 6, 2026 from commons.wikimedia.org.

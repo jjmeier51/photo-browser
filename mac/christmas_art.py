@@ -789,12 +789,72 @@ def garter():
         + twinkle(GOLD, 0.8, -0.56, 0.14)
 
 
+# ----------------------------------------------------------------------------- picture stickers (brand wordmarks)
+
+ART = "sticker_art"                     # beside this file: the pictures as fetched (see SOURCES.txt there)
+STICKER_DIR = "PhotoBrowser/Stickers"   # the finished stickers, which the app bundles
+
+#: Stickers that are pictures, not drawings: a wordmark with gold sparkles and a die-cut edge, put together by
+#: `--pictures`. A sparkle is (x, y, size) as parts of the sticker's width / height / width.
+PICTURES = [
+    {"key": "logo-vs-pink", "title": "Victoria's Secret (Pink)", "file": "victorias-secret-pink.png", "image": "StickerVSPink",
+     "sparkles": [(0.055, 0.15, 0.04), (0.945, 0.14, 0.045), (0.165, 0.73, 0.05), (0.845, 0.72, 0.055), (0.5, 0.085, 0.02),
+                  (0.955, 0.5, 0.02), (0.05, 0.56, 0.02)]},
+    {"key": "logo-vs-black", "title": "Victoria's Secret", "file": "victorias-secret-black.png", "image": "StickerVSBlack",
+     "sparkles": [(0.055, 0.15, 0.04), (0.945, 0.14, 0.045), (0.165, 0.75, 0.05), (0.845, 0.74, 0.055), (0.5, 0.085, 0.02),
+                  (0.955, 0.5, 0.02), (0.05, 0.56, 0.02)]},
+    {"key": "logo-pink", "title": "PINK", "file": "pink.png", "image": "StickerPINK",
+     "sparkles": [(0.06, 0.16, 0.045), (0.94, 0.15, 0.05), (0.945, 0.86, 0.03), (0.055, 0.85, 0.032), (0.4, 0.085, 0.022),
+                  (0.63, 0.92, 0.02)]},
+    {"key": "logo-aerie", "title": "Aerie", "file": "aerie.png", "image": "StickerAerie",
+     "sparkles": [(0.22, 0.26, 0.055), (0.38, 0.12, 0.028), (0.57, 0.2, 0.022), (0.945, 0.26, 0.045), (0.95, 0.8, 0.028),
+                  (0.06, 0.9, 0.028)]},
+]
+
+
+def picture_image(pic: dict, width: int = 2000, ss: int = 2):
+    """One picture sticker: the wordmark, its sparkles, and a white die-cut edge round both."""
+    from PIL import Image, ImageDraw, ImageFilter
+    here = os.path.dirname(os.path.abspath(__file__))
+    logo = Image.open(os.path.join(here, ART, pic["file"])).convert("RGBA")
+    logo = logo.crop(logo.getbbox())
+    w = width * ss
+    lw = int(w * 0.74)
+    lh = round(logo.height * lw / logo.width)
+    pad = int(w * 0.1)
+    h = lh + 2 * pad
+    art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    art.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), ((w - lw) // 2, pad))
+    d = ImageDraw.Draw(art)
+    for (x, y, size) in pic["sparkles"]:
+        cx, cy, r = x * w, y * h, size * w
+        d.polygon(star_pts(cx, cy, r, r * 0.24, 4, -math.pi / 2), fill=GOLD)
+        d.polygon(star_pts(cx, cy, r * 0.46, r * 0.11, 4, -math.pi / 2), fill="#FFF4CC")
+    grown = art.getchannel("A").filter(ImageFilter.GaussianBlur(w * 0.008)).point(lambda a: 255 if a > 10 else 0)
+    out = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    out.putalpha(grown.filter(ImageFilter.GaussianBlur(ss)))
+    out.alpha_composite(art)
+    return out.resize((width, h // ss), Image.LANCZOS)
+
+
+def write_pictures() -> list[str]:
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    os.makedirs(os.path.join(root, STICKER_DIR), exist_ok=True)
+    made = []
+    for pic in PICTURES:
+        path = os.path.join(root, STICKER_DIR, pic["image"] + ".png")
+        picture_image(pic).save(path, optimize=True)
+        made.append(path)
+    return made
+
+
 def sticker_list() -> list[dict]:
     """Every sticker: the fifty Christmas ones in the picker's order (plus the frames' own), then the cheeky pack."""
     S = []
 
     def add(key, title, shapes, edge=WHITE, pack="christmas"):
-        S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY, "pack": pack})
+        S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY, "pack": pack,
+                  "image": ""})
 
     def cheeky(key, title, shapes, edge=WHITE):
         add(key, title, shapes, edge, "cheeky")
@@ -883,6 +943,9 @@ def sticker_list() -> list[dict]:
     cheeky("peach", "Peach", peach())
     cheeky("cherries", "Cherries", cherries())
     cheeky("handcuffs", "Fuzzy Handcuffs", handcuffs())
+    for pic in PICTURES:                    # the pack opens with the wordmarks
+        S.insert(len(S) - 22, {"key": pic["key"], "title": pic["title"], "edge": "", "shapes": [], "listed": True,
+                               "pack": "cheeky", "image": pic["image"]})
     return S
 
 
@@ -1052,6 +1115,12 @@ def _dashed(d, pts, w, dash, rgba):
 
 def sticker_image(st: dict, side: int = 256, edge: bool = True, ss: int = 3):
     from PIL import Image
+    if st.get("image"):
+        pic = picture_image(next(p for p in PICTURES if p["image"] == st["image"]), 800)
+        pic.thumbnail((side, side), Image.LANCZOS)
+        img = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+        img.alpha_composite(pic, ((side - pic.width) // 2, (side - pic.height) // 2))
+        return img
     n = side * ss
     img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     half = n / 2 * FIT
@@ -1244,7 +1313,7 @@ def _round(shapes):
 def data() -> dict:
     return {"edge": EDGE, "fit": FIT,
             "stickers": [{"key": s["key"], "title": s["title"], "edge": s["edge"], "listed": s["listed"],
-                          "pack": s["pack"], "shapes": _round(s["shapes"])} for s in sticker_list()],
+                          "pack": s["pack"], "image": s["image"], "shapes": _round(s["shapes"])} for s in sticker_list()],
             "frames": frame_list()}
 
 
@@ -1265,6 +1334,10 @@ def main() -> None:
         with open(path, "w", encoding="utf-8") as f:
             f.write(swift_source())
         print(f"wrote {path} ({len(stickers)} stickers, {len(frames)} frames)")
+        return
+    if "--pictures" in sys.argv:
+        for path in write_pictures():
+            print("wrote", path)
         return
     if "--sheet" in sys.argv:
         from PIL import Image, ImageDraw

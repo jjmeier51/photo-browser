@@ -466,8 +466,11 @@ actions the app makes no network calls.
   bundled (`PhotoBrowser/Fonts/`, licences beside them — keep that file) and registered at run time
   (`TextRender.festiveReady`); 24 ready-made greetings and five Christmas text effects (`TextEffect.festive`).
   The same generator holds the **Cheeky pack** (22: bras, thongs, kisses, sparkles… — a sticker's `pack` field,
-  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`); original drawings only — **no brand logos or
-  other companies' characters go in the app**.
+  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`). It opens with four **wordmark stickers**
+  (Victoria's Secret ×2, PINK, Aerie — the owner's request, private use): pictures, not drawings — a sticker's
+  `image` names a PNG in `PhotoBrowser/Stickers/`, made by `python3 mac/christmas_art.py --pictures` from
+  `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **Take both folders out before the app is ever
+  given to anyone else; no other companies' characters or artwork go in.**
 - **Add from MEGA** — "Add from MEGA…" downloads the media inside a public
   `mega.nz/folder/…` link into a subfolder of the current folder, preserving
   structure. Pure-Swift implementation of MEGA's encrypted client protocol (no
