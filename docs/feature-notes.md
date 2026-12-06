@@ -7574,6 +7574,37 @@ to bring into step doesn't ask. Order of a run (`performLocalSync`): conflict re
 name, then renamed; dates kept) → (Sync) copies and removals here → metadata → `refusals.json` /
 `folder-info.json` → manifest and bases → `syncDriveTags()`.
 
+### 13.3a Nothing leaves the drive without being shown first (Dec 6, later the same day)
+
+**Asked for:** "before EVER deleting something from the SSD when sync'ing, confirm with the user first. Show them
+everything that you are deleting and explain to them why they are being deleted."
+
+A plan that would take **anything** off the drive never gets the short question. It gets `LocalSyncReview`, a
+sheet that lists every such item — one row each, never a count — with its path, its size and **why**
+(`LocalSync.explain`, from what is actually known):
+
+| what is known | what the row says |
+|---|---|
+| the photo is in the local root's `refusals.json` (`refusedPhotos`) | "You marked it “Not Harper Murray” on this iPhone, which takes it out of her folder." |
+| it is in this iPhone's Recently Deleted (`Library.trash`) | "You deleted it on this iPhone on <date>…" |
+| a file new locally has its size and time | "It was moved or renamed on this iPhone to “…”. That copy goes to the drive under its new name; this one would go." |
+| a whole folder is gone locally, nothing in it changed on the drive | says so, with the number of files — and a list that opens onto every file in it |
+| it was edited locally | under its own heading, "Older versions that would be replaced": the drive's older version makes way |
+| none of these | only what is certain: "It is no longer in the local copy — deleted, moved or renamed on this iPhone since the last sync (<date>)." |
+
+Every row has a tick (all on to begin with; Tick All / Untick All). The answers are **Remove N from the Drive and
+Continue** (the ticked ones, to the drive's Recently Deleted — never further), **Continue Without Removing
+Anything** (the rest of the sync goes ahead), or **Cancel**. The sheet can't be swiped away, and closing it any
+other way counts as Cancel.
+
+It is enforced where the removing is done, not just in the screens: `performLocalSync(_:removing:)` has no
+default — it takes the set of paths agreed to and sends nothing else to Recently Deleted. A caller that hasn't
+shown the sheet passes `[]`. What isn't agreed to stays on the drive untouched, keeps its place in the old
+manifest (so it isn't mistaken for something new), and is asked about again at the next sync.
+
+Not a deletion, and said in the "rest of this sync" line instead: a downloader's record both sides added to is
+rewritten on the drive as the two joined.
+
 ### 13.4 Metadata
 
 The app's notes live in `Library`, keyed by absolute path — so both sides' notes are in the same stores, under two

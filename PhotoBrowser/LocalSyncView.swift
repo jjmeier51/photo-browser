@@ -7,20 +7,22 @@ import SwiftUI
 extension Library {
     /// Compares the two sides of `folder` (a folder of the open drive), then either hands the plan to `ask`
     /// for a yes — when files would be copied, replaced or removed — or, when only the notes differ, brings
-    /// them into step at once.
+    /// them into step at once (no file is touched then, so nothing can leave the drive: `removing: []`).
     func startLocalSync(of folder: URL, mode: LocalSync.Mode, ask: @escaping (LocalSync.Plan) -> Void) {
         Task {
             guard let plan = await prepareLocalSync(of: folder, mode: mode) else { return }
             if plan.hasFileChanges {
                 ask(plan)
             } else {
-                await performLocalSync(plan)
+                await performLocalSync(plan, removing: [])
             }
         }
     }
 }
 
-/// Says what a sync is about to do — in files and sizes — and does it on a yes.
+/// Says what a sync is about to do — in files and sizes — and does it on a yes. **A run that would take
+/// anything off the drive never gets the short question**: it gets `LocalSyncReview`, which lists every such
+/// item with the reason and removes only the ones left ticked.
 struct LocalSyncPrompt: ViewModifier {
     @Environment(Library.self) private var library
     @Binding var plan: LocalSync.Plan?
@@ -31,17 +33,171 @@ struct LocalSyncPrompt: ViewModifier {
         return plan.isNew ? "Keep “\(plan.pair.name)” on This iPhone?" : "Sync “\(plan.pair.name)”?"
     }
 
+    /// The plan, when nothing in it leaves the drive (the short question will do)…
+    private var harmless: LocalSync.Plan? {
+        guard let plan, plan.removals.isEmpty, plan.driveTrash.isEmpty, plan.driveReplaces.isEmpty else { return nil }
+        return plan
+    }
+    /// …and when something does (the review).
+    private var needsReview: Binding<LocalSync.Plan?> {
+        Binding(get: {
+            guard let plan, harmless == nil else { return nil }
+            return plan
+        }, set: { if $0 == nil { plan = nil } })
+    }
+
     func body(content: Content) -> some View {
-        content.alert(title, isPresented: Binding(get: { plan != nil }, set: { if !$0 { plan = nil } }),
-                      presenting: plan) { chosen in
-            Button(chosen.mode == .retrieve ? "Retrieve" : "Sync") {
-                plan = nil
-                Task { await library.performLocalSync(chosen) }
+        content
+            .alert(title, isPresented: Binding(get: { harmless != nil }, set: { if !$0 { plan = nil } }),
+                   presenting: harmless) { chosen in
+                Button(chosen.mode == .retrieve ? "Retrieve" : "Sync") {
+                    plan = nil
+                    Task { await library.performLocalSync(chosen, removing: []) }
+                }
+                Button("Cancel", role: .cancel) { plan = nil }
+            } message: { chosen in
+                Text(chosen.summary)
             }
-            Button("Cancel", role: .cancel) { plan = nil }
-        } message: { chosen in
-            Text(chosen.summary)
+            .sheet(item: needsReview) { chosen in
+                LocalSyncReview(plan: chosen) { approved in
+                    plan = nil
+                    if let approved {
+                        Task { await library.performLocalSync(chosen, removing: approved) }
+                    }
+                }
+            }
+    }
+}
+
+/// **Before anything is removed from the drive**: every item a sync would take off it, each with why, each
+/// with a tick that can be taken off. Nothing here has happened yet. The choices are: remove the ticked ones
+/// (to the drive's Recently Deleted, never further) and carry on; carry on and remove nothing; or cancel the
+/// whole sync. `done` gets the paths agreed to — an empty set for "remove nothing" — or nil for Cancel.
+struct LocalSyncReview: View {
+    let plan: LocalSync.Plan
+    let done: (Set<String>?) -> Void
+
+    @State private var ticked: Set<String>
+    @State private var answered = false
+
+    init(plan: LocalSync.Plan, done: @escaping (Set<String>?) -> Void) {
+        self.plan = plan
+        self.done = done
+        _ticked = State(initialValue: Set(plan.removals.map(\.rel)))
+    }
+
+    private var deletions: [LocalSync.Removal] { plan.removals.filter { !$0.replaced } }
+    private var replacements: [LocalSync.Removal] { plan.removals.filter { $0.replaced } }
+    private var tickedBytes: Int64 { plan.removals.filter { ticked.contains($0.rel) }.reduce(Int64(0)) { $0 + $1.size } }
+
+    private func answer(_ approved: Set<String>?) {
+        guard !answered else { return }
+        answered = true
+        done(approved)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("This sync would take the items below off the drive. Nothing has been removed yet. Each says why; untick any you want to keep.")
+                        .font(.subheadline)
+                    Text("Whatever is removed goes to the drive's Recently Deleted, where it can be put back for 30 days — never straight to nothing.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !deletions.isEmpty {
+                    Section("Would be removed from the drive (\(deletions.count))") {
+                        ForEach(deletions) { rows($0) }
+                    }
+                }
+                if !replacements.isEmpty {
+                    Section("Older versions that would be replaced (\(replacements.count))") {
+                        ForEach(replacements) { rows($0) }
+                    }
+                }
+                Section("The rest of this sync") {
+                    Text(plan.describe(removals: false))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Button(role: .destructive) {
+                        answer(ticked)
+                    } label: {
+                        Label(ticked.isEmpty ? "Nothing Is Ticked"
+                              : "Remove \(ticked.count) from the Drive (\(tickedBytes.sizeString)) and Continue",
+                              systemImage: "trash")
+                    }
+                    .disabled(ticked.isEmpty)
+                    Button {
+                        answer([])
+                    } label: {
+                        Label("Continue Without Removing Anything", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } footer: {
+                    Text("Anything left on the drive stays exactly as it is, and you'll be asked about it again at the next sync.")
+                }
+            }
+            .navigationTitle(plan.mode == .retrieve ? "Before Retrieving" : "Before Syncing")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { answer(nil) }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(ticked.count == plan.removals.count ? "Untick All" : "Tick All") {
+                        ticked = ticked.count == plan.removals.count ? [] : Set(plan.removals.map(\.rel))
+                    }
+                }
+            }
         }
+        .interactiveDismissDisabled()           // it is answered with a button, not by a stray swipe
+        .onDisappear { answer(nil) }
+    }
+
+    /// An item's row — and, for a folder, a list that opens onto every file in it (rows of the list
+    /// itself, so a folder of thousands costs nothing until it's opened, and then only what's on screen).
+    @ViewBuilder
+    private func rows(_ item: LocalSync.Removal) -> some View {
+        row(item)
+        if item.folder, !item.contents.isEmpty {
+            DisclosureGroup("Everything in “\(item.name)” (\(item.contents.count))") {
+                ForEach(item.contents, id: \.self) { inner in
+                    Text(inner).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
+        }
+    }
+
+    private func row(_ item: LocalSync.Removal) -> some View {
+        let on = ticked.contains(item.rel)
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if on { ticked.remove(item.rel) } else { ticked.insert(item.rel) }
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(on ? Color.red : Color.secondary)
+                        .font(.title3)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(item.name, systemImage: item.folder ? "folder.fill" : "doc")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(item.rel + " · " + item.size.sizeString)
+                            .font(.caption2).foregroundStyle(.secondary)
+                        Text(item.reason)
+                            .font(.footnote).foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(on ? (item.replaced ? "Will be replaced." : "Will be removed.") : "Will be kept on the drive.")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(on ? Color.red : Color.green)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(item.name). \(item.reason) \(on ? "Ticked: will be removed." : "Not ticked: will be kept.")")
+        }
+        .padding(.vertical, 3)
     }
 }
 

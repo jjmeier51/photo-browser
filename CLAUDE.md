@@ -446,7 +446,11 @@ actions the app makes no network calls.
   `restoreMetadata`: a new path-keyed store goes in both** — then `syncDriveTags()` carries it into the Mac's shared
   files. `refusals.json` / `folder-info.json` are merged file to file (`mergeRootRecord`). Covers, item thumbnails
   and "Videos at the Top" go by their stamps (`syncChosenPictures`). Thumbnails need no copying (the cache key is
-  parent + name + mtime + size — keep a copy's dates). **Keep the guards**: a scan that fails stops the run, a
+  parent + name + mtime + size — keep a copy's dates). **Nothing is removed from the drive without being shown and agreed to (§13.3a)**:
+  a plan with removals goes to `LocalSyncReview` — every item listed with its reason (`LocalSync.explain`), each with
+  a tick — and `performLocalSync(_:removing:)` trashes only the paths it is handed (no default; `[]` from any caller
+  that hasn't shown the sheet). Never add a path to the drive's Recently Deleted from a sync any other way.
+  **Keep the guards**: a scan that fails stops the run, a
   vanished local copy means "no base" (never "all deleted"), nothing leaves the drive except via Recently Deleted,
   a failed step keeps its old manifest entry. `rekeyRootIfRemounted` remembers the last path per root
   (`LocalSync.rootID`).

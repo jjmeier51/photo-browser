@@ -42,6 +42,14 @@ import UIKit
 /// thumbnails, and the other way round. (`Thumbnailer.duplicateThumbnails` covers the copies whose time
 /// drifted.) Capture dates and media specs are duplicated for the same reason.
 ///
+/// **Nothing is removed from the drive without being shown and agreed to.** A run that would take anything
+/// off the drive — a file deleted here, a folder, the older version of a file edited here — first shows
+/// `LocalSyncReview`: every such item, one row each, with the reason (`explain`: deleted here on a date, marked
+/// "Not Her", moved or renamed to another name, edited here…), each with a tick. Only the ticked ones go, and
+/// only to Recently Deleted; `performLocalSync(_:removing:)` removes nothing that isn't in the set it is
+/// handed, so there is no way to it that skips the sheet. What is left unticked stays on the drive and is
+/// asked about again next time.
+///
 /// **What is deliberately careful.** A side that can't be read in full stops the run before anything is
 /// changed (a half-listed folder would look like deletions). A pair whose local copy has vanished is treated
 /// as new, not as "everything was deleted". Nothing is ever replaced or removed on the drive except through
@@ -263,6 +271,20 @@ nonisolated enum LocalSync {
         let to: String
     }
 
+    /// One thing a run would take off the drive (into its Recently Deleted), and **why** — what the review
+    /// sheet lists, one row each, before anything is removed. Nothing leaves the drive that isn't one of
+    /// these, shown and agreed to (`performLocalSync(_:removing:)`).
+    struct Removal: Sendable, Identifiable, Hashable {
+        let rel: String                 // its path inside the synced folder
+        let folder: Bool
+        let replaced: Bool              // an older version making way for the one edited here (not a deletion)
+        let size: Int64
+        let reason: String              // in the person's words
+        let contents: [String]          // a folder's files, each by its path inside the synced folder
+        var id: String { rel }
+        var name: String { (rel as NSString).lastPathComponent }
+    }
+
     /// What a run will do, worked out before anything is touched (and shown to the person first).
     struct Plan: Sendable, Identifiable {
         let id = UUID()
@@ -292,6 +314,8 @@ nonisolated enum LocalSync {
         var bytesToDrive: Int64 = 0
         var bytesToLocal: Int64 = 0
         var mismatched: [String] = []           // a file on one side, a folder on the other: left alone
+        /// Everything `driveTrash` and `driveReplaces` would take off the drive, each with its reason (`explain`).
+        var removals: [Removal] = []
 
         var changesDrive: Bool {
             !(driveFolders.isEmpty && driveCopies.isEmpty && driveReplaces.isEmpty && driveTrash.isEmpty && conflicts.isEmpty
@@ -303,19 +327,26 @@ nonisolated enum LocalSync {
         var hasFileChanges: Bool { changesDrive || changesLocal }
 
         /// What it will do, in the person's words — the text of the confirmation.
-        var summary: String {
+        var summary: String { describe(removals: true) }
+
+        /// The same, with or without what would leave the drive — the review sheet lists those itself, one by
+        /// one, and says only the rest in a sentence.
+        func describe(removals: Bool) -> String {
             func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
             var drive: [String] = []
             let added = driveCopies.count + conflicts.count
             if added > 0 { drive.append("add \(count(added, "new file", "new files")) (\(bytesToDrive.sizeString))") }
-            if !driveReplaces.isEmpty {
+            if removals, !driveReplaces.isEmpty {
                 drive.append("replace \(count(driveReplaces.count, "file", "files")) edited here (the drive's versions go to Recently Deleted)")
             }
-            if !driveTrash.isEmpty {
+            if removals, !driveTrash.isEmpty {
                 drive.append("move \(count(driveTrash.count, "item", "items")) deleted here to the drive's Recently Deleted")
             }
             if !conflicts.isEmpty {
                 drive.append("keep both versions of \(count(conflicts.count, "file", "files")) changed on both sides")
+            }
+            if !recordJoins.isEmpty {
+                drive.append("bring \(count(recordJoins.count, "downloader record", "downloader records")) both sides added to into one")
             }
             if drive.isEmpty, !driveFolders.isEmpty { drive.append("add \(count(driveFolders.count, "new folder", "new folders"))") }
             var local: [String] = []
@@ -328,6 +359,84 @@ nonisolated enum LocalSync {
             lines.append("Tags, Favorites, captions and the other notes follow the same way.")
             return lines.joined(separator: "\n\n")
         }
+    }
+
+    /// Why each thing in `plan.driveTrash` / `plan.driveReplaces` would leave the drive — worked out from what
+    /// is known: the iPhone's own Recently Deleted (`trashedHere`: path inside the folder → when), a Not Her
+    /// decision (`refused`: path under the drive → whose folder), a file that turns up again under another
+    /// name, an edit. Where none of those says, it says only what is certain: it's no longer in the local copy.
+    static func explain(_ plan: Plan, trashedHere: [String: Double], refused: [String: String]) -> [Removal] {
+        func day(_ stamp: Double) -> String {
+            Date(timeIntervalSince1970: stamp).formatted(date: .abbreviated, time: .shortened)
+        }
+        let since = plan.pair.lastTouched > 0 ? " since the last sync (\(day(plan.pair.lastTouched)))" : ""
+        // A file that left one name and arrived at another: same size, same time, among the files new here.
+        var arrivals: [String: String] = [:]
+        for rel in plan.driveCopies {
+            guard let stat = plan.local[rel] else { continue }
+            let key = "\(stat.size)|\(Int(stat.modified))"
+            if arrivals[key] == nil { arrivals[key] = rel }
+        }
+        var out: [Removal] = []
+        for rel in plan.driveTrash {
+            guard let stat = plan.drive[rel] else { continue }
+            let underDrive = plan.pair.relative + "/" + rel
+            if stat.folder {
+                let prefix = rel + "/"
+                let inside = plan.drive.filter { $0.key.hasPrefix(prefix) && !$0.value.folder }
+                let bytes = inside.values.reduce(Int64(0)) { $0 + $1.size }
+                var why: String
+                if let when = trashedHere[rel] {
+                    why = "You deleted this folder on this iPhone on \(day(when))."
+                } else {
+                    why = "This folder is no longer in the local copy — it was deleted, moved or renamed on this iPhone\(since)."
+                }
+                why += " Nothing inside it has changed on the drive since then, so the whole folder (\(inside.count) file\(inside.count == 1 ? "" : "s")) would go."
+                out.append(Removal(rel: rel, folder: true, replaced: false, size: bytes, reason: why,
+                                   contents: inside.keys.sorted()))
+                continue
+            }
+            let why: String
+            let was = plan.base[rel] ?? stat
+            if let who = refused[underDrive] {
+                why = "You marked it “Not \(who)” on this iPhone, which takes it out of her folder."
+            } else if let when = trashedHere[rel] {
+                why = "You deleted it on this iPhone on \(day(when)) — it is in this iPhone's Recently Deleted."
+            } else if let to = arrivals["\(was.size)|\(Int(was.modified))"] {
+                why = "It was moved or renamed on this iPhone to “\(to)”. That copy goes to the drive under its new name; this one, under the old name, would go."
+            } else {
+                why = "It is no longer in the local copy — it was deleted, moved or renamed on this iPhone\(since)."
+            }
+            out.append(Removal(rel: rel, folder: false, replaced: false, size: stat.size, reason: why, contents: []))
+        }
+        for rel in plan.driveReplaces {
+            guard let stat = plan.drive[rel] else { continue }
+            var why = "You changed it on this iPhone"
+            if let mine = plan.local[rel], mine.modified > 0 { why += " (\(day(mine.modified)))" }
+            why += ". The drive still has the version from before; that older version would go, and the changed one takes its place."
+            out.append(Removal(rel: rel, folder: false, replaced: true, size: stat.size, reason: why, contents: []))
+        }
+        return out
+    }
+
+    /// Photos remembered as "not her" in a root's `refusals.json`, by where each was removed from (its path
+    /// under the root) → whose folder that was. Only for telling the person why a file is gone.
+    static func refusedPhotos(root: URL) -> [String: String] {
+        let file = MetadataBackup.driveBackupDirectory(root: root).appendingPathComponent(Refusals.fileName)
+        guard let data = try? Data(contentsOf: file),
+              let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let who = doc["who"] as? [String: Any] else { return [:] }
+        var out: [String: String] = [:]
+        for (key, value) in who {
+            guard let record = value as? [String: Any], let photos = record["photos"] as? [String: Any] else { continue }
+            let label = (record["label"] as? String) ?? key
+            for (_, photo) in photos {
+                guard let entry = photo as? [String: Any], let name = entry["name"] as? String else { continue }
+                let from = (entry["from"] as? String) ?? ""
+                out[from.isEmpty ? name : from + "/" + name] = label
+            }
+        }
+        return out
     }
 
     /// Compares the two sides with what they were when they last agreed (`base`) and decides, file by file,
@@ -720,6 +829,14 @@ extension Library {
                                               created: Date().timeIntervalSince1970)
         let localFolder = pair.localFolder
         let isNew = existing == nil
+        // What this iPhone's own Recently Deleted holds from the folder: path inside it → when it was deleted.
+        var trashedHere: [String: Double] = [:]
+        let localPrefix = localFolder.path + "/"
+        for item in trash where item.originalPath.hasPrefix(localPrefix) {
+            trashedHere[String(item.originalPath.dropFirst(localPrefix.count))] = item.deletedAt
+        }
+        let deletedHere = trashedHere
+        let localRoot = LocalSync.root
         let activity = beginActivity("Comparing “\(folder.lastPathComponent)”", indeterminate: true)
         let outcome = await Task.detached(priority: .userInitiated) { () -> Result<LocalSync.Plan, LocalSync.Failure> in
             do {
@@ -728,8 +845,13 @@ extension Library {
                 if FileManager.default.fileExists(atPath: localFolder.path) { local = try LocalSync.scan(localFolder) }
                 // A local copy that has vanished is a new pair — not "everything was deleted here".
                 let base = (isNew || local.isEmpty) ? [:] : LocalSync.manifest(of: pair.id)
-                return .success(LocalSync.plan(pair: pair, isNew: isNew || local.isEmpty, mode: mode, localFolder: localFolder,
-                                               driveFolder: folder, base: base, local: local, drive: drive))
+                var plan = LocalSync.plan(pair: pair, isNew: isNew || local.isEmpty, mode: mode, localFolder: localFolder,
+                                          driveFolder: folder, base: base, local: local, drive: drive)
+                if !(plan.driveTrash.isEmpty && plan.driveReplaces.isEmpty) {
+                    plan.removals = LocalSync.explain(plan, trashedHere: deletedHere,
+                                                      refused: LocalSync.refusedPhotos(root: localRoot))
+                }
+                return .success(plan)
             } catch let failure as LocalSync.Failure {
                 return .failure(failure)
             } catch {
@@ -755,7 +877,13 @@ extension Library {
 
     /// Carries out a plan: files first (the drive's side through Recently Deleted and `DriveWriter`), then the
     /// metadata, then the drive's shared records; and writes down what the two sides now agree on.
-    func performLocalSync(_ plan: LocalSync.Plan) async {
+    ///
+    /// **Nothing leaves the drive unless it is in `approved`** — the paths the person agreed to in the review
+    /// sheet, where every one was listed with its reason (`LocalSyncReview`). There is no default: a caller
+    /// that hasn't shown that sheet passes an empty set, and then nothing is removed or replaced on the drive.
+    /// What wasn't agreed to stays on the drive and keeps its place in the old manifest, so it is asked about
+    /// again next time rather than quietly dropped or quietly done.
+    func performLocalSync(_ plan: LocalSync.Plan, removing approved: Set<String>) async {
         guard let root = rootURL, !isLocalRoot, !waitingForDrive else { return }
         let both = plan.mode == .both
         let name = plan.pair.name
@@ -828,7 +956,10 @@ extension Library {
 
         // 2. What leaves the drive goes to its Recently Deleted: files deleted here, and the old versions of
         //    files edited here.
-        let leaving = plan.driveTrash + plan.driveReplaces
+        let wouldLeave = plan.driveTrash + plan.driveReplaces
+        let leaving = wouldLeave.filter { approved.contains($0) }
+        let declined = wouldLeave.filter { !approved.contains($0) }
+        for rel in declined { undone.insert(rel) }          // not agreed to: left exactly as it is on the drive
         var replaceable: [String] = []
         if !leaving.isEmpty {
             setActivity(activity, status: "Moving \(leaving.count) item\(leaving.count == 1 ? "" : "s") to Recently Deleted…")
@@ -969,6 +1100,7 @@ extension Library {
         }
         if sentCount > 0 { line += " \(sentCount) file\(sentCount == 1 ? "" : "s") went to the drive." }
         if trashed > 0 { line += " \(trashed) deleted here went to the drive's Recently Deleted." }
+        if !declined.isEmpty { line += " \(declined.count) item\(declined.count == 1 ? " was" : "s were") left on the drive, as you chose." }
         if stopped { line += " Stopped — the rest will go next time." }
         if !problems.isEmpty {
             let shown = problems.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
