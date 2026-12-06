@@ -722,9 +722,44 @@ def _hair_front(style, hair):
     return [ell(hair, 0, -0.41, 0.46, 0.19)]
 
 
+def _eye_shut(x):
+    """An eye closed in a wink: a curve with three lashes under it."""
+    out = [stroke(LACE, arc_pts(x, 0.02, 0.12, 0.25, math.pi - 0.25, 8), 0.045)]
+    for dx, a in ((-0.1, 2.3), (0.0, 1.57), (0.1, 0.85)):
+        px, py = x + dx, 0.12
+        out.append(stroke(LACE, [(px, py), (px + 0.07 * math.cos(a), py + 0.07 * math.sin(a))], 0.03))
+    return out
+
+
+def _eye_open(x, iris):
+    """An open eye with a lash line that flicks outward."""
+    sx = 1 if x > 0 else -1
+    return [ell(WHITE, x, 0.05, 0.105, 0.115), circle(iris, x + 0.005, 0.06, 0.078), circle(LACE, x + 0.005, 0.06, 0.04),
+            circle(WHITE, x - 0.025, 0.03, 0.024),
+            stroke(LACE, arc_pts(x, 0.07, 0.13, math.pi + (0.3 if sx > 0 else 0.25), 2 * math.pi - (0.25 if sx > 0 else 0.3), 8), 0.042),
+            stroke(LACE, [(x + sx * 0.11, 0.0), (x + sx * 0.18, -0.07)], 0.034)]
+
+
+def _eye_squeezed(x):
+    """An eye screwed shut in a laugh: a caret pointing at the nose."""
+    sx = 1 if x > 0 else -1
+    return [stroke(LACE, [(x + sx * 0.11, -0.04), (x - sx * 0.09, 0.05), (x + sx * 0.11, 0.13)], 0.045)]
+
+
+def _tongue_out(lip, lean=0.0):
+    """An open, laughing mouth with the tongue hanging out over the lower lip."""
+    mouth = [(0.19 * math.cos(a), 0.37 + 0.2 * math.sin(a)) for a in [math.pi * i / 14 for i in range(15)]]
+    return [poly("#7A1024", mouth), rr(WHITE, -0.13, 0.37, 0.13, 0.42, 0.02), stroke(lip, mouth + [mouth[0]], 0.04),
+            ell("#FF7096", 0.05 * lean, 0.56, 0.1, 0.14, 0.22 * lean),
+            stroke("#E04870", [(0.03 * lean, 0.49), (0.06 * lean, 0.62)], 0.022),
+            ell("#FFFFFF59", 0.05 * lean - 0.04, 0.6, 0.025, 0.04, 0.22 * lean)]
+
+
 def kiss_girl(skin, hair, back, front, iris="#4A7BD0", lip=HOT, tie=PINK, hearts=(HOT, PINK), blush="#FF8FAB80",
-              extras=(), mirror=False):
-    """A girl winking and blowing a kiss: one eye shut with lashes, the other open, puckered lips, hearts flying off."""
+              extras=(), mirror=False, mouth="kiss", eyes="wink", lean=1.0):
+    """A girl's face. As drawn first: winking and blowing a kiss — one eye shut with lashes, the other open,
+    puckered lips, hearts flying off. With `mouth="tongue"`: mouth open, tongue out, sparkles instead of hearts,
+    and `eyes` one of "wink", "open" (both) or "squeezed" (both screwed shut)."""
     out = _hair_back(back, hair, tie)
     if "horns" in extras:
         for sx in (-1, 1):
@@ -733,23 +768,23 @@ def kiss_girl(skin, hair, back, front, iris="#4A7BD0", lip=HOT, tie=PINK, hearts
     out += _hair_front(front, hair)
     if "headband" in extras:
         out.append(stroke(tie, arc_pts(0, 0.02, 0.6, math.pi + 0.62, 2 * math.pi - 0.62, 12), 0.08))
-    # the winking eye (left) and the open one (right)
-    out.append(stroke(LACE, arc_pts(-0.22, 0.02, 0.12, 0.25, math.pi - 0.25, 8), 0.045))
-    for dx, a in ((-0.1, 2.3), (0.0, 1.57), (0.1, 0.85)):
-        x, y = -0.22 + dx, 0.12
-        out.append(stroke(LACE, [(x, y), (x + 0.07 * math.cos(a), y + 0.07 * math.sin(a))], 0.03))
-    out += [ell(WHITE, 0.22, 0.05, 0.105, 0.115), circle(iris, 0.225, 0.06, 0.078), circle(LACE, 0.225, 0.06, 0.04),
-            circle(WHITE, 0.195, 0.03, 0.024),
-            stroke(LACE, arc_pts(0.22, 0.07, 0.13, math.pi + 0.3, 2 * math.pi - 0.25, 8), 0.042),
-            stroke(LACE, [(0.33, 0.0), (0.4, -0.07)], 0.034)]
+    if eyes == "open":
+        out += _eye_open(-0.22, iris) + _eye_open(0.22, iris)
+    elif eyes == "squeezed":
+        out += _eye_squeezed(-0.22) + _eye_squeezed(0.22)
+    else:                                       # the winking eye (left) and the open one (right)
+        out += _eye_shut(-0.22) + _eye_open(0.22, iris)
     if front != "bangs":
-        out += [stroke(hair, [(-0.33, -0.14), (-0.22, -0.18), (-0.11, -0.15)], 0.032),
-                stroke(hair, [(0.11, -0.2), (0.23, -0.25), (0.35, -0.2)], 0.032)]
+        left = [(-0.35, -0.2), (-0.23, -0.25), (-0.11, -0.2)] if eyes == "open" else [(-0.33, -0.14), (-0.22, -0.18), (-0.11, -0.15)]
+        out += [stroke(hair, left, 0.032), stroke(hair, [(0.11, -0.2), (0.23, -0.25), (0.35, -0.2)], 0.032)]
     if "freckles" in extras:
         for (x, y) in ((-0.3, 0.22), (-0.2, 0.25), (-0.25, 0.3), (0.3, 0.22), (0.2, 0.25), (0.25, 0.3), (0.0, 0.24)):
             out.append(circle("#C4764E", x, y, 0.017))
-    out += [circle(blush, -0.31, 0.31, 0.1), circle(blush, 0.31, 0.31, 0.1),
-            poly(lip, heart_pts(0, 0.47, 0.105)), circle("#FFFFFF80", -0.03, 0.44, 0.02)]
+    out += [circle(blush, -0.31, 0.31, 0.1), circle(blush, 0.31, 0.31, 0.1)]
+    if mouth == "tongue":
+        out += _tongue_out(lip, lean)
+    else:
+        out += [poly(lip, heart_pts(0, 0.47, 0.105)), circle("#FFFFFF80", -0.03, 0.44, 0.02)]
     if "mark" in extras:
         out.append(circle(LACE, 0.17, 0.4, 0.018))
     if "hoops" in extras:
@@ -771,8 +806,11 @@ def kiss_girl(skin, hair, back, front, iris="#4A7BD0", lip=HOT, tie=PINK, hearts
         out.append(circle(GOLD, 0.4, -0.44, 0.05))
     if "halo" in extras:
         out.append(stroke(GOLD, ellipse_pts(0, -0.9, 0.36, 0.09) + [(0.36, -0.9)], 0.065))
-    out += [poly(hearts[0], heart_pts(0.7, -0.14, 0.2)), poly(hearts[1], heart_pts(0.9, -0.56, 0.12)),
-            poly(hearts[0], heart_pts(0.56, 0.4, 0.085))]
+    if mouth == "tongue":
+        out += twinkle(GOLD, 0.8, -0.3, 0.17) + twinkle(hearts[1], 0.92, -0.66, 0.1) + [poly(hearts[0], heart_pts(0.8, 0.56, 0.09))]
+    else:
+        out += [poly(hearts[0], heart_pts(0.7, -0.14, 0.2)), poly(hearts[1], heart_pts(0.9, -0.56, 0.12)),
+                poly(hearts[0], heart_pts(0.56, 0.4, 0.085))]
     out += twinkle(GOLD, -0.8, -0.5, 0.14) + twinkle(GOLD, 0.92, 0.22, 0.1) + twinkle(GOLD, -0.86, 0.5, 0.08)
     return flip(out) if mirror else out
 
@@ -894,7 +932,7 @@ def garter():
 
 # ----------------------------------------------------------------------------- picture stickers (brand wordmarks)
 
-CHEEKY_DRAWN = 30                       # how many drawings the cheeky pack holds (the pictures go in before them)
+CHEEKY_DRAWN = 42                       # how many drawings the cheeky pack holds (the pictures go in before them)
 ART = "sticker_art"                     # beside this file: the pictures as fetched (see SOURCES.txt there)
 STICKER_DIR = "PhotoBrowser/Stickers"   # the finished stickers, which the app bundles
 
@@ -940,7 +978,8 @@ STAR_WAYS = [("scatter", "star4", ["#F2C14E"], 7), ("scatter", "star4", ["#FF6FA
 DRESSED = [("PLT", "PrettyLittleThing", "prettylittlething.png", ("Stars", "Hearts")),
            ("Asos", "ASOS", "asos.png", ("Stars", "Hearts")),
            ("VS", "Victoria's Secret", "victorias-secret-black.png", ("Hearts",)),
-           ("Aerie", "Aerie", "aerie.png", ("Hearts",))]
+           ("Aerie", "Aerie", "aerie.png", ("Hearts",)),
+           ("VSPink", "Victoria's Secret (Pink)", "victorias-secret-pink.png", ("Hearts",))]
 for _n, (_tag, _name, _file, _sets) in enumerate(DRESSED):
     for _set in _sets:
         for _i, _way in enumerate(HEART_WAYS if _set == "Hearts" else STAR_WAYS):
@@ -1095,6 +1134,33 @@ def write_pictures() -> list[str]:
     return made
 
 
+#: The girls: (key, name, how she looks). The first eight wink and blow a kiss; all twelve stick their tongues out.
+GIRLS = [
+    ("blonde", "Blonde", dict(skin="#FFDCC2", hair="#F2CF6B", back="waves", front="part", extras=("bow", "pearls"))),
+    ("redhead", "Redhead", dict(skin="#FFE0CC", hair="#C8502A", back="pigtails", front="part", iris="#3E9B5F", lip=RED,
+                                tie="#3FA7D6", hearts=(PINK, HOT), extras=("freckles",), mirror=True)),
+    ("bob", "Black Bob", dict(skin="#F3C6A5", hair=LACE, back="bob", front="bangs", iris="#7A5230", lip=RED, hearts=(RED, PINK),
+                              extras=("studs", "mark"))),
+    ("puffs", "Puffs", dict(skin="#8D5A3B", hair="#2A1A14", back="puffs", front="cap", iris="#3B2416", lip="#D81B60",
+                            blush="#E0607A80", extras=("hoops",), mirror=True)),
+    ("pink", "Pink Buns", dict(skin="#FFDCC2", hair="#FF8FC2", back="buns", front="bangs", iris="#8E5BD0", lip=HOT,
+                               hearts=(RED, "#B56BE0"), extras=("studs",))),
+    ("ponytail", "Ponytail", dict(skin="#D9A374", hair="#3B2416", back="ponytail", front="swept", iris="#5A3A1E", lip="#E0457B",
+                                  tie="#FFD166", blush="#F0708A80", extras=("hoops", "mark"), mirror=True)),
+    ("devil", "Little Devil", dict(skin="#FFE0CC", hair="#5B2A86", back="straight", front="part", iris="#C0283A", lip=DARK_RED,
+                                   hearts=(RED, DARK_RED), extras=("horns",))),
+    ("angel", "Angel", dict(skin="#C68E5F", hair="#7A4A22", back="long", front="swept", iris="#3E9B5F", lip=HOT, tie=WHITE,
+                            blush="#F0708A80", extras=("halo", "pearls", "flower"), mirror=True)),
+    ("brunette", "Brunette", dict(skin=NUDE, hair=HAIR, back="long", front="swept", iris="#7A5230", lip=HOT, extras=("hoops",))),
+    ("lilac", "Lilac Waves", dict(skin="#FFDCC2", hair="#B79CED", back="waves", front="bangs", iris="#2FA8C9", lip="#E0457B",
+                                  hearts=(HOT, "#B56BE0"), extras=("studs",), mirror=True)),
+    ("ginger", "Ginger Bob", dict(skin="#FFE0CC", hair="#E07B39", back="bob", front="swept", iris="#3E9B5F", lip=RED, tie=WHITE,
+                                  hearts=(RED, PINK), extras=("freckles", "flower"))),
+    ("headband", "Headband", dict(skin="#A8734A", hair=LACE, back="straight", front="part", iris="#3B2416", lip="#D81B60",
+                                  tie="#FFD166", blush="#E0607A80", extras=("hoops", "headband"), mirror=True)),
+]
+
+
 def sticker_list() -> list[dict]:
     """Every sticker: the fifty Christmas ones in the picker's order (plus the frames' own), then the cheeky pack."""
     S = []
@@ -1175,25 +1241,11 @@ def sticker_list() -> list[dict]:
     cheeky("lingerie-set", "Bra and Thong", lingerie_set())
     cheeky("garter", "Lace Garter", garter())
     cheeky("blowing-kiss", "Blowing a Kiss", blowing_kiss())
-    cheeky("wink-blonde", "Wink and a Kiss: Blonde", kiss_girl("#FFDCC2", "#F2CF6B", "waves", "part", extras=("bow", "pearls")))
-    cheeky("wink-redhead", "Wink and a Kiss: Redhead",
-           kiss_girl("#FFE0CC", "#C8502A", "pigtails", "part", iris="#3E9B5F", lip=RED, tie="#3FA7D6", hearts=(PINK, HOT),
-                     extras=("freckles",), mirror=True))
-    cheeky("wink-bob", "Wink and a Kiss: Black Bob",
-           kiss_girl("#F3C6A5", LACE, "bob", "bangs", iris="#7A5230", lip=RED, hearts=(RED, PINK), extras=("studs", "mark")))
-    cheeky("wink-puffs", "Wink and a Kiss: Puffs",
-           kiss_girl("#8D5A3B", "#2A1A14", "puffs", "cap", iris="#3B2416", lip="#D81B60", blush="#E0607A80",
-                     extras=("hoops",), mirror=True))
-    cheeky("wink-pink", "Wink and a Kiss: Pink Buns",
-           kiss_girl("#FFDCC2", "#FF8FC2", "buns", "bangs", iris="#8E5BD0", lip=HOT, hearts=(RED, "#B56BE0"), extras=("studs",)))
-    cheeky("wink-ponytail", "Wink and a Kiss: Ponytail",
-           kiss_girl("#D9A374", "#3B2416", "ponytail", "swept", iris="#5A3A1E", lip="#E0457B", tie="#FFD166", blush="#F0708A80",
-                     extras=("hoops", "mark"), mirror=True))
-    cheeky("wink-devil", "Wink and a Kiss: Little Devil",
-           kiss_girl("#FFE0CC", "#5B2A86", "straight", "part", iris="#C0283A", lip=DARK_RED, hearts=(RED, DARK_RED), extras=("horns",)))
-    cheeky("wink-angel", "Wink and a Kiss: Angel",
-           kiss_girl("#C68E5F", "#7A4A22", "long", "swept", iris="#3E9B5F", lip=HOT, tie=WHITE, blush="#F0708A80",
-                     extras=("halo", "pearls", "flower"), mirror=True))
+    for (key, name, look) in GIRLS[:8]:
+        cheeky(f"wink-{key}", f"Wink and a Kiss: {name}", kiss_girl(**look))
+    faces = ("wink", "open", "squeezed")
+    for i, (key, name, look) in enumerate(GIRLS):
+        cheeky(f"tongue-{key}", f"Tongue Out: {name}", kiss_girl(**look, mouth="tongue", eyes=faces[i % 3], lean=(1.0, -1.0, 0.0)[i % 3]))
     cheeky("kiss", "Kiss Mark", kiss_print(), BLUSH)
     cheeky("lips", "Glossy Lips", lips())
     cheeky("lipstick", "Lipstick", lipstick())
