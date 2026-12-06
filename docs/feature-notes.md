@@ -7632,8 +7632,26 @@ archives and Access Kardashian state (kept by name) aren't carried.
 Recently Deleted; the tag's removal crosses in the snapshot merge and from there into `shared-tags.json`; and
 `mergeRootRecord` lays the local `refusals.json`'s changes over the drive's (three-way, base in
 `.Photo Browser Sync/base-refusals.json`) — so Identify Players, Find Jersey Number and the downloader on the Mac
-know. `folder-info.json` goes the same way. (Her tag on *other copies elsewhere on the drive* is not taken off by
-a Retrieve — only where the decision was made.)
+know. `folder-info.json` goes the same way.
+
+**Her other copies on the drive (Dec 6, later).** Asked for: "A Not Her decided locally should take her copies
+off an SSD once the local folder is sync'd back to the SSD." Decided on the drive itself, `Library.notHer` takes
+her tag off every copy that carries it and removes the copies sitting in another of her folders; a decision made
+in the local root could only do that to the copies *there*. So when it comes back:
+
+- `LocalSync.newRefusals` — the pictures in the local root's `refusals.json` that neither the base nor the
+  drive's own file has: the decisions the drive hasn't heard of.
+- For each, the drive's files that carry her tag (`Library.tags`, any way it's written) are checked for the same
+  picture (`Refusals.copies`: picture length first, then the picture key — the test `notHer` uses).
+- **Her tag comes off every such copy** (`removeTag`, after the snapshot merge; from there into
+  `shared-tags.json` and the Mac).
+- **A copy in another folder of hers would be removed too** — and, being a removal from the drive, it is put in
+  the review sheet like any other (`LocalSync.adding` → a `Removal` with `outside`), with its reason: "It is the
+  same picture as one you marked “Not Harper Murray” on this iPhone, and it sits in another of her folders…".
+  Ticked, it goes to Recently Deleted; unticked, it stays — without her tag.
+
+It happens once: the run that carries the decision also brings the two `refusals.json` into step, so the next
+run finds nothing new. A sync that is cancelled changes nothing and finds them again.
 
 ### 13.5 Thumbnails
 

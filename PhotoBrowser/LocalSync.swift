@@ -31,7 +31,9 @@ import UIKit
 /// (`refusals.json` — Not Her — and `folder-info.json`) are merged the same way. The app's ordinary sync with
 /// the drive (`syncDriveTags`) then writes tags, labels, covers, birthdays and folder options into the files
 /// Photo Browser for Mac reads — which is how a favorite or a "not her" decided on the phone, offline, reaches
-/// the Mac.
+/// the Mac. A "not her" also reaches the *other copies* of that picture on the drive, as it would have had it
+/// been decided there (`newRefusals`, `adding`): her tag comes off each one that carries it, and a copy sitting
+/// in another of her folders is listed for removal with the rest.
 ///
 /// **Sync** does a Retrieve first — so nothing done locally is ever overwritten — and then makes the local copy
 /// match the drive: new and changed files come over, files deleted on the drive are removed locally, the
@@ -281,8 +283,31 @@ nonisolated enum LocalSync {
         let size: Int64
         let reason: String              // in the person's words
         let contents: [String]          // a folder's files, each by its path inside the synced folder
+        /// Set for a file **outside** the synced folder (a copy of a photo marked "not her", sitting in another
+        /// of her folders): where it is on the drive. `rel` is then "/" + its path under the drive.
+        var outside: String? = nil
         var id: String { rel }
         var name: String { (rel as NSString).lastPathComponent }
+        /// Where it is, as the row shows it: inside the synced folder, or (outside it) under the drive.
+        var shownPath: String { outside == nil ? rel : String(rel.dropFirst()) }
+    }
+
+    /// A "not her" decided in the local root that the drive hasn't heard of yet (`newRefusals`).
+    struct NewRefusal: Sendable {
+        let who: String                 // the record's key ("player:harper-murray")
+        let label: String               // "Harper Murray"
+        let tags: Set<String>           // her tag, every way it's written — folded
+        let photos: [Refusals.Photo]
+    }
+
+    /// A file on the drive that is the same picture as one marked "not her" locally and still carries her tag.
+    /// Her tag comes off it when the decision reaches the drive; one that sits in another of her folders would
+    /// also be removed — which, like every removal, is listed and agreed to first.
+    struct RefusedCopy: Sendable, Hashable {
+        let path: String
+        let label: String
+        let tags: [String]              // folded
+        let inHerFolder: Bool
     }
 
     /// What a run will do, worked out before anything is touched (and shown to the person first).
@@ -314,12 +339,15 @@ nonisolated enum LocalSync {
         var bytesToDrive: Int64 = 0
         var bytesToLocal: Int64 = 0
         var mismatched: [String] = []           // a file on one side, a folder on the other: left alone
-        /// Everything `driveTrash` and `driveReplaces` would take off the drive, each with its reason (`explain`).
+        /// Everything `driveTrash` and `driveReplaces` would take off the drive, each with its reason (`explain`)
+        /// — and the copies of "not her" photos in her other folders (`adding(_:to:driveRoot:)`).
         var removals: [Removal] = []
+        /// Copies, elsewhere on the drive, of photos marked "not her" locally: her tag comes off these.
+        var refusedCopies: [RefusedCopy] = []
 
         var changesDrive: Bool {
             !(driveFolders.isEmpty && driveCopies.isEmpty && driveReplaces.isEmpty && driveTrash.isEmpty && conflicts.isEmpty
-              && recordJoins.isEmpty)
+              && recordJoins.isEmpty && removals.isEmpty)
         }
         var changesLocal: Bool {
             !(localFolders.isEmpty && localCopies.isEmpty && localReplaces.isEmpty && localDeletes.isEmpty)
@@ -347,6 +375,10 @@ nonisolated enum LocalSync {
             }
             if !recordJoins.isEmpty {
                 drive.append("bring \(count(recordJoins.count, "downloader record", "downloader records")) both sides added to into one")
+            }
+            if !refusedCopies.isEmpty {
+                let who = Set(refusedCopies.map(\.label)).sorted().joined(separator: ", ")
+                drive.append("take the tag off \(count(refusedCopies.count, "other copy", "other copies")) of photos you marked not \(who)")
             }
             if drive.isEmpty, !driveFolders.isEmpty { drive.append("add \(count(driveFolders.count, "new folder", "new folders"))") }
             var local: [String] = []
@@ -417,6 +449,64 @@ nonisolated enum LocalSync {
             out.append(Removal(rel: rel, folder: false, replaced: true, size: stat.size, reason: why, contents: []))
         }
         return out
+    }
+
+    /// The "not her" decisions made in the local root since the two roots' `refusals.json` last agreed — the
+    /// ones the drive (and so the Mac) hasn't heard of. One the drive's own file already has is left out.
+    static func newRefusals(localRoot: URL, driveRoot: URL) -> [NewRefusal] {
+        func people(_ url: URL) -> [String: Any] {
+            guard let data = try? Data(contentsOf: url),
+                  let doc = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
+            return (doc["who"] as? [String: Any]) ?? [:]
+        }
+        func photos(_ who: [String: Any], _ key: String) -> [String: Any] {
+            ((who[key] as? [String: Any])?["photos"] as? [String: Any]) ?? [:]
+        }
+        let name = Refusals.fileName
+        let here = people(MetadataBackup.driveBackupDirectory(root: localRoot).appendingPathComponent(name))
+        guard !here.isEmpty else { return [] }
+        let was = people(records.appendingPathComponent("base-" + name))
+        let there = people(MetadataBackup.driveBackupDirectory(root: driveRoot).appendingPathComponent(name))
+        var out: [NewRefusal] = []
+        for (key, value) in here {
+            guard let record = value as? [String: Any] else { continue }
+            let known = Set(photos(was, key).keys).union(photos(there, key).keys)
+            var fresh: [Refusals.Photo] = []
+            for (picture, entry) in photos(here, key) where !known.contains(picture) {
+                let e = (entry as? [String: Any]) ?? [:]
+                fresh.append(Refusals.Photo(key: picture, length: (e["len"] as? NSNumber)?.intValue ?? 0,
+                                            name: (e["name"] as? String) ?? "", from: (e["from"] as? String) ?? ""))
+            }
+            guard !fresh.isEmpty else { continue }
+            let tags = Set(((record["tags"] as? [String]) ?? []).map { Refusals.fold($0) })
+            out.append(NewRefusal(who: key, label: (record["label"] as? String) ?? key, tags: tags, photos: fresh))
+        }
+        return out
+    }
+
+    /// Puts the copies found on the drive into a plan: all of them to have her tag taken off, and those in
+    /// another of her folders into `removals` — listed, with why, to be agreed to like any other removal. A
+    /// copy the plan is already removing (the photo in the synced folder itself) isn't listed twice.
+    static func adding(_ copies: [RefusedCopy], to plan: Plan, driveRoot: URL) -> Plan {
+        var p = plan
+        let folder = plan.driveFolder.path
+        let going = plan.driveTrash.map { folder + "/" + $0 }
+        func alreadyGoing(_ path: String) -> Bool {
+            going.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+        let rootPrefix = driveRoot.path + "/"
+        var seen = Set<String>()
+        for copy in copies where seen.insert(copy.path).inserted {
+            p.refusedCopies.append(copy)
+            guard copy.inHerFolder, !alreadyGoing(copy.path), copy.path.hasPrefix(rootPrefix) else { continue }
+            let rel = "/" + String(copy.path.dropFirst(rootPrefix.count))
+            let size = ((try? FileManager.default.attributesOfItem(atPath: copy.path))?[.size] as? NSNumber)?.int64Value ?? 0
+            let home = ((copy.path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+            let why = "It is the same picture as one you marked “Not \(copy.label)” on this iPhone, and it sits in another of her folders (“\(home)”) — so it would be removed too, as it is when you decide this on the drive itself. Her tag comes off it either way."
+            p.removals.append(Removal(rel: rel, folder: false, replaced: false, size: size, reason: why, contents: [],
+                                      outside: copy.path))
+        }
+        return p
     }
 
     /// Photos remembered as "not her" in a root's `refusals.json`, by where each was removed from (its path
@@ -858,21 +948,47 @@ extension Library {
                 return .failure(LocalSync.Failure(message: error.localizedDescription))
             }
         }.value
-        endActivity(activity)
-        switch outcome {
-        case .failure(let failure):
-            postNotice(title, failure.message + " Nothing was changed.")
+        guard case .success(var plan) = outcome else {
+            endActivity(activity)
+            if case .failure(let failure) = outcome { postNotice(title, failure.message + " Nothing was changed.") }
             return nil
-        case .success(let plan):
-            if plan.bytesToLocal > 0 {
-                let free = LocalSync.freeSpace()
-                if free > 0, plan.bytesToLocal + 500_000_000 > free {
-                    postNotice(title, "This needs \(plan.bytesToLocal.sizeString) on the iPhone and only \(free.sizeString) is free. Nothing was changed.")
-                    return nil
+        }
+        // "Not her" decided locally and not yet known to the drive: the same pictures elsewhere on the drive,
+        // still carrying her tag. (Looked for among the files that carry it, as `notHer` does on the drive.)
+        let fresh = await Task.detached(priority: .userInitiated) {
+            LocalSync.newRefusals(localRoot: localRoot, driveRoot: root)
+        }.value
+        if !fresh.isEmpty {
+            setActivity(activity, status: "Looking for other copies of photos marked not her…")
+            let rootPrefix = root.path + "/"
+            var found: [LocalSync.RefusedCopy] = []
+            for refusal in fresh {
+                let wanted = refusal.tags
+                let candidates: [URL] = tags.compactMap { path, list in
+                    guard path.hasPrefix(rootPrefix), list.contains(where: { wanted.contains(Refusals.fold($0)) }) else { return nil }
+                    return URL(fileURLWithPath: path)
+                }
+                guard !candidates.isEmpty else { continue }
+                let photos = refusal.photos
+                let copies = await Task.detached(priority: .userInitiated) {
+                    Refusals.copies(of: photos, among: candidates)
+                }.value
+                for url in copies {
+                    let hers = refusalPerson(forFolder: url.deletingLastPathComponent())?.who == refusal.who
+                    found.append(LocalSync.RefusedCopy(path: url.path, label: refusal.label, tags: wanted.sorted(), inHerFolder: hers))
                 }
             }
-            return plan
+            if !found.isEmpty { plan = LocalSync.adding(found, to: plan, driveRoot: root) }
         }
+        endActivity(activity)
+        if plan.bytesToLocal > 0 {
+            let free = LocalSync.freeSpace()
+            if free > 0, plan.bytesToLocal + 500_000_000 > free {
+                postNotice(title, "This needs \(plan.bytesToLocal.sizeString) on the iPhone and only \(free.sizeString) is free. Nothing was changed.")
+                return nil
+            }
+        }
+        return plan
     }
 
     /// Carries out a plan: files first (the drive's side through Recently Deleted and `DriveWriter`), then the
@@ -991,6 +1107,22 @@ extension Library {
             }
         }
 
+        // Copies of photos marked "not her" that sit in another of her folders: the ones agreed to go to the
+        // drive's Recently Deleted too (the rest stay where they are — only her tag comes off, in step 5).
+        let outside = plan.removals.filter { $0.outside != nil }
+        let outsideAgreed = outside.filter { approved.contains($0.rel) }
+        var copiesRemoved = 0
+        if !outsideAgreed.isEmpty {
+            let entries: [Entry] = outsideAgreed.compactMap { item in
+                guard let path = item.outside else { return nil }
+                let url = URL(fileURLWithPath: path)
+                return Entry(url: url, name: url.lastPathComponent, kind: classify(url: url, isDirectory: false),
+                             size: item.size, modified: .distantPast)
+            }
+            copiesRemoved = trashItems(entries, notify: false)
+        }
+        let copiesKept = outside.count - outsideAgreed.count
+
         // 3. Onto the drive: new folders, new files, and the edited files whose old versions made way.
         let newDriveFolders = plan.driveFolders
         let sendList = toDrive + replaceable
@@ -1048,6 +1180,25 @@ extension Library {
         // 5. The notes: tags, Favorites, captions, birthdays, highlights, downloader records…
         setActivity(activity, status: "Tags, Favorites and notes…", fraction: 1)
         syncLocalMetadata(pair: plan.pair, isNew: plan.isNew, local: localFolder, drive: driveFolder, both: both)
+        // "Not her", decided locally: her tag comes off every other copy of those pictures on the drive —
+        // what `notHer` does on the spot when the decision is made on the drive itself. (From here it goes
+        // into the drive's shared tag file, and so to the Mac.)
+        var untagged = 0
+        if !plan.refusedCopies.isEmpty {
+            var carrying: [String: [URL]] = [:]         // the tag as it is written → the copies carrying it
+            for copy in plan.refusedCopies {
+                let url = URL(fileURLWithPath: copy.path)
+                let hers = Set(copy.tags)
+                for tag in tags(for: url) where hers.contains(Refusals.fold(tag)) {
+                    carrying[tag, default: []].append(url)
+                }
+            }
+            var touched = Set<String>()
+            for (tag, urls) in carrying where removeTag(tag, from: urls) > 0 {
+                touched.formUnion(urls.map(\.path))
+            }
+            untagged = touched.count
+        }
 
         // 6. The drive's own records the app keeps no copy of: Not Her, and folders' links.
         let localRoot = LocalSync.root
@@ -1087,7 +1238,7 @@ extension Library {
             _ = await Thumbnailer.shared.duplicateThumbnails(from: driveFolder, to: localFolder)
             MetadataLoader.duplicateStores(fromStablePrefix: driveFolder.stableCacheID, toStablePrefix: localFolder.stableCacheID)
         }
-        if plan.changesDrive { contentDidChange() } else { contentDidChange(under: driveFolder) }
+        if plan.changesDrive || untagged > 0 { contentDidChange() } else { contentDidChange(under: driveFolder) }
         await syncDriveTags()
 
         var line: String
@@ -1100,7 +1251,10 @@ extension Library {
         }
         if sentCount > 0 { line += " \(sentCount) file\(sentCount == 1 ? "" : "s") went to the drive." }
         if trashed > 0 { line += " \(trashed) deleted here went to the drive's Recently Deleted." }
-        if !declined.isEmpty { line += " \(declined.count) item\(declined.count == 1 ? " was" : "s were") left on the drive, as you chose." }
+        if untagged > 0 { line += " Her tag came off \(untagged) other cop\(untagged == 1 ? "y" : "ies") of photos marked not her." }
+        if copiesRemoved > 0 { line += " \(copiesRemoved) of those, in her other folders, went to Recently Deleted." }
+        let kept = declined.count + copiesKept
+        if kept > 0 { line += " \(kept) item\(kept == 1 ? " was" : "s were") left on the drive, as you chose." }
         if stopped { line += " Stopped — the rest will go next time." }
         if !problems.isEmpty {
             let shown = problems.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")

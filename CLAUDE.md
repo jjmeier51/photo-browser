@@ -444,7 +444,11 @@ actions the app makes no network calls.
   first, then the local copy made to match. Metadata: `makeMetadataSnapshot(root: folder)` of each side merged three
   ways as JSON (`LocalSync.merged`, mine wins) and put back by `replaceMetadata` — **its list of stores mirrors
   `restoreMetadata`: a new path-keyed store goes in both** — then `syncDriveTags()` carries it into the Mac's shared
-  files. `refusals.json` / `folder-info.json` are merged file to file (`mergeRootRecord`). Covers, item thumbnails
+  files. `refusals.json` / `folder-info.json` are merged file to file (`mergeRootRecord`). **A Not Her decided
+  locally reaches her other copies on the drive at the sync that carries it** (`newRefusals` → `Refusals.copies`
+  among the drive's files carrying her tag): her tag comes off each, and one in another of her folders is listed in
+  the review to be removed (`LocalSync.adding`, a `Removal` with `outside`) — the same as `Library.notHer` does on
+  the drive, keep the two alike. Covers, item thumbnails
   and "Videos at the Top" go by their stamps (`syncChosenPictures`). Thumbnails need no copying (the cache key is
   parent + name + mtime + size — keep a copy's dates). **Nothing is removed from the drive without being shown and agreed to (§13.3a)**:
   a plan with removals goes to `LocalSyncReview` — every item listed with its reason (`LocalSync.explain`), each with
