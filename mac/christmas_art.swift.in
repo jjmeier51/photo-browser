@@ -208,6 +208,9 @@ nonisolated enum ChristmasArt {
         ctx.restoreGState()
     }
 
+    /// Shrunken pictures already made (the picker asks for each tile's again on every redraw, and there are dozens).
+    nonisolated(unsafe) private static let shrunk = NSCache<NSString, UIImage>()
+
     private static func pictureURL(_ name: String) -> URL? {
         Bundle.main.url(forResource: name, withExtension: "png")
             ?? Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "Stickers")
@@ -217,12 +220,16 @@ nonisolated enum ChristmasArt {
     /// picture in its own shape, its longer side no more than `side`.
     static func image(_ sticker: Sticker, side: CGFloat, edge: Bool = true) -> UIImage {
         if let name = sticker.image {
+            let cacheKey = "\(name)|\(Int(side))" as NSString
+            if let ready = shrunk.object(forKey: cacheKey) { return ready }
             guard let url = pictureURL(name), let picture = UIImage(contentsOfFile: url.path) else { return UIImage() }
             let longest = max(picture.size.width, picture.size.height) * picture.scale
             guard longest > side, longest > 0 else { return picture }
             let k = side / longest
             let small = CGSize(width: picture.size.width * picture.scale * k, height: picture.size.height * picture.scale * k)
-            return picture.preparingThumbnail(of: small) ?? picture
+            let made = picture.preparingThumbnail(of: small) ?? picture
+            shrunk.setObject(made, forKey: cacheKey)
+            return made
         }
         let fmt = UIGraphicsImageRendererFormat.default()
         fmt.opaque = false
@@ -559,10 +566,14 @@ struct ChristmasStickerPicker: View {
         NavigationStack {
             ScrollView {
                 if !pictures.isEmpty {
+                    Text("Logos").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding([.horizontal, .top])
                     LazyVGrid(columns: wideColumns, spacing: 14) {
                         ForEach(pictures) { tile($0, width: 150, height: 76, card: true) }
                     }
-                    .padding([.horizontal, .top])
+                    .padding(.horizontal)
+                    Text("Stickers").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding([.horizontal, .top])
                 }
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(drawings) { tile($0, width: 68, height: 68) }

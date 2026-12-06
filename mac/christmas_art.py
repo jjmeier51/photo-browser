@@ -927,11 +927,133 @@ PICTURES = [
     {"key": "logo-nordstrom", "title": "Nordstrom Logo", "file": "nordstrom.png", "image": "LogoNordstrom"},
 ]
 
+#: Six ways to dress a wordmark in hearts, and six in stars: (layout, glyph, colours, how many).
+HEART_WAYS = [("scatter", "heart", ["#E91E63", "#FF6FA8"], 7), ("scatter", "heart", ["#D62839", "#FF6B81"], 8),
+              ("row", "heart", ["#E91E63", "#FF6FA8"], 7), ("arch", "heart", ["#D62839", "#E91E63", "#FF6FA8"], 7),
+              ("confetti", "heart", ["#E91E63", "#FF6FA8", "#D62839", "#F2C14E", "#B56BE0"], 18),
+              ("flank", "heart", ["#E91E63", "#FF6FA8"], 2)]
+STAR_WAYS = [("scatter", "star4", ["#F2C14E"], 7), ("scatter", "star4", ["#FF6FA8", "#E91E63"], 7),
+             ("scatter", "star5", ["#F2C14E", "#FFD86B"], 7), ("row", "star5", ["#F2C14E"], 7),
+             ("arch", "star4", ["#F2C14E", "#FF6FA8"], 7),
+             ("confetti", "mix", ["#F2C14E", "#FF6FA8", "#B56BE0", "#4FC3F7"], 18)]
+#: The wordmarks that get them: (tag, name, file, which sets).
+DRESSED = [("PLT", "PrettyLittleThing", "prettylittlething.png", ("Stars", "Hearts")),
+           ("Asos", "ASOS", "asos.png", ("Stars", "Hearts")),
+           ("VS", "Victoria's Secret", "victorias-secret-black.png", ("Hearts",)),
+           ("Aerie", "Aerie", "aerie.png", ("Hearts",))]
+for _n, (_tag, _name, _file, _sets) in enumerate(DRESSED):
+    for _set in _sets:
+        for _i, _way in enumerate(HEART_WAYS if _set == "Hearts" else STAR_WAYS):
+            PICTURES.append({"key": f"logo-{_tag.lower()}-{_set.lower()}-{_i + 1}", "title": f"{_name} with {_set} {_i + 1}",
+                             "file": _file, "image": f"Deco{_tag}{_set}{_i + 1}", "deco": _way,
+                             "seed": 11 + 37 * _n + 5 * _i + (100 if _set == "Stars" else 0)})
+
+
+def _lighter(c: str, by: float = 0.7):
+    r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+    return tuple(round(v + (255 - v) * by) for v in (r, g, b)) + (255,)
+
+
+def _glyph(d, kind, cx, cy, r, colour, turn=0.0):
+    """A heart, a four-point sparkle or a five-point star, `r` from its middle to its edge."""
+    if kind == "heart":
+        ca, sa = math.cos(turn), math.sin(turn)
+        d.polygon([(cx + x * ca - y * sa, cy + x * sa + y * ca) for (x, y) in heart_pts(0, 0, r)], fill=colour)
+        if r > 20:
+            hx, hy = cx + (-0.4 * ca + 0.45 * sa) * r, cy + (-0.4 * sa - 0.45 * ca) * r
+            d.ellipse([hx - r * 0.2, hy - r * 0.13, hx + r * 0.2, hy + r * 0.13], fill=(255, 255, 255, 110))
+    elif kind == "star5":
+        d.polygon(star_pts(cx, cy, r, r * 0.45, 5, -math.pi / 2 + turn), fill=colour)
+        d.polygon(star_pts(cx, cy, r * 0.45, r * 0.2, 5, -math.pi / 2 + turn), fill=_lighter(colour, 0.45))
+    else:
+        d.polygon(star_pts(cx, cy, r, r * 0.24, 4, -math.pi / 2 + turn), fill=colour)
+        d.polygon(star_pts(cx, cy, r * 0.46, r * 0.11, 4, -math.pi / 2 + turn), fill=_lighter(colour))
+
+
+def _strewn(rng, mask, q, w, h, sizes, edge):
+    """Places for glyphs of these sizes that touch neither the wordmark nor each other, spread over the corners."""
+    placed = []
+    for i, r in enumerate(sizes):
+        for attempt in range(600):
+            if attempt in (250, 450):
+                r *= 0.85
+            x, y = rng.next(), rng.next()
+            if attempt < 250:
+                x, y = (i % 2 + x) / 2, ((i // 2) % 2 + y) / 2
+            cx, cy, m = x * w, y * h, r + edge
+            if cx - m < 0 or cx + m > w or cy - m < 0 or cy + m > h:
+                continue
+            g = r * 1.2 + edge * 1.5
+            if mask.crop((int((cx - g) / q), int((cy - g) / q), int((cx + g) / q) + 1, int((cy + g) / q) + 1)).getextrema()[1] > 0:
+                continue
+            if any(math.hypot(cx - px, cy - py) < (r + pr) * 1.2 + edge * 2 for (px, py, pr) in placed):
+                continue
+            placed.append((cx, cy, r))
+            break
+    return placed
+
+
+def dressed_image(pic: dict, width: int = 1600, ss: int = 2):
+    """A wordmark with hearts or stars round it — strewn clear of the letters, in a row beneath, in an arch
+    above, as confetti, or one large one at each end — and the white die-cut edge."""
+    from PIL import Image, ImageDraw, ImageFilter
+    layout, kind, colours, count = pic["deco"]
+    here = os.path.dirname(os.path.abspath(__file__))
+    logo = Image.open(os.path.join(here, ART, pic["file"])).convert("RGBA")
+    logo = logo.crop(logo.getbbox())
+    w = width * ss
+    lw = int(w * (0.62 if layout == "flank" else 0.7))
+    lh = round(logo.height * lw / logo.width)
+    top = int(w * (0.2 if layout == "arch" else 0.12))
+    bottom = int(w * (0.16 if layout == "row" else 0.12))
+    h = lh + top + bottom
+    art = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    art.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), ((w - lw) // 2, top))
+    rng, edge, q = Rand(pic["seed"]), w * 0.012, 8
+    marks = []                                  # (x, y, r, colour, glyph, turn)
+
+    def one(i, x, y, r, turn=0.0):
+        g = kind if kind != "mix" else ("star4", "star5")[i % 2]
+        marks.append((x, y, r, colours[i % len(colours)], g, turn))
+    if layout in ("scatter", "confetti"):
+        if layout == "scatter":
+            sizes = [0.046, 0.042, 0.036, 0.03, 0.026, 0.022, 0.018, 0.016][:count]
+        else:
+            sizes = [0.026 - 0.0008 * k for k in range(count)]
+        mask = art.getchannel("A").resize((w // q, h // q), Image.BILINEAR)
+        for i, (x, y, r) in enumerate(_strewn(rng, mask, q, w, h, [v * w for v in sizes], edge)):
+            one(i, x, y, r, (rng.next() - 0.5) * (0.7 if kind == "heart" else 0.5))
+    elif layout == "row":
+        for i in range(count):
+            one(i, w * (0.2 + 0.6 * i / (count - 1)), top + lh + w * 0.075, w * (0.034 if i % 2 == 0 else 0.022))
+    elif layout == "arch":
+        for i in range(count):
+            t = i / (count - 1)
+            one(i, w * (0.2 + 0.6 * t), top - w * (0.04 + 0.05 * math.sin(math.pi * t)), w * (0.022 + 0.016 * math.sin(math.pi * t)),
+                (t - 0.5) * 0.5 if kind == "heart" else 0.0)
+    else:                                       # flank: one large at each end, two small beside each
+        mid = top + lh / 2
+        for sx in (-1, 1):
+            at = lambda fx: w / 2 + sx * (w / 2 - w * fx)    # noqa: E731
+            one(0, at(0.095), mid, w * 0.062, sx * 0.18)
+            one(1, at(0.04), mid - w * 0.08, w * 0.018, -sx * 0.3)
+            one(1, at(0.155), mid + w * 0.075, w * 0.016, sx * 0.3)
+    d = ImageDraw.Draw(art, "RGBA")
+    for (x, y, r, c, g, turn) in marks:
+        _glyph(d, g, x, y, r, c, turn)
+    grown = art.getchannel("A").filter(ImageFilter.GaussianBlur(w * 0.008)).point(lambda a: 255 if a > 10 else 0)
+    out = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    out.putalpha(grown.filter(ImageFilter.GaussianBlur(ss)))
+    out.alpha_composite(art)
+    return out.resize((width, h // ss), Image.LANCZOS)
+
 
 def picture_image(pic: dict, width: int = 2000, ss: int = 2):
     """One picture sticker: the wordmark, its sparkles, and a white die-cut edge round both — or, for an entry
     without sparkles, the wordmark alone at `width` across with a hair of clear space round it."""
     from PIL import Image, ImageDraw, ImageFilter
+    if pic.get("deco"):
+        return dressed_image(pic, min(width, 1600), ss)
     here = os.path.dirname(os.path.abspath(__file__))
     logo = Image.open(os.path.join(here, ART, pic["file"])).convert("RGBA")
     logo = logo.crop(logo.getbbox())

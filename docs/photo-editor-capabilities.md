@@ -272,7 +272,7 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   `frame_image` and the Swift `drawFrame` do the same steps in the same order — change one, change
   the other. `scatter` layers share a tiny number generator (`Rand`) so both strew alike. Twelve more
   drawings exist only for frames to use (`FRAME_ONLY`).
-- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 30 drawings + 13 wordmarks): pink and black-lace bras, pink and red
+- **The Cheeky pack** (Stickers tab ▸ *Cheeky Stickers*, 30 drawings + 49 wordmark stickers): pink and black-lace bras, pink and red
   thongs, a bra-and-thong set, a lace garter, a girl blowing a kiss, a kiss mark, glossy lips, lipstick,
   a high heel, perfume, a striped shopping bag, a sparkle heart, gold and pink sparkle clusters, angel
   wings, a little devil heart, XOXO, a peach, cherries, fuzzy handcuffs. Same generator, same file: every
@@ -301,6 +301,15 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   English Wikipedia, enlarged. Most are black lettering, so the picker shows every picture on a pale
   card (its sheet is dark), and **on a dark photo they need the sticker's Glow or a lighter spot** —
   there are no white versions. A wide one goes on at half the photo's width, a square one at 0.28.
+- **Wordmarks dressed in hearts and stars** (36): PrettyLittleThing and ASOS with stars and with
+  hearts, Victoria's Secret and Aerie with hearts — six of each (`DRESSED` × `HEART_WAYS` /
+  `STAR_WAYS` in the generator, drawn by `dressed_image`, 1600 px across, white die-cut edge). The six
+  ways: strewn (two colourings; for stars also five-pointed), a row beneath, an arch above, confetti,
+  and — hearts only — one large heart at each end. Strewn ones are placed by `_strewn`, which keeps
+  every glyph clear of the letters and of each other, so they also land in a wordmark's own gaps; a
+  `seed` per sticker keeps a rebuild the same. Another brand or another way is one line in those
+  lists. The picker now heads the two parts "Logos" and "Stickers" and keeps the shrunken pictures
+  (`ChristmasArt.shrunk`) instead of reading 49 files again on every redraw.
 - **Eight more girls winking and blowing a kiss** (`kiss_girl` in the generator: skin, hair colour, a
   back-hair style — long, waves, bob, straight, pigtails, puffs, buns, ponytail — a fringe, eye and lip
   colours, and extras: bow, flower, hoops, studs, pearls, freckles, beauty mark, horns, halo; `mirror`
