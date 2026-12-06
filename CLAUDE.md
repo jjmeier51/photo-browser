@@ -472,7 +472,7 @@ actions the app makes no network calls.
   Lululemon, Nordstrom; plus 42 dressed in hearts / stars — `DRESSED` × `HEART_WAYS` / `STAR_WAYS`, six of each —
   the owner's request, private use): pictures, not drawings — a sticker's
   `image` names a PNG in `PhotoBrowser/Stickers/`, made by `python3 mac/christmas_art.py --pictures` from
-  `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **131 sayings** (`SAYINGS`, `saying_image`:
+  `mac/sticker_art/` (Wikimedia Commons' files, see `SOURCES.txt`). **147 sayings** (`SAYINGS`, `saying_image`:
   words in the bundled fonts, eight styles) are picture stickers too (`kind` "saying"); the picker switches between
   Stickers / Sayings / Logos and **its search field finds any sticker of any pack** (`ChristmasArt.search` over each
   sticker's `words`, made by `search_words` — add a line to `ALSO` for another word a sticker should be found by). Picture stickers are palette PNGs except the neon and gold sayings. **Sticker

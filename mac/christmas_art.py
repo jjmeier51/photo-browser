@@ -1302,8 +1302,25 @@ SAYINGS = [
     ("Spank Me", "Rye-Regular", "pop", "#A61B29", "", "heart", _REDS, 6),
     ("Naughty Girl", "Lobster-Regular", "retro", "#E91E63", "", "heart", _HEARTS, 6),
     ("Let's Go\nShopping", "Pacifico-Regular", "badge", "#FF6FA8", "#FFFFFF", "star4", _GOLDS, 6),
+    # sixteen more (Dec 6) — Mommy and Love Me are second looks
+    ("Do Me!", "Lobster-Regular", "pop", "#D62839", "", "heart", _REDS, 6),
+    ("Mommy", "Pacifico-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("I Need You", "BerkshireSwash-Regular", "neon", "#E91E63", "", "heart", _HEARTS, 5),
+    ("Clothing Review", "BerkshireSwash-Regular", "badge", _LILAC, "#FFFFFF", "star4", _GOLDS, 6),
+    ("In My Mouth", "KaushanScript-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Do Me Hard", "SpicyRice-Regular", "retro", "#D62839", "", "star5", _GOLDS, 6),
+    ("Boobs!", "SpicyRice-Regular", "candy", "#FF6FA8", "#E91E63", "heart", _HEARTS, 6),
+    ("Titties", "EmilysCandy-Regular", "outline", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("Love Me", "Pacifico-Regular", "neon", "#D62839", "", "heart", _REDS, 5),
+    ("Panty Try-On", "Lobster-Regular", "pop", _LILAC, "", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("G-String Girly", "KaushanScript-Regular", "pop", "#FF3D7F", "", "star4", _GOLDS, 6),
+    ("Girly Pop", "EmilysCandy-Regular", "pop", "#FF6FA8", "", "star4", ["#FF6FA8", "#B56BE0"], 6),
+    ("Cum Here", "Lobster-Regular", "retro", _CORAL, "", "heart", _HEARTS, 6),
+    ("Up My Butt\nPlease", "Pacifico-Regular", "pop", "#FF8A65", "", "heart", _HEARTS, 6),
+    ("Girlz Rule", "SpicyRice-Regular", "candy", _LILAC, "#E91E63", "star5", _GOLDS, 6),
+    ("DTF", "SpicyRice-Regular", "neon", _LILAC, "", "star4", [_LILAC, "#E6D6FF"], 5),
 ]
-assert len(SAYINGS) == 131 and len({s[:3] for s in SAYINGS}) == 131     # (the same words may come in two looks)
+assert len(SAYINGS) == 147 and len({s[:3] for s in SAYINGS}) == 147     # (the same words may come in two looks)
 
 
 def _darker(c: str, by: float = 0.38):
