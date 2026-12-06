@@ -1280,8 +1280,30 @@ SAYINGS = [
     ("Goddess", "GreatVibes-Regular", "gold", "", "", "star4", _GOLDS, 6),
     ("Iconic", "SpicyRice-Regular", "outline", "#1C1C1E", "", "star5", _GOLDS, 6),
     ("Stunning", "Parisienne-Regular", "script", _LILAC, "#E6D6FF", "star4", _GOLDS, 6),
+    # twenty-one more (Dec 6) — four of them second looks for sayings above
+    ("Do Me", "SpicyRice-Regular", "neon", "#E91E63", "", "heart", _HEARTS, 5),
+    ("Bend Me Over", "Lobster-Regular", "pop", "#D62839", "", "heart", _REDS, 6),
+    ("Make Love\nto Me", "GreatVibes-Regular", "script", "#D62839", "#FFC2D6", "heart", _REDS, 6),
+    ("Booty", "SpicyRice-Regular", "retro", "#FF8A65", "", "heart", _HEARTS, 6),
+    ("Big Boobies", "Lobster-Regular", "retro", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("How Do I Look?", "Lobster-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("How About\nLike This?", "KaushanScript-Regular", "pop", _AQUA, "", "star4", _GOLDS, 6),
+    ("Sexy and Cute", "Lobster-Regular", "candy", "#E91E63", _LILAC, "star4", _GOLDS, 6),
+    ("I Want You", "BerkshireSwash-Regular", "neon", "#D62839", "", "heart", _REDS, 5),
+    ("I Need You Now", "Pacifico-Regular", "pop", _LILAC, "", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("Do Me\nRight Here", "Rye-Regular", "retro", "#D62839", "", "star5", _GOLDS, 6),
+    ("Striptease", "Parisienne-Regular", "script", "#E91E63", "#FFC2D6", "star4", _GOLDS, 6),
+    ("Strip Show", "SpicyRice-Regular", "badge", "#1C1C1E", "#F2C14E", "star5", _GOLDS, 6),
+    ("Lovely", "Pacifico-Regular", "pop", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("Mommy", "EmilysCandy-Regular", "outline", _LILAC, "", "heart", [_LILAC, "#FF6FA8"], 6),
+    ("Daddy's Girl", "Lobster-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Yes Please", "SpicyRice-Regular", "candy", "#D62839", "#E91E63", "heart", _REDS, 6),
+    ("Oh Yes", "KaushanScript-Regular", "gold", "", "", "star4", _GOLDS, 6),
+    ("Spank Me", "Rye-Regular", "pop", "#A61B29", "", "heart", _REDS, 6),
+    ("Naughty Girl", "Lobster-Regular", "retro", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Let's Go\nShopping", "Pacifico-Regular", "badge", "#FF6FA8", "#FFFFFF", "star4", _GOLDS, 6),
 ]
-assert len(SAYINGS) == 110 and len({s[0] for s in SAYINGS}) == 110
+assert len(SAYINGS) == 131 and len({s[:3] for s in SAYINGS}) == 131     # (the same words may come in two looks)
 
 
 def _darker(c: str, by: float = 0.38):
