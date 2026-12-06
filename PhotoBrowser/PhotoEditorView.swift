@@ -93,6 +93,7 @@ struct PhotoEditorView: View {
     @State private var showStickerPicker = false
     @State private var showStickerFiles = false
     @State private var showChristmasStickers = false
+    @State private var showCheekyStickers = false
     @State private var showChristmasFrames = false
     @State private var frameKey: String?                      // the Christmas frame round the photo (nil: none)
     @State private var retouchStrokes: [RetouchStroke] = []   // object-removal brush strokes
@@ -1289,6 +1290,8 @@ struct PhotoEditorView: View {
             }
             .tint(.white)
 
+            // Three capsules don't fit a narrow iPhone side by side, so the row scrolls.
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 Button { showChristmasStickers = true } label: {
                     Label("Christmas Stickers", systemImage: "snowflake")
@@ -1298,6 +1301,17 @@ struct PhotoEditorView: View {
                 }
                 .sheet(isPresented: $showChristmasStickers) {
                     ChristmasStickerPicker { addChristmasSticker($0) }
+                }
+                Button { showCheekyStickers = true } label: {
+                    Label("Cheeky Stickers", systemImage: "heart.fill")
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.thinMaterial, in: Capsule())
+                }
+                .sheet(isPresented: $showCheekyStickers) {
+                    ChristmasStickerPicker(title: "Cheeky Stickers", stickers: ChristmasArt.cheeky) {
+                        addChristmasSticker($0)
+                    }
                 }
                 Button { showChristmasFrames = true } label: {
                     Label(frameKey.flatMap { ChristmasArt.frame($0)?.title } ?? "Christmas Frame",
@@ -1313,10 +1327,12 @@ struct PhotoEditorView: View {
                     }
                 }
             }
+            .padding(.horizontal, 12)
+            }
             .tint(.white)
 
             if stickers.isEmpty {
-                Text("Add an image (from Photos or your in-app folders) or a Christmas sticker, then drag to move and pinch to resize. Cut out an image's subject to drop just the person on top. A Christmas frame goes round the whole photo.")
+                Text("Add an image (from Photos or your in-app folders) or a drawn sticker (Christmas, Cheeky), then drag to move and pinch to resize. Cut out an image's subject to drop just the person on top. A Christmas frame goes round the whole photo.")
                     .font(.caption).foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(.horizontal)
             } else if let sel = stickers.first(where: { $0.id == selectedSticker }) {
@@ -1375,7 +1391,7 @@ struct PhotoEditorView: View {
         }
     }
 
-    /// One of the fifty Christmas stickers, placed like an imported image: drawn large from its shapes (so
+    /// One of the drawn stickers (Christmas or Cheeky pack), placed like an imported image: drawn large from its shapes (so
     /// it stays sharp when enlarged) and kept as PNG data, which is what the save re-reads.
     private func addChristmasSticker(_ sticker: ChristmasArt.Sticker) {
         let image = ChristmasArt.image(sticker, side: 1024)

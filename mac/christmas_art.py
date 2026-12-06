@@ -581,12 +581,223 @@ def teddy():
             rr(WHITE, -0.4, 0.11, 0.4, 0.15)]
 
 
+# ----------------------------------------------------------------------------- the cheeky pack's drawings
+
+PINK, HOT, BLUSH, LACE, NUDE, HAIR = "#FF6FA8", "#E91E63", "#FFC2D6", "#1C1C1E", "#F3C6A5", "#5A3420"
+
+
+def flip(shapes):
+    """The same drawing mirrored left to right."""
+    out = []
+    for (k, c, vals, *rest) in shapes:
+        if k == "circle":
+            out.append((k, c, [-vals[0], vals[1], vals[2]], *rest))
+        else:
+            out.append((k, c, [-v if i % 2 == 0 else v for i, v in enumerate(vals)], *rest))
+    return out
+
+
+def heart_pts(cx=0.0, cy=0.0, s=1.0, n=40):
+    pts = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        x = 16 * math.sin(t) ** 3
+        y = -(13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t))
+        pts.append((cx + s * x / 18, cy + s * (y / 18 - 0.06)))
+    return pts
+
+
+def twinkle(c, x, y, s):
+    return [poly(c, star_pts(x, y, s, s * 0.24, 4, -math.pi / 2))]
+
+
+def bra(c=PINK, trim=BLUSH, tie=HOT):
+    out = []
+    for sx in (-1, 1):
+        cup = [(sx * 0.04, 0.02)] + [(sx * (0.4 + 0.36 * math.cos(a)), 0.02 + 0.44 * math.sin(a))
+                                     for a in [math.pi * i / 14 for i in range(15)]][::-1] + [(sx * 0.62, -0.42)]
+        out.append(stroke(c, [(sx * 0.62, -0.4), (sx * 0.56, -0.96)], 0.06))
+        out.append(poly(c, cup))
+        out.append(stroke(trim, [(sx * 0.06, 0.0), (sx * 0.34, -0.2), (sx * 0.6, -0.4)], 0.07, 0.05))
+        out.append(ell("#FFFFFF40", sx * 0.34, 0.18, 0.12, 0.2, sx * 0.5))
+        out.append(stroke(c, [(sx * 0.74, 0.1), (sx * 0.98, 0.04)], 0.14))
+    out += put(bow(tie, tie), 0, 0.04, 0.14)
+    return out
+
+
+def thong(c=PINK, trim=BLUSH, tie=HOT):
+    band = [(-0.92, -0.42), (-0.5, -0.3), (0, -0.26), (0.5, -0.3), (0.92, -0.42)]
+    return [stroke(c, band, 0.12),
+            poly(c, [(-0.5, -0.3), (0.5, -0.3), (0.1, 0.78), (-0.1, 0.78)]),
+            stroke(trim, [(-0.86, -0.42), (-0.5, -0.31), (0, -0.27), (0.5, -0.31), (0.86, -0.42)], 0.05, 0.05),
+            poly("#FFFFFF33", [(-0.3, -0.2), (-0.08, -0.2), (-0.04, 0.4)])] + put(bow(tie, tie), 0, -0.28, 0.15)
+
+
+def lingerie_set():
+    return put(bra(), 0, -0.4, 0.62) + put(thong(), 0, 0.52, 0.56) + twinkle(GOLD, 0.78, -0.02, 0.16) + twinkle(GOLD, -0.8, 0.3, 0.12)
+
+
+def lips(c=RED, dark=DARK_RED, gloss=True):
+    upper = [(-0.92, 0.0), (-0.5, -0.4), (-0.18, -0.5), (0, -0.36), (0.18, -0.5), (0.5, -0.4), (0.92, 0.0),
+             (0.4, 0.0), (0, 0.07), (-0.4, 0.0)]
+    lower = [(-0.92, 0.0), (-0.4, 0.07), (0, 0.14), (0.4, 0.07), (0.92, 0.0), (0.56, 0.42), (0.2, 0.58), (-0.2, 0.58),
+             (-0.56, 0.42)]
+    out = [poly(c, upper), poly(c, lower), stroke(dark, [(-0.92, 0.0), (-0.4, 0.04), (0, 0.1), (0.4, 0.04), (0.92, 0.0)], 0.04)]
+    if gloss:
+        out += [ell("#FFFFFF73", 0.24, 0.34, 0.2, 0.07, -0.2), ell("#FFFFFF59", -0.3, -0.28, 0.14, 0.05, -0.5)]
+    return out
+
+
+def kiss_print():
+    out = lips(HOT, "#B0124A", gloss=False)
+    for x in (-0.5, -0.25, 0.0, 0.25, 0.5):
+        out.append(stroke("#FFFFFF59", [(x, -0.3 + abs(x) * 0.3), (x * 1.04, -0.1)], 0.035))
+        out.append(stroke("#FFFFFF59", [(x, 0.2), (x * 0.92, 0.46 - abs(x) * 0.2)], 0.035))
+    return out
+
+
+def blowing_kiss():
+    out = [ell(HAIR, 0, 0.0, 0.74, 0.86), ell(HAIR, -0.5, 0.52, 0.3, 0.44, 0.2), ell(HAIR, 0.5, 0.52, 0.3, 0.44, -0.2),
+           ell(NUDE, 0, 0.08, 0.5, 0.6),
+           poly(HAIR, [(-0.52, 0.0), (-0.4, -0.5), (0.1, -0.62), (0.52, -0.36), (0.5, 0.0), (0.3, -0.3), (-0.2, -0.36)]),
+           stroke(LACE, arc_pts(-0.22, 0.04, 0.12, 0.25, math.pi - 0.25, 8), 0.045),
+           stroke(LACE, arc_pts(0.22, 0.04, 0.12, 0.25, math.pi - 0.25, 8), 0.045)]
+    for sx in (-1, 1):
+        for dx, a in ((-0.1, 2.3), (0.0, 1.57), (0.1, 0.85)):
+            x, y = sx * 0.22 + dx, 0.14
+            out.append(stroke(LACE, [(x, y), (x + 0.07 * math.cos(a), y + 0.07 * math.sin(a))], 0.03))
+        out.append(circle("#FF8FAB80", sx * 0.3, 0.3, 0.1))
+        out.append(stroke(GOLD, ellipse_pts(sx * 0.52, 0.42, 0.07, 0.1) + [(sx * 0.52 + 0.07, 0.42)], 0.035))
+    out += [poly(HOT, heart_pts(0, 0.47, 0.1)), circle("#FFFFFF80", -0.03, 0.44, 0.02)]
+    out += [poly(HOT, heart_pts(0.66, -0.18, 0.2)), poly(PINK, heart_pts(0.86, -0.62, 0.13)), poly(HOT, heart_pts(0.5, -0.7, 0.09))]
+    out += twinkle(GOLD, -0.78, -0.56, 0.14) + twinkle(GOLD, 0.9, 0.2, 0.1)
+    return out
+
+
+def high_heel():
+    return [poly(RED, [(-0.92, 0.62), (-0.62, 0.3), (-0.2, 0.14), (0.3, -0.36), (0.66, -0.72), (0.86, -0.6), (0.72, -0.1),
+                       (0.4, 0.26), (-0.05, 0.56), (-0.6, 0.72)]),
+            poly(DARK_RED, [(0.6, -0.3), (0.84, -0.56), (0.8, 0.74), (0.7, 0.74)]),
+            poly("#F7D9C4", [(-0.56, 0.36), (-0.2, 0.22), (0.26, -0.24), (0.5, -0.5), (0.4, -0.12), (0.1, 0.24), (-0.2, 0.44)]),
+            stroke("#7A0F1C", [(-0.92, 0.66), (-0.6, 0.74), (-0.05, 0.6), (0.4, 0.3)], 0.04),
+            ell("#FFFFFF59", -0.6, 0.5, 0.16, 0.05, -0.4)] + twinkle(GOLD, -0.5, -0.4, 0.2) + twinkle(GOLD, -0.14, -0.66, 0.11)
+
+
+def lipstick():
+    return [rr("#D4AF37", -0.3, 0.14, 0.3, 0.94, 0.05), rr("#B8922A", -0.3, 0.14, 0.3, 0.3), rr(LACE, -0.24, -0.06, 0.24, 0.16),
+            poly(HOT, [(-0.19, -0.06), (-0.19, -0.58), (0.19, -0.86), (0.19, -0.06)]),
+            poly("#FFFFFF40", [(-0.13, -0.1), (-0.13, -0.56), (-0.03, -0.62), (-0.03, -0.1)]),
+            stroke("#FFFFFF66", [(-0.18, 0.4), (-0.18, 0.84)], 0.05)] + twinkle(GOLD, 0.56, -0.5, 0.2) + twinkle(GOLD, -0.6, -0.2, 0.13)
+
+
+def perfume():
+    return [rr("#D4AF37", -0.12, -0.9, 0.12, -0.66, 0.03), rr("#B8922A", -0.2, -0.68, 0.2, -0.5, 0.03),
+            rr(BLUSH, -0.56, -0.5, 0.56, 0.88, 0.16), rr("#FF8FBD", -0.46, 0.2, 0.46, 0.78, 0.1),
+            poly(HOT, heart_pts(0, -0.1, 0.24)), ell("#FFFFFF80", -0.36, -0.18, 0.06, 0.24),
+            stroke("#D4AF37", [(0.2, -0.78), (0.56, -0.86)], 0.04), circle(PINK, 0.68, -0.88, 0.13)] \
+        + twinkle(GOLD, 0.8, -0.34, 0.14) + twinkle(GOLD, -0.82, -0.7, 0.12)
+
+
+def sparkle_cluster(c, light):
+    return (twinkle(c, -0.1, 0.06, 0.74) + twinkle(light, -0.1, 0.06, 0.36) + twinkle(c, 0.62, -0.58, 0.34)
+            + twinkle(c, 0.6, 0.62, 0.24) + twinkle(c, -0.72, -0.66, 0.2) + [circle(c, -0.74, 0.58, 0.05), circle(c, 0.2, -0.84, 0.04)])
+
+
+def sparkle_heart():
+    return [poly(HOT, heart_pts(0, 0.04, 0.86)), poly(PINK, heart_pts(0, 0.02, 0.72)),
+            ell("#FFFFFF66", -0.34, -0.3, 0.16, 0.08, -0.6)] + twinkle(WHITE, 0.3, 0.0, 0.26) + twinkle(GOLD, 0.78, -0.66, 0.2) \
+        + twinkle(GOLD, -0.84, 0.4, 0.15) + twinkle(GOLD, -0.7, -0.74, 0.12)
+
+
+def angel_wings():
+    out = []
+    feathers = [(0.34, -0.1, 0.5, 0.17, -0.5), (0.4, 0.14, 0.52, 0.16, -0.22), (0.4, 0.38, 0.46, 0.15, 0.08), (0.32, 0.58, 0.36, 0.13, 0.36)]
+    side = []
+    for (x, y, rx, ry, a) in feathers:
+        side.append(ell("#CFE3F5", x + 0.02, y + 0.03, rx, ry, a))
+        side.append(ell(SNOW, x, y, rx, ry, a))
+    side.append(ell(SNOW, 0.12, 0.2, 0.14, 0.42, 0.1))
+    out += side + flip(side)
+    out += [stroke(GOLD, ellipse_pts(0, -0.66, 0.34, 0.1) + [(0.34, -0.66)], 0.07)]
+    out += twinkle(GOLD, 0.78, -0.62, 0.16) + twinkle(GOLD, -0.8, -0.5, 0.12)
+    return out
+
+
+def devil_heart():
+    return [poly(DARK_RED, [(-0.5, -0.46), (-0.74, -0.96), (-0.24, -0.62)]), poly(DARK_RED, [(0.5, -0.46), (0.74, -0.96), (0.24, -0.62)]),
+            stroke(DARK_RED, [(0.5, 0.5), (0.86, 0.66), (0.92, 0.3), (0.74, 0.12)], 0.06),
+            poly(DARK_RED, [(0.74, 0.12), (0.6, 0.0), (0.92, -0.06), (0.86, 0.24)]),
+            poly(RED, heart_pts(0, 0.1, 0.76)), ell("#FFFFFF59", -0.32, -0.2, 0.15, 0.07, -0.6),
+            stroke(LACE, arc_pts(-0.22, 0.02, 0.1, math.pi + 0.3, 2 * math.pi - 0.3, 6), 0.04),
+            stroke(LACE, arc_pts(0.22, 0.02, 0.1, math.pi + 0.3, 2 * math.pi - 0.3, 6), 0.04),
+            stroke(LACE, arc_pts(0, 0.2, 0.2, 0.4, math.pi - 0.4, 8), 0.045)]
+
+
+def peach():
+    return [ell("#FF9A76", -0.2, 0.14, 0.52, 0.62, 0.12), ell("#FFAE8A", 0.24, 0.14, 0.5, 0.62, -0.12),
+            ell("#FFC9A8", 0.36, -0.06, 0.2, 0.3, -0.3), stroke("#E86A4A", [(0.02, -0.4), (-0.06, 0.1), (0.04, 0.66)], 0.045),
+            stroke(BROWN, [(0.02, -0.44), (0.06, -0.72)], 0.06)] + _leaf(0.36, -0.7, 0.32, 0.5, -0.4, "#2A9A5E")
+
+
+def cherries():
+    return [stroke("#2B7A45", [(-0.42, 0.2), (-0.2, -0.4), (0.24, -0.82)], 0.05),
+            stroke("#2B7A45", [(0.46, 0.3), (0.4, -0.3), (0.24, -0.82)], 0.05)] + _leaf(0.52, -0.78, 0.3, 0.5, 0.2, "#2A9A5E") + [
+        circle(DARK_RED, -0.44, 0.44, 0.42), circle(RED, -0.46, 0.42, 0.38), circle(DARK_RED, 0.48, 0.52, 0.4), circle(RED, 0.46, 0.5, 0.36),
+        ell("#FFFFFF80", -0.6, 0.26, 0.1, 0.06, -0.6), ell("#FFFFFF80", 0.32, 0.36, 0.1, 0.06, -0.6)]
+
+
+def xoxo():
+    out = []
+    for i, x in enumerate((-0.72, -0.24, 0.24, 0.72)):
+        c = HOT if i % 2 == 0 else PINK
+        if i % 2 == 0:
+            out += [stroke(c, [(x - 0.17, -0.22), (x + 0.17, 0.22)], 0.11), stroke(c, [(x + 0.17, -0.22), (x - 0.17, 0.22)], 0.11)]
+        else:
+            out.append(stroke(c, ellipse_pts(x, 0, 0.18, 0.22) + [(x + 0.18, 0)], 0.11))
+    out += [poly(HOT, heart_pts(0.0, -0.62, 0.2)), poly(PINK, heart_pts(-0.5, 0.64, 0.14)), poly(PINK, heart_pts(0.5, 0.64, 0.14))]
+    out += twinkle(GOLD, 0.84, -0.6, 0.14) + twinkle(GOLD, -0.84, -0.56, 0.12)
+    return out
+
+
+def striped_bag():
+    out = [stroke(LACE, arc_pts(-0.2, -0.42, 0.24, math.pi, 2 * math.pi, 10), 0.05),
+           stroke(LACE, arc_pts(0.2, -0.42, 0.24, math.pi, 2 * math.pi, 10), 0.05),
+           rr(BLUSH, -0.62, -0.42, 0.62, 0.9, 0.04)]
+    for i in range(5):
+        x0 = -0.62 + 0.248 * i
+        if i % 2 == 0:
+            out.append(rr(PINK, x0, -0.42, x0 + 0.248, 0.9))
+    out += [rr("#00000014", -0.62, -0.42, 0.62, -0.3)] + put(bow(LACE, LACE), 0, 0.2, 0.22) + twinkle(GOLD, 0.76, -0.72, 0.2) \
+        + twinkle(GOLD, -0.82, 0.3, 0.13)
+    return out
+
+
+def handcuffs():
+    out = [stroke("#9AA3AB", [(-0.2, 0.0), (0.2, 0.0)], 0.06, 0.07)]
+    for sx in (-1, 1):
+        ring = ellipse_pts(sx * 0.54, 0.0, 0.34, 0.4) + [(sx * 0.54 + 0.34, 0.0)]
+        out.append(stroke(HOT, ring, 0.2))
+        out.append(stroke(PINK, ring, 0.2, 0.06))
+        out.append(circle("#C9D3DB", sx * 0.2, 0.0, 0.07))
+    out += twinkle(GOLD, 0.0, -0.62, 0.18) + twinkle(GOLD, 0.84, -0.6, 0.11)
+    return out
+
+
+def garter():
+    ring = ellipse_pts(0, 0.1, 0.72, 0.4) + [(0.72, 0.1)]
+    return [stroke(LACE, ring, 0.2), stroke("#3A3A3C", ring, 0.2, 0.05), stroke(HOT, ring, 0.05)] + put(bow(HOT, "#B0124A"), 0, -0.3, 0.3) \
+        + twinkle(GOLD, 0.8, -0.56, 0.14)
+
+
 def sticker_list() -> list[dict]:
-    """The fifty, in the order the picker shows them."""
+    """Every sticker: the fifty Christmas ones in the picker's order (plus the frames' own), then the cheeky pack."""
     S = []
 
-    def add(key, title, shapes, edge=WHITE):
-        S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY})
+    def add(key, title, shapes, edge=WHITE, pack="christmas"):
+        S.append({"key": key, "title": title, "edge": edge, "shapes": shapes, "listed": key not in FRAME_ONLY, "pack": pack})
+
+    def cheeky(key, title, shapes, edge=WHITE):
+        add(key, title, shapes, edge, "cheeky")
     add("tree", "Christmas Tree", tree())
     add("tree-snowy", "Snowy Tree", tree_snowy())
     add("tree-lights", "Tree with Lights", tree_lights())
@@ -649,6 +860,29 @@ def sticker_list() -> list[dict]:
     add("drum", "Toy Drum", drum())
     add("sleigh", "Sleigh", sleigh())
     add("heart", "Snowflake Heart", candy_heart())
+
+    cheeky("bra-pink", "Pink Bra", bra())
+    cheeky("bra-black", "Black Lace Bra", bra(LACE, "#6E6E73", RED))
+    cheeky("thong-pink", "Pink Thong", thong())
+    cheeky("thong-red", "Red Thong", thong(RED, "#FF8A95", LACE))
+    cheeky("lingerie-set", "Bra and Thong", lingerie_set())
+    cheeky("garter", "Lace Garter", garter())
+    cheeky("blowing-kiss", "Blowing a Kiss", blowing_kiss())
+    cheeky("kiss", "Kiss Mark", kiss_print(), BLUSH)
+    cheeky("lips", "Glossy Lips", lips())
+    cheeky("lipstick", "Lipstick", lipstick())
+    cheeky("high-heel", "High Heel", high_heel())
+    cheeky("perfume", "Perfume", perfume())
+    cheeky("striped-bag", "Shopping Bag", striped_bag())
+    cheeky("sparkle-heart", "Sparkle Heart", sparkle_heart())
+    cheeky("sparkles-gold", "Gold Sparkles", sparkle_cluster(GOLD, "#FFF4CC"), "#FFF4CC")
+    cheeky("sparkles-pink", "Pink Sparkles", sparkle_cluster(PINK, WHITE), WHITE)
+    cheeky("angel-wings", "Angel Wings", angel_wings(), "#CFE3F5")
+    cheeky("devil-heart", "Little Devil", devil_heart())
+    cheeky("xoxo", "XOXO", xoxo())
+    cheeky("peach", "Peach", peach())
+    cheeky("cherries", "Cherries", cherries())
+    cheeky("handcuffs", "Fuzzy Handcuffs", handcuffs())
     return S
 
 
@@ -1010,7 +1244,7 @@ def _round(shapes):
 def data() -> dict:
     return {"edge": EDGE, "fit": FIT,
             "stickers": [{"key": s["key"], "title": s["title"], "edge": s["edge"], "listed": s["listed"],
-                          "shapes": _round(s["shapes"])} for s in sticker_list()],
+                          "pack": s["pack"], "shapes": _round(s["shapes"])} for s in sticker_list()],
             "frames": frame_list()}
 
 
@@ -1030,7 +1264,7 @@ def main() -> None:
         path = os.path.join(root, SWIFT)
         with open(path, "w", encoding="utf-8") as f:
             f.write(swift_source())
-        print(f"wrote {path} ({sum(1 for s in stickers if s['listed'])} stickers, {len(frames)} frames)")
+        print(f"wrote {path} ({len(stickers)} stickers, {len(frames)} frames)")
         return
     if "--sheet" in sys.argv:
         from PIL import Image, ImageDraw
@@ -1039,7 +1273,12 @@ def main() -> None:
         cols, cell = 10, 200
         rows = (len(stickers) + cols - 1) // cols
         sheet = Image.new("RGBA", (cols * cell, rows * cell), (70, 84, 100, 255))
-        shown = [st for st in stickers if st["listed"]] + [st for st in stickers if not st["listed"]]
+        shown = [st for st in stickers if st["pack"] == "christmas" and st["listed"]] + [st for st in stickers if not st["listed"]]
+        saucy = [st for st in stickers if st["pack"] == "cheeky"]
+        csheet = Image.new("RGBA", (8 * 220, ((len(saucy) + 7) // 8) * 220), (70, 84, 100, 255))
+        for i, st in enumerate(saucy):
+            csheet.alpha_composite(sticker_image(st, 204), ((i % 8) * 220 + 8, (i // 8) * 220 + 8))
+        csheet.convert("RGB").save(os.path.join(out, "cheeky.png"))
         for i, st in enumerate(shown):
             sheet.alpha_composite(sticker_image(st, cell - 16), ((i % cols) * cell + 8, (i // cols) * cell + 8))
         sheet.convert("RGB").save(os.path.join(out, "stickers.png"))
@@ -1062,8 +1301,9 @@ def main() -> None:
         print(f"sticker {s['key']:20s} {s['title']:22s} {len(s['shapes']):3d} shapes")
     for f in frames:
         print(f"frame   {f['key']:20s} {f['title']:22s} {' '.join(layer['k'] for layer in f['layers'])}")
-    print(f"{sum(1 for s in stickers if s['listed'])} stickers in the picker (+{sum(1 for s in stickers if not s['listed'])} "
-          f"for frames only), {len(frames)} frames")
+    xmas = [s for s in stickers if s["pack"] == "christmas"]
+    print(f"{sum(1 for s in xmas if s['listed'])} Christmas stickers in the picker (+{sum(1 for s in xmas if not s['listed'])} "
+          f"for frames only), {sum(1 for s in stickers if s['pack'] == 'cheeky')} cheeky, {len(frames)} frames")
 
 
 if __name__ == "__main__":

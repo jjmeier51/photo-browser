@@ -465,6 +465,9 @@ actions the app makes no network calls.
   the photo's own shape, carried through the pipeline as an `EditSticker` with `frameKey`. 22 festive fonts are
   bundled (`PhotoBrowser/Fonts/`, licences beside them — keep that file) and registered at run time
   (`TextRender.festiveReady`); 24 ready-made greetings and five Christmas text effects (`TextEffect.festive`).
+  The same generator holds the **Cheeky pack** (22: bras, thongs, kisses, sparkles… — a sticker's `pack` field,
+  `ChristmasArt.cheeky`, `ChristmasStickerPicker(title:stickers:)`); original drawings only — **no brand logos or
+  other companies' characters go in the app**.
 - **Add from MEGA** — "Add from MEGA…" downloads the media inside a public
   `mega.nz/folder/…` link into a subfolder of the current folder, preserving
   structure. Pure-Swift implementation of MEGA's encrypted client protocol (no
