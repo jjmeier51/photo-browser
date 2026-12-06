@@ -1319,8 +1319,24 @@ SAYINGS = [
     ("Up My Butt\nPlease", "Pacifico-Regular", "pop", "#FF8A65", "", "heart", _HEARTS, 6),
     ("Girlz Rule", "SpicyRice-Regular", "candy", _LILAC, "#E91E63", "star5", _GOLDS, 6),
     ("DTF", "SpicyRice-Regular", "neon", _LILAC, "", "star4", [_LILAC, "#E6D6FF"], 5),
+    # fifteen more (Dec 6) — Cutie is a second look
+    ("Slap Me", "Rye-Regular", "pop", "#D62839", "", "star5", _GOLDS, 6),
+    ("Spank Me\nHarder", "SpicyRice-Regular", "retro", "#A61B29", "", "heart", _REDS, 6),
+    ("Cum in\nMy Mouth", "KaushanScript-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("I Love Shopping", "Pacifico-Regular", "pop", "#FF6FA8", "", "star4", _GOLDS, 6),
+    ("Clothing Haul\nReview", "BerkshireSwash-Regular", "badge", _AQUA, "#FFFFFF", "star4", _GOLDS, 6),
+    ("Cutie", "Pacifico-Regular", "pop", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Ass", "SpicyRice-Regular", "neon", "#FF5A36", "", "heart", _REDS, 5),
+    ("Boobs", "Lobster-Regular", "retro", "#FF6FA8", "", "heart", _HEARTS, 6),
+    ("Smile", "EmilysCandy-Regular", "pop", "#FF8A00", "", "star4", _GOLDS, 6),
+    ("Booty Cheeks", "Lobster-Regular", "pop", "#FF8A65", "", "heart", _HEARTS, 6),
+    ("Cheeky", "Lobster-Regular", "outline", "#E91E63", "", "heart", _HEARTS, 6),
+    ("Butt Cheeks", "SpicyRice-Regular", "candy", "#FF8A65", "#E91E63", "heart", _HEARTS, 6),
+    ("Booty Booty\nBooty", "SpicyRice-Regular", "candy", "#E91E63", _LILAC, "star5", _GOLDS, 6),
+    ("Melons", "EmilysCandy-Regular", "candy", _G, "#FF6FA8", "heart", _HEARTS, 6),
+    ("Soft n Cute", "GreatVibes-Regular", "script", "#E91E63", "#FFC2D6", "heart", _HEARTS, 6),
 ]
-assert len(SAYINGS) == 147 and len({s[:3] for s in SAYINGS}) == 147     # (the same words may come in two looks)
+assert len(SAYINGS) == 162 and len({s[:3] for s in SAYINGS}) == 162     # (the same words may come in two looks)
 
 
 def _darker(c: str, by: float = 0.38):
