@@ -133,19 +133,25 @@ def _list_file() -> Path:
     return my_dir() / "stickers.json"
 
 
+_mine_cache: dict[str, list[dict]] = {}     # (read once, not on every repaint that asks about a layer)
+
+
 def mine() -> list[dict]:
     """The person's own stickers' recipes, newest first."""
-    try:
-        got = json.loads(_list_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [r for r in got.get("stickers", []) if isinstance(r, dict) and r.get("id") and r.get("text")]
+    if "all" not in _mine_cache:
+        try:
+            got = json.loads(_list_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            got = {}
+        _mine_cache["all"] = [r for r in got.get("stickers", []) if isinstance(r, dict) and r.get("id") and r.get("text")]
+    return list(_mine_cache["all"])
 
 
 def _keep(recipes: list[dict]) -> None:
     tmp = _list_file().with_suffix(".tmp")
     tmp.write_text(json.dumps({"stickers": recipes}, indent=1), encoding="utf-8")
     os.replace(tmp, _list_file())
+    _mine_cache.clear()
 
 
 def recipe(text: str, font: str, style: str, colour: str, colour2: str = "", effect: str = "",
@@ -189,6 +195,7 @@ def save_mine(r: dict) -> dict | None:
 
 
 def delete_mine(sticker_id: str) -> None:
+    _mine_cache.clear()
     _keep([r for r in mine() if r["id"] != sticker_id])
     for name in (f"{sticker_id}.png", f"{sticker_id}-plain.png"):
         try:

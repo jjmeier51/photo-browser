@@ -148,7 +148,7 @@ def new_layer(**changes) -> dict:
 def styled(layer: dict, style: dict) -> dict:
     """The layer with a ready-made style: everything about looks reset, its words, place and size kept
     (unless the style sets them)."""
-    keep = {k: layer[k] for k in ("text", "x", "y", "size", "font", "angle") if k in layer}
+    keep = {k: layer[k] for k in ("text", "x", "y", "size", "font", "angle", "sticker", "effects") if k in layer}
     return {**DEFAULT, **keep, **style}
 
 

@@ -5287,6 +5287,15 @@ class Pane(QWidget):
         self.folder = ""                 # the last real folder: where a search starts, and returns to
         self.history: list[str] = []
         self.future: list[str] = []
+        # Where each folder was scrolled to when it was left, so that coming back to it — Back, Forward, or up
+        # from a folder inside it — shows the same place and not its top (`_restore_scroll`).
+        self._scroll_at: dict[str, int] = {}
+        self._scroll_want: tuple[str, int] | None = None
+        self._scroll_tries = 0
+        self._scroll_held = 0
+        self._scroll_timer = QTimer(self)
+        self._scroll_timer.setInterval(50)
+        self._scroll_timer.timeout.connect(self._restore_scroll)
         self._acting_on: list[str] = []                    # a bubble's menu is up: "the selection" is its folder
         self._bubbled_before: dict[str, frozenset] = {}    # folder → the folders that were its bubbles last time
         self.drop_target: str | None = None
@@ -7087,6 +7096,12 @@ class Pane(QWidget):
         path = os.path.abspath(path)
         if not os.path.isdir(path):
             return
+        leaving = "" if self.is_virtual else self.location
+        if leaving and leaving != path:
+            self._scroll_at.pop(leaving, None)                  # (put back as the newest)
+            self._scroll_at[leaving] = self.view().verticalScrollBar().value()
+            while len(self._scroll_at) > 500:
+                self._scroll_at.pop(next(iter(self._scroll_at)))
         if self.location and self.location != path:
             self._remember_view()
             self._leave_places()
@@ -7122,6 +7137,16 @@ class Pane(QWidget):
         self.grid.clearSelection()
         self.grid.scrollToTop()
         self.list.scrollToTop()
+        # Coming back — by Back / Forward, or up from a folder inside this one — returns to where it was
+        # scrolled; arriving any other way starts at the top. (Not when a file is about to be revealed.)
+        self._scroll_timer.stop()
+        self._scroll_want = None
+        back = not record or (bool(leaving) and leaving.startswith(path.rstrip(os.sep) + os.sep))
+        was = self._scroll_at.get(path, 0)
+        if back and was > 0 and not self._pending_reveal:
+            self._scroll_want = (path, was)
+            self._scroll_tries = self._scroll_held = 0
+            self._scroll_timer.start()
         name = os.path.basename(path.rstrip(os.sep))
         self._volume = str(engine.volume_root(Path(path)))
         if self._volume == path:
@@ -7138,6 +7163,32 @@ class Pane(QWidget):
         self.settings.setValue(f"{self.role}/location", path)
         self.location_changed.emit(path)
         self._try_reveal()
+
+    def _restore_scroll(self) -> None:
+        """Puts a folder come back to where it was scrolled. Its listing arrives and is laid out over a moment
+        (longer on a big folder), so this waits until the view is long enough, sets the place, and holds it for
+        a few more beats while the layout settles — then lets go. A listing that never gets that long (files
+        were removed meanwhile) gets as near as it can."""
+        want = self._scroll_want
+        if want is None or want[0] != self.location or self.is_virtual:
+            self._scroll_timer.stop()
+            self._scroll_want = None
+            return
+        bar = self.view().verticalScrollBar()
+        self._scroll_tries += 1
+        gave_up = self._scroll_tries >= 60                       # three seconds
+        target = min(want[1], bar.maximum())
+        if self._scroll_held and bar.value() not in (0, target):   # the person has scrolled since: theirs now
+            self._scroll_timer.stop()
+            self._scroll_want = None
+            return
+        if bar.maximum() >= want[1] or gave_up:
+            if bar.value() != target:
+                bar.setValue(target)
+            self._scroll_held += 1
+        if gave_up or self._scroll_held >= 6:
+            self._scroll_timer.stop()
+            self._scroll_want = None
 
     def go_back(self) -> None:
         if self.history:

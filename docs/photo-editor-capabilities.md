@@ -342,7 +342,13 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   Effects switch draws it again without them, the words the same size (`plainRatio`). It is the Mac's
   `saying_image` done again with Apple's drawing: alike, not identical, and recipes aren't shared between
   the two apps yet.
-- **The Mac editor has all of it too** (`mac/sticker_pack.py`, `mac/sticker_window.py`; never run): Text tab ▸
+- **The Mac editor has all of it too** (`mac/sticker_pack.py`, `mac/sticker_window.py`; **run Dec 7** under Qt
+  offscreen on Linux — not on a Mac: the picker over every part, search, effects off, the maker, My Stickers, and
+  in the real `EditorWindow` adding, moving, the corner handle, the effects box, duplicate / order / delete and the
+  full-size drawing a save makes; a repaint with three stickers took 10 ms, a tile 11 ms. After that run: new
+  stickers step along instead of piling up, a sticker's Size / Turn / Opacity sliders stay live (the rest of the
+  text box stands down), `styled` keeps a layer's `sticker`, tiles are kept once made and the ones on screen are
+  made first, the picker reopens on the part it was left on, and My Stickers' list is read once, not per repaint): Text tab ▸
   *Stickers…* opens every pack (Christmas, Cheeky, Sayings, Logos, My Stickers) with the same search and
   Effects switch; *Make a Sticker…* is the maker (it calls the generator's own `saying_image`). A sticker
   is a layer like text (`photo_text`: a layer with a `sticker` key is laid out and painted as that picture,

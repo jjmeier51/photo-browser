@@ -7574,6 +7574,18 @@ to bring into step doesn't ask. Order of a run (`performLocalSync`): conflict re
 name, then renamed; dates kept) → (Sync) copies and removals here → metadata → `refusals.json` /
 `folder-info.json` → manifest and bases → `syncDriveTags()`.
 
+### 6bv. The Mac window remembers where a folder was scrolled (Dec 7)
+
+Scroll halfway down a folder, open a folder inside it, come back: it is where it was left, not at its top.
+`Pane.go` notes the view's scroll value for the folder being left (`_scroll_at`, the last 500 folders, this
+session) and, on arriving **by Back / Forward or up from a folder inside** (`leaving` starts with the new path),
+asks for it back; arriving any other way starts at the top, and so does a folder about to reveal a file. The
+listing arrives and is laid out over a moment, so `_restore_scroll` (a 50 ms timer) waits until the scroll bar is
+long enough, sets the value, holds it for six beats while the layout settles, then lets go — at once if the person
+scrolls meanwhile; after three seconds it settles for as near as the listing allows. Search results and
+collections aren't covered. Run under Qt offscreen with a real `Pane`: Back, Forward and up-to-parent all returned
+to the exact value; a fresh visit started at 0.
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also

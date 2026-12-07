@@ -1539,7 +1539,8 @@ class EditorWindow(QDialog):
         size = 0.17 if found["wide"] else 0.09          # (× PICTURE_SPAN = about half / a quarter of the short side)
         if not effects:
             size *= found["ratio"]                      # the words alone: narrower by as much as their picture is
-        layer = photo_text.new_layer(text=title or found["title"], x=0.5, y=min(0.9, 0.5 + 0.08 * (n % 5)),
+        # (each new one a step along from the last, so several picked in a row don't land in a pile)
+        layer = photo_text.new_layer(text=title or found["title"], x=0.32 + 0.12 * (n % 4), y=0.3 + 0.14 * ((n // 4 + n) % 4),
                                      sticker=key, effects=effects, size=float(np.clip(size, 0.01, 0.8)))
         self.edit.texts.append(layer)
         self.sel = n
@@ -1649,7 +1650,12 @@ class EditorWindow(QDialog):
             self.layer_list.blockSignals(False)
         layer = self._layer()
         is_picture = layer is not None and bool(layer.get("sticker"))
-        self.text_box.setEnabled(layer is not None and not is_picture)      # a picture has no text styling
+        # A picture has no text styling — but it is sized, turned and faded like any layer, so those three
+        # sliders stay live and everything else in the box stands down.
+        self.text_box.setEnabled(layer is not None)
+        live = {self.text_rows[k] for k in ("size", "angle", "opacity") if k in self.text_rows}
+        for child in self.text_box.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            child.setEnabled(not is_picture or child in live)
         for b in self.text_actions:
             b.setEnabled(layer is not None)
         has_effects = False

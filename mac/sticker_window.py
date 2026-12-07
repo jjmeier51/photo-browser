@@ -31,8 +31,15 @@ def _qimage(im) -> QImage:
     return QImage(data, im.width, im.height, im.width * 4, QImage.Format.Format_RGBA8888).copy()
 
 
+_tiles: dict[tuple[str, bool], QPixmap] = {}       # tiles already made: opening the picker again costs nothing
+_last = {"part": 0, "effects": True}               # where the picker was left, for the next time it opens
+
+
 def _tile(sticker: dict, effects: bool) -> QPixmap:
     """A sticker on a tile — on a pale card, since many are dark lettering on nothing."""
+    made = _tiles.get((sticker["key"], effects))
+    if made is not None:
+        return made
     out = QPixmap(TILE)
     out.fill(Qt.GlobalColor.transparent)
     p = QPainter(out)
@@ -48,6 +55,7 @@ def _tile(sticker: dict, effects: bool) -> QPixmap:
         w, h = q.width() / 2, q.height() / 2
         p.drawImage(QRectF((TILE.width() - w) / 2, (TILE.height() - h) / 2, w, h), q)
     p.end()
+    _tiles[(sticker["key"], effects)] = out
     return out
 
 
@@ -112,7 +120,14 @@ class StickerPicker(QDialog):
         self.timer = QTimer(self)
         self.timer.setInterval(0)
         self.timer.timeout.connect(self._more_tiles)
+        self.part.blockSignals(True)
+        self.part.setCurrentIndex(min(_last["part"], self.part.count() - 1))
+        self.part.blockSignals(False)
+        self.effects.blockSignals(True)
+        self.effects.setChecked(bool(_last["effects"]))
+        self.effects.blockSignals(False)
         self.fill()
+        self.find.setFocus()
 
     def _listed(self) -> list[dict]:
         asked = self.find.text().strip()
@@ -129,6 +144,7 @@ class StickerPicker(QDialog):
         self.timer.stop()
         self.grid.clear()
         effects = self.effects.isChecked()
+        _last["part"], _last["effects"] = self.part.currentIndex(), effects
         self.shown = self._listed()
         if not effects:                              # a wordmark's six ways are one picture without effects
             seen, kept = set(), []
@@ -158,12 +174,17 @@ class StickerPicker(QDialog):
             self.timer.start()
 
     def _more_tiles(self) -> None:
+        # A few at a time, so the window answers between them — and the ones on screen before the rest.
         effects = self.effects.isChecked()
-        for _ in range(8):
+        import time
+        until = time.monotonic() + 0.012
+        while time.monotonic() < until:
             if not self.waiting:
                 self.timer.stop()
                 return
-            i = self.waiting.pop(0)
+            first = self.grid.indexAt(self.grid.viewport().rect().topLeft()).row()
+            at = next((n for n, i in enumerate(self.waiting) if first <= i < first + 40), 0) if first >= 0 else 0
+            i = self.waiting.pop(at)
             item = self.grid.item(i)
             if item is not None and i < len(self.shown):
                 item.setIcon(QIcon(_tile(self.shown[i], effects)))

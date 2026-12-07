@@ -399,6 +399,9 @@ actions the app makes no network calls.
   doesn't), and contents pages that are only text by reading the clicked line and resolving the printed number
   (`mac/pdf_contents.py`: labels, folio offset, the chapter's title); a **Contents** list, a chapter menu, `[`/`]`,
   ‹ Back, ⌘G. The viewer re-derives `QPdfView`'s page layout (`_page_rects`) to map clicks — §6w-2.
+  **A folder come back to is where it was scrolled** (§6bv): `Pane.go` keeps each left folder's scroll value
+  (`_scroll_at`) and `_restore_scroll` puts it back once the listing is long enough — on Back / Forward / up from a
+  folder inside only; anything new that calls `scrollToTop` after `go` would undo it.
   Photo Browser for Mac opens as **one window**; **Split View** (header button, View ▸ Split View ⌘\\, remembered; `--to`
   forces it) adds the To pane and the Move/Copy bar for transfers (`MainWindow.set_split` — §6r); **Swap Sides**
   (⇄ in each pane's header, ⇧⌘\\ — `MainWindow.swap_sides`) trades what the two panes show. The viewer's ⋯ menu has
