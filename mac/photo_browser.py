@@ -96,6 +96,7 @@ import thumb_cache_window
 import live_photo
 import capcut
 import media_info
+import media_types
 import metadata_edit
 import places
 import safe_transfer as engine
@@ -2972,6 +2973,47 @@ def specs() -> _Facts:
     return SPECS
 
 
+MEDIA_KINDS: _Facts | None = None
+
+
+def media_kinds() -> _Facts:
+    """(path, modified) → the media types a photo or video is ("selfie", "live", "slomo" … — media_types.py),
+    what Filter ▸ Media Type goes by. Read off the window's thread and kept between launches, like `specs`;
+    made on first use, so it costs nothing until a media type is chosen."""
+    global MEDIA_KINDS
+    if MEDIA_KINDS is None:
+        MEDIA_KINDS = _Facts(_read_media_kinds, kind="media-types", lookup_off_thread=True)
+    return MEDIA_KINDS
+
+
+def _read_media_kinds(key) -> tuple[str, ...] | None:
+    return media_types.read(key[0], kind_of(key[0]))
+
+
+def media_kinds_now(path: str) -> tuple[str, ...]:
+    """A file's media types, read here and now if they never were (a search's thread — never the window's)."""
+    kind = kind_of(path)
+    if kind == "other":
+        return ()
+    try:
+        key = (path, int(os.stat(path).st_mtime))
+    except OSError:
+        return ()
+    store = None
+    try:
+        import facts_store
+        store = facts_store.default()
+        kept = store.get("media-types", key)
+        if facts_store.FactsStore.known(kept) and isinstance(kept, (list, tuple)):
+            return tuple(kept)
+    except Exception:  # noqa: BLE001 — no store: read the file
+        store = None
+    found = media_types.read(path, kind)
+    if found is not None and store is not None:
+        store.put("media-types", key, list(found))
+    return found or ()
+
+
 def facts() -> tuple[_Facts, _Facts]:
     global DURATIONS, COVERS
     if DURATIONS is None:
@@ -3601,6 +3643,20 @@ LABEL_FILTERS = [("", "Everything"), ("favorite", "Favorites"), ("tagged", "Tagg
 FOLDER_FAV_FILTERS = [("", "All"), ("show", "Show Favorites"), ("hide", "Hide Favorites")]
 VIDEO_RES_FILTERS = [("", "All"), ("4k", "4K"), ("1080p", "1080p"), ("720p", "720p"), ("low", "Low-Res")]
 IMAGE_RES_FILTERS = [("", "All"), ("48mp", "48MP+"), ("12mp", "12MP+"), ("2mp", "2MP+"), ("low", "Low-Res")]
+# The Photos app's Media Types, each told from what the camera wrote into the file (media_types.py — the
+# iPhone's `MediaTypes.swift` goes by the same rules).
+MEDIA_TYPE_FILTERS = [("", "All")] + media_types.TYPES
+MEDIA_TYPE_TIPS = {
+    "selfie": "Photos and videos taken with the front camera",
+    "live": "Live Photos — a photo with its few seconds of video beside it",
+    "portrait": "Photos taken in Portrait mode",
+    "panorama": "Panoramas — a camera's sweep, at least twice as long as it is high",
+    "slomo": "Videos recorded at 120 frames a second or more",
+    "burst": "Photos that were part of a burst",
+    "screenshot": "Screenshots of an iPhone, iPad or Mac screen",
+    "screenrec": "Recordings of an iPhone, iPad or Mac screen",
+    "raw": "RAW photos (DNG, ProRAW and cameras' own)",
+}
 IMAGE_RES_FLOOR = {"48mp": 48_000_000, "12mp": 12_000_000, "2mp": media_info.LOW_RES_PIXELS}
 
 
@@ -3811,6 +3867,7 @@ class Query:
         self.near: list[tuple[float, float, float]] = []       # (lat, lng, km): taken within km of there
         self.not_near: list[tuple[float, float, float]] = []   # -near: … and not within km of there
         self.located: bool | None = None                       # is:located / -is:located
+        self.media: list[tuple[str, bool]] = []                # is:selfie / -is:screenshot … (media_types.py)
         self.ages: list[tuple[int, int]] = []                  # age:27 / age:20-25 — by the folder's birthday
         self.not_ages: list[tuple[int, int]] = []
         self.years: list[tuple[int, int]] = []                 # year:2024 / year:2020-2023 — when it was taken
@@ -3852,6 +3909,8 @@ class Query:
                 self.who.append((search_query.fold(value), neg))
             elif key == "is" and low in ("located", "geotagged", "placed"):
                 self.located = not neg
+            elif key in ("is", "media", "mediatype") and media_types.word(low):
+                self.media.append((media_types.word(low), not neg))
             elif key == "has" and low in ("location", "place", "gps"):
                 self.located = not neg
             elif key in ("age", "aged"):
@@ -3926,7 +3985,12 @@ class Query:
         return not (self.words or self.without or self.tags or self.without_tags or self.states or self.inside
                     or self.dates or self.exts or self.kind or self.size or self.where or self.near or self.not_near or self.who
                     or self.not_exts or self.not_inside or self.located is not None or self.ages or self.not_ages
-                    or self.years or self.not_years)
+                    or self.years or self.not_years or self.media)
+
+    def _matches_media(self, path: str) -> bool:
+        """The `is:selfie` / `is:slo-mo` … part, for a file: its media types, read if they never were."""
+        found = media_kinds_now(path)
+        return all((kind in found) == wanted for kind, wanted in self.media)
 
     def _matches_year(self, path: str) -> bool:
         """The `year:` part, for a file: the year it was taken (the date inside it, else its file date)."""
@@ -4026,13 +4090,13 @@ class Query:
     def wants_folders(self) -> bool:
         """A search by name finds folders too; one by extension, kind, size or date is about files."""
         return bool(self.words or self.tags or self.states) and not (self.exts or self.kind or self.size or self.dates
-                                                                     or self.ages or self.years)
+                                                                     or self.ages or self.years or self.media)
 
     def needs_tags(self) -> bool:
         """Whether a file's tags or labels have to be looked at (they live in the drive's tag file, by path)."""
         return bool(self.tags or self.without_tags or self.states or self._words_in_tags()
                     or self.by_place() or self.who or self._words_in_places() or self.ages or self.not_ages
-                    or self.years or self.not_years
+                    or self.years or self.not_years or self.media
                     or any(w in self._people() for w in self.words))      # (…or where it was taken, or who's in it)
 
     def _words_in_tags(self) -> set[str]:
@@ -4095,6 +4159,12 @@ class Query:
                 if self.ages:
                     return False
             elif not self._matches_age(path):
+                return False
+        if self.media:                                     # (a media type is a photo's or a video's)
+            if path is None or os.path.isdir(path):
+                if any(wanted for _k, wanted in self.media):
+                    return False
+            elif not self._matches_media(path):
                 return False
         if path is not None and (self.by_place() or self.who):
             if self.by_place() and not self._matches_place(path):
@@ -4876,6 +4946,8 @@ class PaneModel(QSortFilterProxyModel):
         self.image_res = ""
         self.hdr_only = False
         self.spec_of: Callable[[str, int], tuple | None] | None = None       # (path, mtime) → (long, pixels, hdr)
+        self.media_type = ""                         # a media_types.TYPES key: only the photos / videos that are one
+        self.media_of: Callable[[str, int], tuple | None] | None = None      # (path, mtime) → its media types
         self.root_path = ""                          # the folder listed — only its own rows are filtered
         self.videos_first = False                    # this folder's "Videos at the Top" (folder_options.py)
         self.hide_motion = True                      # a Live Photo's movie isn't listed beside its photo
@@ -4957,9 +5029,15 @@ class PaneModel(QSortFilterProxyModel):
     def by_spec(self) -> bool:
         return bool(self.video_res or self.image_res or self.hdr_only)
 
+    def set_media_type(self, key: str) -> None:
+        if key != self.media_type:
+            self.media_type = key
+            self.invalidateFilter()
+
     def filtering(self) -> bool:
         return bool(self.size_filter is not None or self.type_filter or self.format_exts or self.place is not None
-                    or self.by_spec() or self.folder_favs or self.labelled or self.year is not None)
+                    or self.by_spec() or self.folder_favs or self.labelled or self.year is not None
+                    or self.media_type)
 
     def filterAcceptsRow(self, row: int, parent: QModelIndex) -> bool:  # noqa: N802
         if self.hide_motion and LIVE is not None and LIVE.any():
@@ -5007,6 +5085,15 @@ class PaneModel(QSortFilterProxyModel):
             spec = self.spec_of(path, src.lastModified(idx).toSecsSinceEpoch())
             if not res_passes(kind, spec, self.video_res, self.image_res, self.hdr_only):
                 return False                         # (not read yet: it appears when it has been — `Pane._specs_in`)
+        if self.media_type:                          # photos and videos that are one — files only, like Type
+            if is_dir or self.media_of is None:
+                return False
+            path = src.filePath(idx)
+            if kind_of(path) == "other":
+                return False
+            kinds = self.media_of(path, src.lastModified(idx).toSecsSinceEpoch())
+            if not kinds or self.media_type not in kinds:
+                return False                         # (not read yet: it appears when it has been — `Pane._media_in`)
         if self.place is not None and not is_dir:    # folders stay: their places aren't all read
             path, mtime, size = src.filePath(idx), src.lastModified(idx).toSecsSinceEpoch(), src.size(idx)
             if self.place.startswith("@"):             # a whole country ("@cc:FR") or region ("@region:US.NY")
@@ -5366,6 +5453,8 @@ class Pane(QWidget):
         self.video_res_key = ""
         self.image_res_key = ""
         self.hdr_only = False
+        self.media_type_key = ""                    # Filter ▸ Media Type (media_types.TYPES), read like the specs
+        self._media_wired = False
         self._specs_wired = False
         self._spec_soon = QTimer(self)
         self._spec_soon.setSingleShot(True)
@@ -5772,6 +5861,17 @@ class Pane(QWidget):
         self.hdr_action.setCheckable(True)
         self.hdr_action.setToolTip("Only HDR photos and videos — within the resolutions chosen, when any are")
         self.hdr_action.triggered.connect(self.set_hdr_only)
+        self.media_type_menu, self.media_type_actions = self._choice_menu(menu, MEDIA_TYPE_FILTERS,
+                                                                          self.set_media_type)
+        self.media_type_menu.setToolTipsVisible(True)
+        for key, tip in MEDIA_TYPE_TIPS.items():
+            self.media_type_actions[key].setToolTip(tip)
+        self.media_type_menu.addSeparator()
+        self.deep_media_act = self.media_type_menu.addAction("… in Subfolders Too", self._media_type_deep)
+        self.deep_media_act.setToolTip("Every one in this folder and in the folders inside it, as a list")
+        self.media_type_menu.aboutToShow.connect(lambda: self.deep_media_act.setEnabled(
+            bool(self.media_type_key) and not self.is_virtual and bool(self.location)
+            and os.path.isdir(self.location)))
         self.age_menu = menu.addMenu("Age: All")
         self.age_menu.setToolTipsVisible(True)
         self.age_menu.aboutToShow.connect(self._age_menu_opened)
@@ -6050,6 +6150,27 @@ class Pane(QWidget):
     def res_filtering(self) -> bool:
         return bool(self.video_res_key or self.image_res_key or self.hdr_only)
 
+    # -- the Photos app's media types (media_types.py)
+    def set_media_type(self, key: str) -> None:
+        """Filter ▸ Media Type: only the Selfies, Live Photos, Portraits, Panoramas, Slo-Mo videos, Bursts,
+        Screenshots, Screen Recordings or RAW photos of the listing — each told from what the camera wrote in
+        the file, read in the background the first time and kept."""
+        self.media_type_key = key if key in media_types.NAMES else ""
+        self._filters_changed()
+
+    def _media_type_deep(self) -> None:
+        if self.media_type_key:
+            word = media_types.NAMES[self.media_type_key].lower().replace(" ", "-")
+            self.search_here(f"is:{word}")
+
+    def _media_of(self, path: str, mtime: int) -> tuple | None:
+        return media_kinds().get((path, mtime))
+
+    def _media_in(self) -> None:
+        """Some files' media types were read: the listing catches up, as it does for sizes."""
+        if self.media_type_key and not self._spec_soon.isActive():
+            self._spec_soon.start()
+
     def _spec_of(self, path: str, mtime: int) -> tuple | None:
         return specs().get((path, mtime))
 
@@ -6059,13 +6180,14 @@ class Pane(QWidget):
             self._spec_soon.start()
 
     def _specs_caught_up(self) -> None:
-        if self.res_filtering():
+        if self.res_filtering() or self.media_type_key:
             self.model.invalidateFilter()
             self._status_soon.start()
 
     def specs_left(self) -> int:
         """How many files' sizes are still being read for the resolution / HDR filter (0 when none is on)."""
-        return specs().left() if self.res_filtering() and SPECS is not None else 0
+        left = specs().left() if self.res_filtering() and SPECS is not None else 0
+        return left + (media_kinds().left() if self.media_type_key and MEDIA_KINDS is not None else 0)
 
     def filter_note(self) -> str:
         """`filter_summary`, and that more may still turn up while sizes are being read."""
@@ -6076,6 +6198,7 @@ class Pane(QWidget):
         self.type_filter_key = self.format_filter_key = ""
         self.video_res_key = self.image_res_key = ""
         self.hdr_only = False
+        self.media_type_key = ""
         self.folder_fav_key = ""
         self.label_filter_key = ""
         self.place_filter = None
@@ -6087,7 +6210,7 @@ class Pane(QWidget):
     def any_filter(self) -> bool:
         return bool(self.type_filter_key or self.format_filter_key or self.place_filter is not None
                     or self.size_filter_key or self.res_filtering() or self.folder_fav_key or self.label_filter_key
-                    or self.year_filter is not None)
+                    or self.year_filter is not None or self.media_type_key)
 
     def active_filters(self) -> list[tuple[str, Callable[[], None]]]:
         """Every filter in force as (what it's called on its chip, how to take it off), in the funnel's order."""
@@ -6110,6 +6233,8 @@ class Pane(QWidget):
             out.append((dict(IMAGE_RES_FILTERS)[self.image_res_key] + " photos", lambda: self.set_image_res("")))
         if self.hdr_only:
             out.append(("HDR", lambda: self.set_hdr_only(False)))
+        if self.media_type_key:
+            out.append((media_types.NAMES[self.media_type_key], lambda: self.set_media_type("")))
         age = self.age_shown()
         if age:
             out.append((f"Age {age}", lambda: self.set_age_filter(None)))
@@ -6232,6 +6357,8 @@ class Pane(QWidget):
             parts.append(dict(IMAGE_RES_FILTERS)[self.image_res_key] + " photos")
         if self.hdr_only:
             parts.append("HDR")
+        if self.media_type_key:
+            parts.append(media_types.NAMES[self.media_type_key])
         if self.place_filter is not None:
             parts.append(place_filter_name(self.place_filter) if self.place_filter else "no location")
         if self.size_filter_key:
@@ -6247,6 +6374,11 @@ class Pane(QWidget):
                 self.model.spec_of = self._spec_of
                 specs().ready.connect(self._specs_in, Qt.ConnectionType.QueuedConnection)
             self.model.set_res_filters(self.video_res_key, self.image_res_key, self.hdr_only)
+            if self.media_type_key and not self._media_wired:
+                self._media_wired = True
+                self.model.media_of = self._media_of
+                media_kinds().ready.connect(self._media_in, Qt.ConnectionType.QueuedConnection)
+            self.model.set_media_type(self.media_type_key)
             self.model.set_folder_favs(self.folder_fav_key)
             self.model.set_labelled(self.label_filter_key)
             self.model.set_year(self.year_filter)
@@ -6261,6 +6393,8 @@ class Pane(QWidget):
         self.video_res_actions[self.video_res_key].setChecked(True)
         self.image_res_actions[self.image_res_key].setChecked(True)
         self.hdr_action.setChecked(self.hdr_only)
+        self.media_type_actions[self.media_type_key].setChecked(True)
+        self.media_type_menu.setTitle(f"Media Type: {dict(MEDIA_TYPE_FILTERS)[self.media_type_key]}")
         self.video_res_menu.setTitle(f"Video Resolution: {dict(VIDEO_RES_FILTERS)[self.video_res_key]}")
         self.image_res_menu.setTitle(f"Photo Resolution: {dict(IMAGE_RES_FILTERS)[self.image_res_key]}")
         self.type_menu.setTitle(f"Type: {dict(TYPE_FILTERS)[self.type_filter_key]}")

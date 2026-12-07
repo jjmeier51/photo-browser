@@ -66,7 +66,7 @@ actions the app makes no network calls.
 ### Feature surface (so you know where things live)
 - **Browsing** — pick a folder → recursively scans it; square thumbnails for
   photos/videos; New Folder / rename / move; name search; sort by
-  name/date/size/age; filters for type, year (EXIF date), location (GPS reverse-geocoded to
+  name/date/size/age; filters for type, media type (Selfies, Live Photos, Slo-Mo… — `MediaTypes.swift`), year (EXIF date), location (GPS reverse-geocoded to
   "City, ST" / "City, Country" with counts, via the place index), tags (recursive, with
   counts; several at once — a file must carry all of them, or any one with "Match any"; "No Tags"
   for what's untagged), resolution/HDR, age; the chip bar runs Favorites, Type, Format, Sort, Year,
@@ -357,6 +357,14 @@ actions the app makes no network calls.
   Photo Browser for Mac's **funnel** holds the iPhone's **Type / Format / Location** filters beside Size (`Pane._filter_menu`;
   Location via `mac/places.py`, keyed like the iPhone so the drive's `.Photo Browser Metadata/places.json` names
   photos without asking again; new places through `mac/geocode_helper.swift`, CLGeocoder) — §6u.
+  **Media Types** (§6bw, both apps) — the Photos app's Selfies / Live Photos / Portraits / Panoramas / Slo-Mo /
+  Bursts / Screenshots / Screen Recordings / RAW as a filter, each **read from the marks the camera left in the
+  file** (front-camera lens, maker-note burst / capture type, CustomRendered, frame rate, "Screenshot" comment,
+  names, RAW extension) — never guessed from the picture. The rules are `mac/media_types.py` and
+  `PhotoBrowser/MediaTypes.swift`: **keep the two in step**. Mac: funnel ▸ Media Type (`media_kinds()` — facts
+  "media-types", off the window's thread; `is:selfie` … in search via `Query.media`); iPhone: the Media Type chip
+  after Year (`FolderView.mediaType`, `MediaTypes.types(for:)`, kept in `mediaTypes.json`; drive-wide at Home).
+  Untried on real iPhone files.
   It also holds the iPhone's **Video Resolution / Photo Resolution / HDR Only** filters (§6ay): same bands as
   `VideoRes` / `ImageRes` (video by long side, photo by pixels; 12MP+ / 48MP+ are Mac extras), combined by
   `photo_browser.res_passes` (= the iPhone's `passesAdvanced` — keep the two in step); numbers from

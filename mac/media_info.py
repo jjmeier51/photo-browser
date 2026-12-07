@@ -130,7 +130,10 @@ def _read_meta(f, a: int, b: int, out: dict) -> None:
     f.seek(a)
     head = f.read(12)
     start = a + 4 if head[8:12] == b"hdlr" and head[4:8] != b"hdlr" else a
-    items = _quicktime_items(f, start, b, (CREATION_KEY, LOCATION_KEY))
+    items = _quicktime_items(f, start, b, (CREATION_KEY, LOCATION_KEY) + tuple(CAMERA_KEYS))
+    for key, name in CAMERA_KEYS.items():           # which camera took it (media_types.py: selfies, recordings)
+        if items.get(key):
+            out[name] = items[key]
     when = _parse_iso(items[CREATION_KEY]) if CREATION_KEY in items else None
     if when:
         out["created"] = when
@@ -260,6 +263,8 @@ def _frame_rate(f, a: int, b: int) -> float | None:
 
 CREATION_KEY = "com.apple.quicktime.creationdate"
 LOCATION_KEY = "com.apple.quicktime.location.ISO6709"
+CAMERA_KEYS = {"com.apple.quicktime.make": "make", "com.apple.quicktime.camera.lens_model": "lens",
+               "com.apple.quicktime.camera.identifier": "camera_id"}
 
 
 def _quicktime_items(f, a: int, b: int, wanted: tuple[str, ...]) -> dict[str, str]:
@@ -313,8 +318,8 @@ def _parse_iso(text: str) -> float | None:
 
 
 def video_info(path: str) -> dict:
-    """{duration (s), width, height (as shown), rotation, fps, created (unix), place (lat, lng)} — whatever the
-    file says; {}
+    """{duration (s), width, height (as shown), rotation, fps, created (unix), place (lat, lng), make, lens,
+    camera_id} — whatever the file says; {}
     for a file that isn't an MP4/MOV or can't be read."""
     if os.path.splitext(path)[1].lower() not in VIDEO_EXTS:
         return {}

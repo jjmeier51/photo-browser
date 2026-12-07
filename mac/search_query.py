@@ -14,6 +14,8 @@
     place:paris  city:paris  state:ny  country:france|fr          where it was taken (places.py, geo_names.py)
     near:"lake tahoe"  near:tahoe~50km   within 25 km (or as said) of a town by that name
     is:located  -is:located              has a location / has none
+    is:selfie  is:live  is:portrait  is:panorama  is:slo-mo  is:burst  is:screenshot  is:screen-recording  is:raw
+                                         the Photos app's media types (media_types.py); -is:… for not
     person:anna                          she's in it (people.py — the names you gave)
 
 A plain word also finds photos by **where they were taken** and **who's in them**, when some place already read

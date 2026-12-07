@@ -208,6 +208,10 @@ struct FolderView: View {
     @State private var imageRes: ImageRes = .all
     @State private var hdrOnly = false
     @State private var fileSpecs: [URL: MediaSpec] = [:]
+    /// The Media Type chip — the Photos app's Selfies / Live Photos / Portraits / … (`MediaTypes.swift`) — and
+    /// what's been read of the files for it (nothing is read until a type is chosen).
+    @State private var mediaType: MediaType? = nil
+    @State private var fileMediaTypes: [URL: Set<MediaType>] = [:]
     /// SimpCity downloads' reaction scores (from the folders' `.simpcity.json`), loaded while sorting by
     /// them; `reactionsVersion` bumps with each load (the scores can change without the count changing).
     @State private var reactionScores: [URL: Int] = [:]
@@ -291,7 +295,7 @@ struct FolderView: View {
         isRoot && !labelMode && !tsLabelMode && tagFilters.isEmpty && !noTagsFilter && ageFilter == nil
             && submittedQuery.trimmingCharacters(in: .whitespaces).isEmpty
             && (typeFilter != .all || formatFilter != .all || advancedActive || yearFilter != nil
-                || locationFilter != nil || showEditedOnly || !categoryFilter.isEmpty)
+                || locationFilter != nil || showEditedOnly || !categoryFilter.isEmpty || mediaType != nil)
     }
 
     /// Every file on the drive (the full index), unsorted — what Home's drive-wide loaders and its
@@ -311,6 +315,7 @@ struct FolderView: View {
             "\(videoRes)\(imageRes)\(hdrOnly)", "\(showEditedOnly)\(showHiddenFolders)",
             "\(library.labelsVersion)", "\(library.changeToken)",
             "\(captureDates.count)/\(placeLabels.count)/\(fileSpecs.count)/\(galleryCategories.count)/\(deepGalleryFolders.count)",
+            "\(mediaType?.rawValue ?? "")/\(fileMediaTypes.count)",
         ].joined(separator: "|")
     }
 
@@ -325,6 +330,7 @@ struct FolderView: View {
         let showHidden: Bool; let hiddenFolders: Set<String>; let hiddenFiles: Set<String>; let editedPaths: Set<String>
         let captureDates: [URL: Date]; let placeLabels: [URL: String]; let fileSpecs: [URL: MediaSpec]
         let galleryCategories: [URL: [String]]
+        let mediaType: MediaType?; let fileMediaTypes: [URL: Set<MediaType>]
     }
 
     /// Home's drive-wide filter, off the main actor: the same rules as `filteredRaw` / `applyHidden` /
@@ -384,6 +390,9 @@ struct FolderView: View {
                 }
             }
         }
+        if let type = inp.mediaType {
+            list = list.filter { Self.isMediaType(type, $0, inp.fileMediaTypes) }
+        }
         list = hidden(list)
         return Library.isDateSort(inp.sort) ? Library.sortedByCaptureDate(list, dates: dates, sort: inp.sort)
                                             : Library.sortEntries(list, by: inp.sort)
@@ -409,7 +418,7 @@ struct FolderView: View {
     private var filterSignature: String {
         "\(url.path)|\(library.sort.rawValue)|\(submittedQuery)|\(typeFilter)|\(formatFilter)|\(yearFilter ?? -1)|\(locationFilter ?? "-")|"
             + "\(categoryFilter.sorted())|\(tagFilters.sorted())|\(noTagsFilter)|\(tagMatchAny)|\(showFavoritesOnly)\(showAIOnly)\(showEditedOnly)|"
-            + "\(videoRes)\(imageRes)\(hdrOnly)|\(ageFilter ?? -1)|\(tsLabelFilter.sorted())|\(tsNoLabel)|\(labelKind)"
+            + "\(videoRes)\(imageRes)\(hdrOnly)\(mediaType?.rawValue ?? "")|\(ageFilter ?? -1)|\(tsLabelFilter.sorted())|\(tsNoLabel)|\(labelKind)"
             + "|\(library.videosAtTop(in: url))"
     }
 
@@ -516,7 +525,7 @@ struct FolderView: View {
             "\(deepFilterActive)/\(library.indexRevision)/\(deepGalleryFolders.count)/\(deepResultsVersion)",
             categoryFilter.sorted().joined(separator: ","),
             yearFilter.map(String.init) ?? "", locationFilter ?? "-", ageFilter.map(String.init) ?? "",
-            "\(videoRes)\(imageRes)\(hdrOnly)",
+            "\(videoRes)\(imageRes)\(hdrOnly)", "\(mediaType?.rawValue ?? "")/\(fileMediaTypes.count)",
             "\(favoriteEntries.count)/\(aiEntries.count)/\(tagEntries.count)/\(tsLabelEntries.count)/\(searchResults.count)",
             "\(agedList.count)/\(fileSpecs.count)/\(captureDates.count)/\(placeLabels.count)/\(folderYears.count)/\(galleryCategories.count)",
             "\(library.captions.count)/\(fileCaptions.count)/\(library.tiktokLikes.count)",
@@ -656,6 +665,7 @@ struct FolderView: View {
         list = applyType(list)
         list = applyEdited(list)
         if advancedActive { list = list.filter { passesAdvanced($0) } }
+        if let mediaType { list = list.filter { Self.isMediaType(mediaType, $0, fileMediaTypes) } }
         return applyHidden(list)
     }
 
@@ -746,6 +756,15 @@ struct FolderView: View {
         case .image: return imageRes != .all ? spec.imageRes == imageRes : videoRes == .all
         default:     return false
         }
+    }
+
+    /// The Media Type filter: photos and videos that are one (folders and files not read yet are hidden, as
+    /// under the resolution filters). RAW is told by the extension alone, so it needs no reading.
+    nonisolated private static func isMediaType(_ type: MediaType, _ entry: Entry,
+                                                _ read: [URL: Set<MediaType>]) -> Bool {
+        guard entry.kind == .image || entry.kind == .video else { return false }
+        if type == .raw { return entry.kind == .image && MediaTypes.isRAW(entry.url) }
+        return read[entry.url]?.contains(type) == true
     }
 
     /// Search matches filename, caption, an indexed place name, or the AI model/prompt
@@ -2015,6 +2034,26 @@ struct FolderView: View {
                 if Task.isCancelled { return }
                 fileSpecs.merge(more) { $1 }
             }
+            // Media types (Selfies, Live Photos, Slo-Mo…): read once a type is chosen, a batch at a time so the
+            // grid fills in as the pass goes. Home's drive-wide filter needs every file's; elsewhere this folder's.
+            .task(id: "mediatypes-\(mediaType?.rawValue ?? "")-\(entries.count)-\(url.path)-\(deepFilterActive ? library.indexRevision : 0)") {
+                guard let mediaType, mediaType != .raw else { return }
+                let scope = deepFilterActive ? deepMedia : entries
+                let missing = scope.filter { ($0.kind == .image || $0.kind == .video) && fileMediaTypes[$0.url] == nil }
+                guard !missing.isEmpty else { return }
+                let deep = deepFilterActive
+                defer { if deep { deepStatus = nil } }
+                let batch = deep ? 1500 : 300
+                var done = 0
+                while done < missing.count {
+                    if deep { deepStatus = "Reading media types across the drive… \(done) of \(missing.count)" }
+                    let slice = Array(missing[done..<min(done + batch, missing.count)])
+                    done += slice.count
+                    let more = await MediaTypes.types(for: slice)
+                    if Task.isCancelled { return }
+                    fileMediaTypes.merge(more) { $1 }
+                }
+            }
             // SimpCity reaction scores: whether this folder has a record (the sort is offered), and — while
             // sorting by them — the score of every file shown, from the record of the folder each is in.
             .task(id: "reactions-\(url.path)-\(library.changeToken)-\(library.sort.isReactions ? filterKey : "")") {
@@ -2066,7 +2105,8 @@ struct FolderView: View {
                     videoRes: videoRes, imageRes: imageRes, hdrOnly: hdrOnly, editedOnly: showEditedOnly,
                     showHidden: showHiddenFolders, hiddenFolders: library.hiddenFolders, hiddenFiles: library.hiddenFiles,
                     editedPaths: library.editedInAppPaths, captureDates: captureDates, placeLabels: placeLabels,
-                    fileSpecs: fileSpecs, galleryCategories: galleryCategories)
+                    fileSpecs: fileSpecs, galleryCategories: galleryCategories,
+                    mediaType: mediaType, fileMediaTypes: fileMediaTypes)
                 let results = await Task.detached(priority: .userInitiated) { Self.deepFilter(inputs) }.value
                 if Task.isCancelled { return }
                 deepResults = results; deepResultsVersion &+= 1
@@ -2180,10 +2220,11 @@ struct FolderView: View {
                              : !tagFilters.isEmpty ? (tagFilters.count == 1 ? "Nothing tagged “\(tagFilters.first ?? "")” here"
                                                        : tagMatchAny ? "Nothing here carries any of these tags" : "Nothing here carries all of these tags")
                              : !categoryFilter.isEmpty ? "No galleries have all of these categories"
+                             : mediaType != nil ? "No \(mediaType?.title ?? "matches") here"
                              : (advancedActive || typeFilter != .all || formatFilter != .all || yearFilter != nil || ageFilter != nil || locationFilter != nil) ? "No matches for this filter"
                              : "This folder is empty")
                             .foregroundStyle(.secondary)
-                        if DriveWriter.syncMode == .full && !tsNoLabel && !tsLabelMode && !showFavoritesOnly && !showAIOnly && !advancedActive && tagFilters.isEmpty && !noTagsFilter
+                        if DriveWriter.syncMode == .full && !tsNoLabel && !tsLabelMode && !showFavoritesOnly && !showAIOnly && !advancedActive && mediaType == nil && tagFilters.isEmpty && !noTagsFilter
                             && yearFilter == nil && locationFilter == nil && typeFilter == .all && formatFilter == .all && ageFilter == nil
                             && categoryFilter.isEmpty && submittedQuery.trimmingCharacters(in: .whitespaces).isEmpty {
                             // A folder stored past 2.2 TB on a big exFAT drive can read as empty with no
@@ -2194,7 +2235,7 @@ struct FolderView: View {
                         // A genuinely empty folder (no filter hiding things) gets the two ways to
                         // fill it, instead of a dead end.
                         if !tsNoLabel && !tsLabelMode && !showFavoritesOnly && !showAIOnly && !showEditedOnly && tagFilters.isEmpty && !noTagsFilter
-                            && !advancedActive && yearFilter == nil && locationFilter == nil && typeFilter == .all && formatFilter == .all && ageFilter == nil
+                            && !advancedActive && mediaType == nil && yearFilter == nil && locationFilter == nil && typeFilter == .all && formatFilter == .all && ageFilter == nil
                             && categoryFilter.isEmpty {
                             HStack(spacing: 12) {
                                 Button { showPhotosPicker = true } label: {
@@ -2672,6 +2713,20 @@ struct FolderView: View {
                         chip("Year: \(yearFilter.map(String.init) ?? "All")")
                             .foregroundStyle(yearFilter != nil ? library.theme.accentColor : Color.primary)
                     }
+
+                    // The Photos app's Media Types, each told from what the camera wrote into the file.
+                    Menu {
+                        Button { mediaType = nil } label: { check("All", mediaType == nil) }
+                        Divider()
+                        ForEach(MediaType.allCases) { type in
+                            Button { mediaType = type } label: {
+                                Label(type.title, systemImage: mediaType == type ? "checkmark" : type.symbol)
+                            }
+                        }
+                    } label: {
+                        chip("Media Type: \(mediaType?.title ?? "All")")
+                            .foregroundStyle(mediaType != nil ? library.theme.accentColor : Color.primary)
+                    }
                 }
 
                 Button {
@@ -2825,10 +2880,10 @@ struct FolderView: View {
 
                     // One tap back to an unfiltered view once any menu-driven filter is active.
                     if yearFilter != nil || locationFilter != nil || typeFilter != .all || formatFilter != .all || ageFilter != nil
-                        || advancedActive || !categoryFilter.isEmpty || !tagFilters.isEmpty || noTagsFilter {
+                        || advancedActive || mediaType != nil || !categoryFilter.isEmpty || !tagFilters.isEmpty || noTagsFilter {
                         Button {
                             yearFilter = nil; locationFilter = nil; typeFilter = .all; formatFilter = .all; ageFilter = nil; tagFilters.removeAll(); noTagsFilter = false
-                            videoRes = .all; imageRes = .all; hdrOnly = false; categoryFilter.removeAll()
+                            videoRes = .all; imageRes = .all; hdrOnly = false; categoryFilter.removeAll(); mediaType = nil
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "xmark.circle.fill")

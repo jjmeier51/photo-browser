@@ -7586,6 +7586,54 @@ scrolls meanwhile; after three seconds it settles for as near as the listing all
 collections aren't covered. Run under Qt offscreen with a real `Pane`: Back, Forward and up-to-parent all returned
 to the exact value; a fresh visit started at 0.
 
+### 6bw. Media Types — Selfies, Live Photos, Portraits, Panoramas, Slo-Mo, Bursts, Screenshots, Screen Recordings, RAW (Dec 7)
+
+The Photos app's Media Types as a filter in both apps. Photos keeps these as flags in its own library; a file on
+the drive has only what's inside it, so **each type is read from the marks an iPhone leaves in the file** — the
+same rules in `mac/media_types.py` and `PhotoBrowser/MediaTypes.swift` (**keep the two in step**; the keys are the
+same: `selfie live portrait panorama slomo burst screenshot screenrec raw`):
+
+| Type | Told by |
+|---|---|
+| Selfies | the front camera: Exif LensModel says "front" (or "TrueDepth"), Apple's maker note tag 46 is 6, or a video's `com.apple.quicktime.camera.lens_model` / `.camera.identifier` says so |
+| Live Photos | a same-named movie beside the still carrying the still's identifier (maker note 17 ↔ `content.identifier`) — names alone never pair |
+| Portraits | Exif CustomRendered 7 / 8 (Apple's Portrait HDR / Portrait), or maker note tag 20 = 2 |
+| Panoramas | Exif CustomRendered 6; else a photo *with a camera make* ≥ 2 : 1 and ≥ 4,000 px along |
+| Slo-Mo | a video at ≥ 100 frames a second (120 / 240 as recorded) |
+| Bursts | Apple's maker note carries a burst identifier (tag 11) |
+| Screenshots | Exif UserComment "Screenshot" (what iOS writes); a name with "screenshot" / "screen shot"; or a PNG with no camera that is exactly an iPhone / iPad screen size or carries macOS's `kMDItemIsScreenCapture` attribute. A screenshot is never also one of the camera types |
+| Screen Recordings | named `ScreenRecording_…` / `RPReplay_…` / `Screen Recording …`; or no camera named in it and exactly a device's screen size (±1 px on an odd side) |
+| RAW | the extension (DNG / ProRAW and cameras' own) — no reading needed |
+
+Nothing is guessed from how a picture looks; **a file whose marks were stripped (a re-encode, a messaging app, a
+rendered export — a slo-mo exported "rendered" is 30 fps) is none of these.** 768×1024, 1536×2048 and 1080×1920
+are left out of the screen sizes on purpose (any picture might be those), and a PNG with the AI-made comment is
+never a screenshot. This is a different, stricter rule than the old Type ▸ Screenshots ("any PNG"), which stays.
+
+- **Mac**: funnel ▸ **Media Type: …** (one at a time, a chip when on, in `filter_summary` / `any_filter` /
+  `clear_filters`), files only like Type. Read off the window's thread and kept between launches —
+  `photo_browser.media_kinds()` = `_Facts(kind="media-types", lookup_off_thread=True)`, by path + modified time;
+  the listing catches up on the specs' timer (`Pane._media_in`). **… in Subfolders Too** runs the scoped search
+  `is:selfie` / `is:live-photos` / `is:slo-mo` / `is:screen-recording` … (`Query.media`, `media_kinds_now` — read
+  on the search's thread; `-is:…` for not; `needs_tags` / `wants_folders` know about it, or the walk never hands
+  the path over). `media_info.video_info` now also keeps a video's `make`, `lens`, `camera_id`
+  (`CAMERA_KEYS`). `media_types.read` returns None only when the file can't be opened (not kept, asked again);
+  `()` is "read, none of them" and is kept.
+- **iPhone**: a **Media Type** chip after Year (`FolderView.mediaType`, `fileMediaTypes`); folders and files not
+  read yet are hidden, as under the resolution filters; **at Home it looks through the whole drive**
+  (`deepFilterActive`, `DeepInputs.mediaType`). Read in batches (300, or 1,500 drive-wide, with a count in the
+  status line) by `MediaTypes.types(for:)` — eight at a time, each time-boxed, kept in Application
+  Support/`mediaTypes.json` keyed `path|mtime|size`. RAW is filtered by extension without reading anything.
+  It applies to a folder's own listing and to Home, not inside tag / Favorites / search results (like the
+  resolution filters).
+
+Tried: the rules on made-up photos (Pillow-written Exif with hand-built Apple maker notes) and on real videos
+made by ffmpeg (120 fps, QuickTime make / lens keys, a Live Photo made by `live_photo.make`), and the Mac pane's
+filter, chips and search under Qt offscreen. **Not tried: any real iPhone file** — the maker-note tag numbers
+(11, 17, 20, 46) and the QuickTime camera keys are from ExifTool's tables, not from files I could read here — and
+the Swift is uncompiled. If a type comes up empty on real photos, that mark is the first thing to check
+(`exiftool -a -G1 -s file`).
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also
