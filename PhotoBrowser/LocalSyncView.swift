@@ -216,12 +216,23 @@ struct LocalFoldersView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var plan: LocalSync.Plan?
     @State private var removing: LocalSync.Pair?
+    @State private var keepInStep = true
 
     private var driveIsOpen: Bool { library.rootURL != nil && !library.isLocalRoot && !library.waitingForDrive }
 
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Toggle("Keep in Step Automatically", isOn: $keepInStep)
+                        .onAppear { keepInStep = library.localAutoSyncOn }
+                        .onChange(of: keepInStep) { _, on in
+                            library.localAutoSyncOn = on
+                            if on { library.scheduleLocalAutoSync(after: 2, evenIfRecent: true) }
+                        }
+                } footer: {
+                    Text("With the drive plugged in, changes made on the iPhone's copy go to the drive when the app opens, and changes made on the drive go to the iPhone's copy as they happen. Nothing is ever removed from the drive without being shown to you first.")
+                }
                 Section {
                     if library.isLocalRoot {
                         Button {

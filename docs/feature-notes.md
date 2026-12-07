@@ -7574,6 +7574,26 @@ to bring into step doesn't ask. Order of a run (`performLocalSync`): conflict re
 name, then renamed; dates kept) → (Sync) copies and removals here → metadata → `refusals.json` /
 `folder-info.json` → manifest and bases → `syncDriveTags()`.
 
+### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
+
+- **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also
+  "the app loads with the SSD plugged in"), a change under a kept folder on the drive
+  (`contentDidChange(underFolders:)` → `noteLocalPairsTouched`; the bare `contentDidChange()` too), and a tag
+  or label edit (`noteTagsEdited`, 15 s later). `scheduleLocalAutoSync` puts a pending run off again on each
+  ask, so a burst is one run; runs keep 30 s apart; **asks made during a run are dropped** — a run writes
+  files, tags and the shared files itself, and must not start the next one. (Don't hook `syncDriveTags`'s
+  end: its delayed runs come after a sync's own writes and would loop.)
+- **What** (`autoSyncLocalPairs`): for each pair of this drive, `prepareLocalSync(…, mode: .both, quiet: true)`
+  then `performLocalSync(…, removing: [], quiet: true)` — local changes onto the drive, the drive's onto the
+  local copy, the notes merged — saying nothing when the two were already in step.
+- **Never automatic: taking anything off the drive.** A pair whose plan has removals isn't run at all; the
+  plan waits in `Library.localSyncPending` and the folder screen puts up the usual review
+  (`LocalSyncReview`). Once a pair's removals have been shown in a session (`localAutoAsked`) they aren't put
+  up again by themselves: the rest of the pair is done and the removals wait for a Sync / Retrieve the person
+  starts.
+- Local Folders ▸ **Keep in Step Automatically** (`localAutoSyncOn`, on by default) turns it off. Pure File
+  Transfer mode and Local Folders being the open root also stand it down.
+
 ### 13.3a Nothing leaves the drive without being shown first (Dec 6, later the same day)
 
 **Asked for:** "before EVER deleting something from the SSD when sync'ing, confirm with the user first. Show them

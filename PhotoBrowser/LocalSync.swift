@@ -69,6 +69,7 @@ nonisolated enum LocalSync {
     static let localRootID = "photoBrowser.localFolders"
     static let rootPathsKey = "photoBrowser.rootPathsByID"
     static let driveBookmarkKey = "photoBrowser.driveBookmark"
+    static let autoKey = "photoBrowser.localAutoSync"
     /// Stores the snapshot merge leaves alone: image tables have their own, stamp-led sync (`syncChosenPictures`),
     /// Access Kardashian is kept by name, and the rest say when and where a snapshot was made.
     static let unmergedKeys = ["folderCovers", "itemThumbnails", "textMessageArchives", "accessKardashian",
@@ -890,28 +891,30 @@ extension Library {
 
     /// Looks at both sides of `folder` (a folder of the open drive) and works out what a run would do. Nothing
     /// is changed. Nil — with a notice saying why — when it can't go ahead.
-    func prepareLocalSync(of folder: URL, mode: LocalSync.Mode) async -> LocalSync.Plan? {
+    func prepareLocalSync(of folder: URL, mode: LocalSync.Mode, quiet: Bool = false) async -> LocalSync.Plan? {
         let title = mode == .both ? "Sync to Local Folder" : "Retrieve from Local Folder"
+        // (a run that started by itself says nothing when it can't go ahead: it will try again)
+        func say(_ message: String) { if !quiet { say(message) } }
         guard let root = rootURL, !waitingForDrive else {
-            postNotice(title, "The drive isn't connected.")
+            say("The drive isn't connected.")
             return nil
         }
         guard !isLocalRoot else {
-            postNotice(title, "Open the drive first (Local Folders ▸ Reopen the Drive): this is done from the drive's own folder.")
+            say("Open the drive first (Local Folders ▸ Reopen the Drive): this is done from the drive's own folder.")
             return nil
         }
         guard let rel = FolderLinks.relative(folder, root: root), !rel.isEmpty else {
-            postNotice(title, "Choose a folder inside the drive — the whole drive can't be kept on the iPhone.")
+            say("Choose a folder inside the drive — the whole drive can't be kept on the iPhone.")
             return nil
         }
         let existing = localPairs.first { $0.relative == rel }
         if existing == nil {
             if mode == .retrieve {
-                postNotice(title, "“\(folder.lastPathComponent)” isn't kept on this iPhone yet. Use Sync to Local Folder first.")
+                say("“\(folder.lastPathComponent)” isn't kept on this iPhone yet. Use Sync to Local Folder first.")
                 return nil
             }
             if let other = localPairs.first(where: { rel.hasPrefix($0.relative + "/") || $0.relative.hasPrefix(rel + "/") }) {
-                postNotice(title, "“\(other.name)” is already kept on this iPhone and holds — or is inside — this folder. A folder can't be synced twice.")
+                say("“\(other.name)” is already kept on this iPhone and holds — or is inside — this folder. A folder can't be synced twice.")
                 return nil
             }
         }
@@ -950,7 +953,7 @@ extension Library {
         }.value
         guard case .success(var plan) = outcome else {
             endActivity(activity)
-            if case .failure(let failure) = outcome { postNotice(title, failure.message + " Nothing was changed.") }
+            if case .failure(let failure) = outcome { say(failure.message + " Nothing was changed.") }
             return nil
         }
         // "Not her" decided locally and not yet known to the drive: the same pictures elsewhere on the drive,
@@ -984,7 +987,7 @@ extension Library {
         if plan.bytesToLocal > 0 {
             let free = LocalSync.freeSpace()
             if free > 0, plan.bytesToLocal + 500_000_000 > free {
-                postNotice(title, "This needs \(plan.bytesToLocal.sizeString) on the iPhone and only \(free.sizeString) is free. Nothing was changed.")
+                say("This needs \(plan.bytesToLocal.sizeString) on the iPhone and only \(free.sizeString) is free. Nothing was changed.")
                 return nil
             }
         }
@@ -999,7 +1002,7 @@ extension Library {
     /// that hasn't shown that sheet passes an empty set, and then nothing is removed or replaced on the drive.
     /// What wasn't agreed to stays on the drive and keeps its place in the old manifest, so it is asked about
     /// again next time rather than quietly dropped or quietly done.
-    func performLocalSync(_ plan: LocalSync.Plan, removing approved: Set<String>) async {
+    func performLocalSync(_ plan: LocalSync.Plan, removing approved: Set<String>, quiet: Bool = false) async {
         guard let root = rootURL, !isLocalRoot, !waitingForDrive else { return }
         let both = plan.mode == .both
         let name = plan.pair.name
@@ -1238,7 +1241,7 @@ extension Library {
             _ = await Thumbnailer.shared.duplicateThumbnails(from: driveFolder, to: localFolder)
             MetadataLoader.duplicateStores(fromStablePrefix: driveFolder.stableCacheID, toStablePrefix: localFolder.stableCacheID)
         }
-        if plan.changesDrive || untagged > 0 { contentDidChange() } else { contentDidChange(under: driveFolder) }
+        if plan.changesDrive || untagged > 0 { contentDidChange() } else if !quiet || plan.changesLocal { contentDidChange(under: driveFolder) }
         await syncDriveTags()
 
         var line: String
@@ -1261,8 +1264,78 @@ extension Library {
             postNotice(both ? "Sync to Local Folder" : "Retrieve from Local Folder",
                        line + " \(problems.count) item\(problems.count == 1 ? "" : "s") couldn't be done (\(shown)\(problems.count > 3 ? "…" : "")) — they'll be tried again next time.")
             endActivity(activity)
+        } else if quiet && !plan.hasFileChanges && untagged == 0 {
+            endActivity(activity)               // a run by itself that found the two sides in step: nothing to say
         } else {
             endActivity(activity, result: line)
+        }
+    }
+
+    // MARK: Keeping pairs in step by themselves
+
+    /// Whether folders kept on the iPhone are brought into step without being asked (on unless switched off
+    /// in Local Folders).
+    var localAutoSyncOn: Bool {
+        get { UserDefaults.standard.object(forKey: LocalSync.autoKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: LocalSync.autoKey) }
+    }
+
+    /// Something changed under these folders: when one is — or holds, or is inside — a folder kept on the
+    /// iPhone too, its local copy follows in a moment.
+    func noteLocalPairsTouched(_ folders: [URL]) {
+        guard !localPairs.isEmpty, !localAutoSyncRunning, !isLocalRoot, let root = rootURL else { return }
+        let kept = localPairs.map { root.appendingPathComponent($0.relative, isDirectory: true).path }
+        let touched = folders.contains { folder in
+            let path = folder.path
+            return kept.contains { path == $0 || path.hasPrefix($0 + "/") || $0.hasPrefix(path + "/") }
+        }
+        if touched { scheduleLocalAutoSync() }
+    }
+
+    /// Asks for a run of `autoSyncLocalPairs` shortly (a later ask puts it off again, so a burst of changes is
+    /// one run). Runs by themselves keep half a minute apart unless `evenIfRecent` — the app coming to the
+    /// front, when the drive may just have been plugged in. Asks made *during* a run are dropped: a run's own
+    /// writes must not start the next one.
+    func scheduleLocalAutoSync(after delay: Double = 10, evenIfRecent: Bool = false) {
+        guard localAutoSyncOn, !localPairs.isEmpty, !isLocalRoot, !localAutoSyncRunning, !pureTransferMode else { return }
+        let sinceLast = Date().timeIntervalSince1970 - localAutoSyncEnded
+        let wait = evenIfRecent ? delay : max(delay, 30 - sinceLast)
+        localAutoSyncTask?.cancel()
+        localAutoSyncTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0.5, wait) * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            self.localAutoSyncTask = nil
+            await self.autoSyncLocalPairs()
+        }
+    }
+
+    /// Every folder of this drive that is kept on the iPhone, brought into step both ways — what changed
+    /// locally goes onto the drive, what changed on the drive comes to the local copy — without being asked.
+    /// **With one exception that is never automatic: taking something off the drive.** A pair whose run would
+    /// do that is not run here at all; its plan waits in `localSyncPending` for the review sheet, which lists
+    /// every item and its reason (`LocalSyncReview`). Once the person has seen a pair's removals in this
+    /// session they aren't put up again by themselves: the rest of that pair is done (`removing: []`) and the
+    /// removals stay for the next Sync / Retrieve they start.
+    func autoSyncLocalPairs() async {
+        guard localAutoSyncOn, let root = rootURL, !isLocalRoot, !waitingForDrive, !pureTransferMode, !localPairs.isEmpty,
+              !localAutoSyncRunning else { return }
+        localAutoSyncRunning = true
+        defer {
+            localAutoSyncRunning = false
+            localAutoSyncEnded = Date().timeIntervalSince1970
+        }
+        let driveName = root.lastPathComponent
+        for pair in localPairs where pair.driveName == driveName {
+            guard rootURL?.path == root.path, !waitingForDrive else { return }
+            let folder = root.appendingPathComponent(pair.relative, isDirectory: true)
+            guard let plan = await prepareLocalSync(of: folder, mode: .both, quiet: true) else { continue }
+            let removals = Set(plan.removals.map(\.rel))
+            if removals.isEmpty || removals.isSubset(of: localAutoAsked[pair.id] ?? []) {
+                await performLocalSync(plan, removing: [], quiet: true)
+            } else if localSyncPending == nil {
+                localAutoAsked[pair.id, default: []].formUnion(removals)
+                localSyncPending = plan
+            }
         }
     }
 

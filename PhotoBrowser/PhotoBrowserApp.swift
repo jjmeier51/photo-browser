@@ -50,6 +50,7 @@ struct PhotoBrowserApp: App {
                         BackgroundDownloader.shared.setForeground(true)
                         library.reconnectIfNeeded()
                         library.scheduleTagSync(after: 1)   // the drive may have been on the Mac meanwhile
+                        library.scheduleLocalAutoSync(after: 5, evenIfRecent: true)   // folders kept on the iPhone too
                         library.refreshPendingArchives()
                         if !library.pureTransferMode {
                             library.processPendingTikTok()

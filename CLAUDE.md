@@ -454,6 +454,10 @@ actions the app makes no network calls.
   a plan with removals goes to `LocalSyncReview` — every item listed with its reason (`LocalSync.explain`), each with
   a tick — and `performLocalSync(_:removing:)` trashes only the paths it is handed (no default; `[]` from any caller
   that hasn't shown the sheet). Never add a path to the drive's Recently Deleted from a sync any other way.
+  **Pairs keep in step by themselves** (§13.2b; `autoSyncLocalPairs`, `scheduleLocalAutoSync`: app to the front,
+  a change under a kept folder, a tag edit; switch in Local Folders): a run with removals is never done — its plan
+  waits in `localSyncPending` for the review; asks made during a run are dropped, and nothing hooks the end of
+  `syncDriveTags` (it would loop). "Videos at the Top" is also in a folder's long-press menu.
   **Keep the guards**: a scan that fails stops the run, a
   vanished local copy means "no base" (never "all deleted"), nothing leaves the drive except via Recently Deleted,
   a failed step keeps its old manifest entry. `rekeyRootIfRemounted` remembers the last path per root

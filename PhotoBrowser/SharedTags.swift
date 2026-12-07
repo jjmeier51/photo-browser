@@ -384,6 +384,7 @@ extension Library {
     func noteTagsEdited() {
         tagEditGeneration &+= 1
         scheduleTagSync()
+        scheduleLocalAutoSync(after: 15)    // tags and labels of a folder kept on the iPhone go to its copy too
     }
 
     /// On the way to the background: a sync still waiting runs now, under a background-task window,

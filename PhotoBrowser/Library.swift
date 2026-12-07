@@ -180,6 +180,7 @@ final class Library {
     /// finished download re-scan the whole drive. Omit it for genuinely global events.
     func contentDidChange(under folder: URL? = nil) {
         guard let folder else {
+            scheduleLocalAutoSync()
             changeToken += 1
             ViewerPageCache.shared.clear()   // pages are path-keyed; an in-place edit must not re-show old pixels
             noteIndexChangeAnywhere()
@@ -195,6 +196,7 @@ final class Library {
     /// `contentDidChange(under:)` for several folders at once: one reload, each subtree evicted.
     func contentDidChange(underFolders folders: [URL]) {
         guard !folders.isEmpty else { return }
+        noteLocalPairsTouched(folders)       // a folder kept on the iPhone too: its local copy follows shortly
         changeToken += 1
         ViewerPageCache.shared.clear()   // pages are path-keyed; an in-place edit must not re-show old pixels
         for folder in Set(folders) {
@@ -654,6 +656,13 @@ final class Library {
     /// The folders kept on the iPhone as well as on the drive (`LocalSync.swift`) — read once at launch
     /// (a few small files in the app's own container), refreshed after every sync.
     var localPairs: [LocalSync.Pair] = LocalSync.pairs()
+    /// A sync that started by itself (`autoSyncLocalPairs`) and found things it would take off the drive: it
+    /// waits here to be shown and agreed to — `FolderView` puts up the review. Nothing leaves the drive unasked.
+    var localSyncPending: LocalSync.Plan?
+    @ObservationIgnored var localAutoSyncRunning = false
+    @ObservationIgnored var localAutoSyncTask: Task<Void, Never>?
+    @ObservationIgnored var localAutoSyncEnded = 0.0                    // when the last run by itself finished
+    @ObservationIgnored var localAutoAsked: [String: Set<String>] = [:] // pair → removals already put to the person
     @ObservationIgnored let refusalPeople = RefusalPeopleCache()
     /// Shared with Photo Browser for Mac through the drive (see `SharedTags`): what the store and each drive's
     /// shared tag file agreed on at the last sync, by the file's id.

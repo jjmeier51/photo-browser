@@ -1148,6 +1148,11 @@ struct FolderView: View {
             Button { compress([entry]) } label: {
                 Label("Compress to Zip", systemImage: "archivebox")
             }
+            // The folder's own "Videos at the Top" (also in its Sort menu once it's open).
+            Button { library.setVideosAtTop(!library.videosAtTop(in: entry.url), in: entry.url) } label: {
+                Label(library.videosAtTop(in: entry.url) ? "Videos at the Top: On" : "Videos at the Top",
+                      systemImage: library.videosAtTop(in: entry.url) ? "checkmark" : "film.stack")
+            }
             if !library.isLocalRoot { localSyncButtons(for: entry.url) }
         } else {
             if entry.isViewable {
@@ -1453,6 +1458,14 @@ struct FolderView: View {
             }
             // Sync to / Retrieve from Local Folder: what it will do is shown first (`LocalSync.swift`).
             .localSyncPrompt($localSyncPlan)
+            // A sync that started by itself and would take something off the drive: it is shown, not done.
+            // (Every folder screen in the stack hears this; the first to take it clears it for the rest.)
+            .onChange(of: library.localSyncPending?.pair.id) { _, _ in
+                if let waiting = library.localSyncPending, localSyncPlan == nil {
+                    library.localSyncPending = nil
+                    localSyncPlan = waiting
+                }
+            }
             .sheet(isPresented: $showLocalFolders) { LocalFoldersView() }
             // Every 1080p / 4K upscale asks this first, then runs in the background (see UpscaleQueue).
             .alert("Frame Rate", isPresented: $showFrameRateChoice) {
