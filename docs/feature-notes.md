@@ -7655,6 +7655,38 @@ Not kept across a quit: a result's edit lives in the window; the pending record 
 after a crash holds Astria's pictures, not the edits. Tried under Qt offscreen (a JPEG result, a crop + exposure
 edit handed back, tags at save, take back); not on a Mac with a real Astria result.
 
+### 6by. Smart Merge — folders holding the same content, gathered into one (Mac, Dec 8)
+
+Tools ▸ **Smart Merge Across the Drive…** (the whole drive the shown folder is on — `Pane.merge_root`) or
+**Smart Merge Folders Inside…** (a folder, also on its right-click menu). `content_merge.scan` walks it once:
+each folder's own photos and videos (`read_folder`; hidden folders, Recently Deleted, Duplicate PNGs,
+.Live Photo Originals and VideoEditor skipped), sizes first — only sizes met in more than one folder are read, and
+only their first and last 64 KB (`duplicates.quick_signature`). Two folders are **the same content** when they
+share ≥ `MIN_SHARED` (3) files that are ≥ `MIN_SHARE` (30 %) of the smaller one's, or ≥ `MANY` (100) outright; a
+file in more than `COMMON` (25) folders (a logo) isn't evidence. Pairs are joined into groups (union–find).
+
+**The recommendation** (`recommend`): a folder holding a downloader's record (`.instagram.json`, `.simpcity.json`
+… — new downloads arrive there) first, then a name that isn't a copy's (`copy`, `backup`, `old`, `(1)`, " 2" …),
+then the most files, then nearer the top; the card says why. The person can pick another folder of the group
+(radio buttons), **Merge Into Another Folder…** (any folder), untick a folder (left out) or the group (left alone);
+the plan is worked out again on every change (`plan`) and Details lists every file.
+
+**What a merge does** (`Pane.content_merge` → `merge`): the sources' own files the destination lacks are **moved**
+through `rename_tools.apply` (tags, labels, covers, the iPhone's rename journal) — a taken name gets " 2", a Live
+Photo's still and movie one name together; a copy the destination already has passes its tags and labels to the
+kept one (`TagStore.carry` + `carry_labels`) and goes to the **Trash** — but only after both are read whole and
+match by SHA-256 (`verify`; a pair that doesn't is moved in instead — `settle`); a source left empty (nothing but
+`.DS_Store` and the copies) goes to the Trash **as a folder**, so Undo puts it back whole. Folders with subfolders
+or other files stay; subfolders are never moved. Copies can instead be left where they are (the window's first
+menu). **Every Trash item is listed with its reason before the person agrees** (`Plan.removals` → the
+confirmation's Show Details), and **one Undo** puts the Trash back, then moves the files back
+(`_trash_now(…, also=undo_moves)`; with nothing trashed, `_undoable`).
+
+Tried under Qt offscreen on a made-up drive (two groups; a changed destination; record-holding folder
+recommended; a taken name; tags passed on; Trash + Undo restoring both folders exactly). Not tried on the real
+SSD: a full read of a big drive's folders is size-only and fast, but the 64 KB reads of every colliding size
+may take minutes — Stop is there.
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also

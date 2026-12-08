@@ -511,6 +511,11 @@ def install(win, sf) -> None:
     act(t, "Find Duplicate PNGs…", lambda: pane().find_duplicate_pngs(dup_target()), None, dup_target,
         "PNGs that the folder also has as a JPEG, HEIC or RAW photo — the ones you confirm are moved into a "
         "“Duplicate PNGs” folder beside them")
+    act(t, "Smart Merge Across the Drive…", lambda: pane().content_merge(), None, lambda: bool(pane().merge_root()),
+        "Folders anywhere on the drive that hold the same photos and videos — each group merged into the folder "
+        "you choose (one is recommended); copies already there go to the Trash, with Undo")
+    act(t, "Smart Merge Folders Inside…", lambda: pane().content_merge(folder_target()), None, folder_target,
+        "The same, among the folders inside the selected folder (or this one)")
     act(t, "Identify Players…", lambda: pane().find_players(folder_target()), None, folder_target,
         "Who on the Nebraska volleyball roster (2023 on) is in each photo of this folder — from captions, faces and "
         "jersey numbers, each with a confidence; you check the unsure ones, then tag every player's photos")

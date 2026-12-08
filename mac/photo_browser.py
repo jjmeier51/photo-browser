@@ -8467,6 +8467,100 @@ class Pane(QWidget):
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
         win.show()
 
+    def merge_root(self) -> str:
+        """Where Smart Merge looks by default: the whole drive this folder is on."""
+        if self.is_virtual or not self.location or not os.path.isdir(self.location):
+            return ""
+        try:
+            return str(engine.volume_root(Path(self.location)))
+        except Exception:  # noqa: BLE001 — no drive to speak of: this folder
+            return self.location
+
+    def content_merge(self, folder: str | None = None) -> None:
+        """Smart Merge… (content_merge.py / content_merge_window.py): folders that hold the same photos and
+        videos, each group merged into one of them — the person's choice, the recommended one ticked. Moves go
+        through rename_tools (tags, labels, covers and the iPhone's journal follow); copies the destination
+        already has pass their tags and labels on and go to the Trash with the folders left empty; one Undo for
+        all of it."""
+        import content_merge_window
+        import rename_tools
+        root = folder or self.merge_root()
+        if not root or not os.path.isdir(root):
+            self.note("Open a folder on the drive first.")
+            return
+
+        def thumb(p: str) -> QPixmap | None:
+            try:
+                return THUMBS.get(p, os.stat(p).st_mtime) if THUMBS is not None else None
+            except OSError:
+                return None
+
+        def merge(plans) -> str:
+            store = tag_store()
+            plan = [rename_tools.Rename(a, b, False, b) for p in plans for a, b in p.moves]
+            result = rename_tools.apply(plan, store) if plan else rename_tools.Result([], [], [])
+            if result.done:
+                self._names_changed(result)
+            moved = [(r.old, r.new) for r in result.done]
+            not_moved = {r.old for r, _why in result.failed}
+            pairs, trash = [], []
+            junk = {".ds_store", "thumbs.db", "desktop.ini", "icon\r"}
+            for p in plans:
+                if not p.trash_same:
+                    continue
+                same = [(a, b) for a, b in p.same if os.path.exists(b)]
+                pairs += same
+                going = {a for a, _b in same}
+                for d in p.emptied:
+                    try:
+                        left = [n for n in os.listdir(d) if n.lower() not in junk and not n.startswith("._")
+                                and os.path.join(d, n) not in going]
+                    except OSError:
+                        continue
+                    if not left and not any(a.startswith(d.rstrip(os.sep) + os.sep) for a in not_moved):
+                        trash.append(d)                        # the folder, with its copies in it: Undo puts it back whole
+                gone = [d.rstrip(os.sep) + os.sep for d in trash]
+                trash += [a for a, _b in same if not any(a.startswith(g) for g in gone)]
+            if pairs:
+                try:
+                    if store.carry(pairs) + store.carry_labels(pairs):    # a copy's tags and labels stay with the one kept
+                        tags_changed()
+                except OSError:
+                    pass
+            sizer().clear()
+            self.refresh_results()
+            n_moved, n_groups = len(moved), len(plans)
+            line = (f"Merged {n_groups} group{'s' if n_groups != 1 else ''}: moved {n_moved:,} file"
+                    f"{'s' if n_moved != 1 else ''}")
+
+            def undo_moves(_back=None) -> str:
+                back = rename_tools.apply([rename_tools.Rename(b, a, False, a) for a, b in reversed(moved)
+                                           if os.path.exists(b) and not os.path.lexists(a)], tag_store())
+                if back.done:
+                    self._names_changed(back)
+                sizer().clear()
+                self.refresh_results()
+                return f"Moved {len(back.done):,} file{'s' if len(back.done) != 1 else ''} back."
+            went = self._trash_now(trash, line=f"{line}, {len(trash):,} item{'s' if len(trash) != 1 else ''} to "
+                                   "the Trash.", title="Smart Merge", also=undo_moves) if trash else []
+            if trash:
+                line += f", {len(went):,} to the Trash"
+                if len(went) < len(trash):
+                    line += f" ({len(trash) - len(went):,} couldn't go to the Trash and were left where they are)"
+            if moved and not went:                       # the Trash step didn't happen: the moves still get their Undo
+                self._undoable("Smart Merge", undo_moves, line + ".")
+            if result.failed:
+                line += f"; {len(result.failed):,} couldn't be moved ({result.failed[0][1]})"
+            return line + "."
+
+        hooks = content_merge_window.MergeHooks(
+            merge=merge, thumb=thumb, thumbs_ready=THUMBS.ready if THUMBS is not None else None,
+            reveal=self._reveal_from_viewer)
+        win = content_merge_window.ContentMergeWindow(root, hooks, self.window())
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+
     # -- cloud AI (astria.py / ai_window.py — the iPhone's Edit with AI, Create with AI, Astria.ai Browser)
     def _ai_hooks(self):
         import ai_window
@@ -9875,6 +9969,8 @@ class Pane(QWidget):
                        lambda: self.find_duplicates(folder))
         menu.addAction("Find Duplicate PNGs in This Folder…" if here else "Find Duplicate PNGs…",
                        lambda: self.find_duplicate_pngs(folder))
+        menu.addAction("Smart Merge Folders in Here…" if here else "Smart Merge Folders Inside…",
+                       lambda: self.content_merge(folder))
         menu.addAction("Cache Thumbnails Here…" if here else "Cache Thumbnails…",
                        lambda: self.cache_thumbnails(folder))
         menu.addAction("Crop Out Screenshot Bars Here…" if here else "Crop Out Screenshot Bars…",

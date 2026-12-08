@@ -253,6 +253,12 @@ actions the app makes no network calls.
   and drives Select Extra Copies (identical / exact / all shown); look-alike strictness; other files by bytes;
   several folders as one; trashed copies' tags and labels pass to the kept copy (`DupHooks.inherit`). It ticks,
   the person trashes — §6q, §6ak.
+  **Smart Merge** (§6by; Tools ▸ Smart Merge Across the Drive… / a folder's Smart Merge Folders Inside…;
+  `mac/content_merge.py`, `mac/content_merge_window.py`, `Pane.content_merge`): folders sharing enough identical
+  files grouped (size → 64 KB ends → SHA-256 before any Trash), one recommended to keep everything (a downloader's
+  record first, then a non-copy name, then the most); the person picks or changes it. Moves through
+  `rename_tools.apply`; copies pass their tags on and go to the Trash with emptied folders — **every Trash item
+  listed with its reason before the person agrees**, one Undo for all.
   **Places** (Go ▸ Places… ⇧⌘L; `mac/places_window.py`, `mac/geo_names.py`, `mac/places.py`, data in `mac/geo/`
   built by `mac/make_geo_data.py` — GeoNames CC BY 4.0, credit it): every GPS bin named offline by the nearest
   town; label order iPhone's (drive) → Apple's (optional, `places/refine`) → the table's, and **offline names are
