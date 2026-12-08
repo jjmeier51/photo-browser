@@ -235,7 +235,7 @@ class BrowsePage(QScrollArea):
         row.setSpacing(16)
         self.albums_tile = Tile("Albums", "Every folder on the drive", "#0A84FF", 232, 96, "albums")
         self.albums_tile.clicked.connect(hooks.albums)
-        row.addWidget(self.albums_tile, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.albums_tile, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         import highlight_strip
         self.strip = highlight_strip.HighlightStrip(hooks.picture, hooks.theme)
         self.strip.opened.connect(hooks.open_folder)

@@ -1,11 +1,11 @@
-"""The folder header — a band across the top of a folder, coloured from its cover (the idea Spotify's album pages
-use; docs/mac-ui-ideas-spotify-wallet.md, idea A).
+"""The folder header — a band across the top of a folder in the theme's own colours, the folder's cover on it (the
+idea Spotify's album pages use; docs/mac-ui-ideas-spotify-wallet.md, idea A).
 
 Compact on purpose: the cover small on the left, the folder's name, a line of counts, and **Play** (a slideshow
 of the folder's photos and videos in order), **Shuffle** (the same, shuffled), Favorite and ⋯ (the folder's own
-menu). The band's colour is taken from the cover picture (`cover_colour`) and made to suit the window's theme —
-dark on a dark theme, light on a light one — so the theme's own text stays readable on it; it fades into the
-listing below. The highlight bubbles stay where they are, right under it.
+menu). The band is the chosen theme's accent laid lightly over its background (`band_colours` — as much accent
+as still leaves the theme's text at 7:1), fading into the listing below, and Play is the theme's accent button.
+(It first took its colour from the cover picture; that clashed with the themes — Dec 8.) The highlight bubbles stay where they are, right under it.
 
 Off with **View ▸ Folder Header** (`ENABLED_KEY`), which hides it and nothing else: the app is as it was without
 it. The header reads nothing from the drive on the window's thread — the counts come from a short scan of the
@@ -50,30 +50,6 @@ class Hooks:
 
 # ----------------------------------------------------------------------------- colour
 
-def cover_colour(pm: QPixmap | None) -> QColor | None:
-    """The picture's own colour — its most colourful well-lit tones, weighted by how colourful they are (a grey
-    picture gives its average). None for no picture."""
-    if pm is None or pm.isNull():
-        return None
-    img = pm.toImage().scaled(24, 24, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    r = g = b = w = 0.0
-    ar = ag = ab = 0.0
-    n = 0
-    for y in range(img.height()):
-        for x in range(img.width()):
-            c = img.pixelColor(x, y)
-            h, l, s = colorsys.rgb_to_hls(c.redF(), c.greenF(), c.blueF())
-            ar, ag, ab, n = ar + c.redF(), ag + c.greenF(), ab + c.blueF(), n + 1
-            if 0.12 < l < 0.88:
-                weight = s * s * (1 - abs(l - 0.5))
-                r, g, b, w = r + c.redF() * weight, g + c.greenF() * weight, b + c.blueF() * weight, w + weight
-    if n == 0:
-        return None
-    if w < 0.5:                                      # a grey picture: its average
-        return QColor.fromRgbF(ar / n, ag / n, ab / n)
-    return QColor.fromRgbF(r / w, g / w, b / w)
-
-
 def _hls(c: QColor, light: float, sat_most: float) -> QColor:
     h, _l, s = colorsys.rgb_to_hls(c.redF(), c.greenF(), c.blueF())
     r, g, b = colorsys.hls_to_rgb(h, light, min(s, sat_most))
@@ -91,23 +67,67 @@ def contrast(a: QColor, b: QColor) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
-def band_colours(cover: QColor | None, theme) -> tuple[QColor, QColor, QColor]:
-    """(the band's top colour, the Play button's colour, the text on the Play button) for this cover on this
-    theme. The band takes the cover's hue at a lightness the theme's text reads on (checked, and pushed further
-    when it doesn't reach 7:1); Play is the hue made bright (or deep, on a light theme)."""
-    text = QColor(theme.text)
-    base = cover if cover is not None else QColor(theme.accent)
-    dark = getattr(theme, "dark", True)
-    band = _hls(base, 0.27 if dark else 0.86, 0.55)
-    step = -0.02 if dark else 0.02
-    light = 0.27 if dark else 0.86
-    while contrast(band, text) < 7.0 and 0.08 < light < 0.97:
-        light += step
-        band = _hls(base, light, 0.55)
-    play = _hls(base, 0.74 if dark else 0.38, 0.7)
-    on_play = QColor("#111111") if contrast(play, QColor("#111111")) >= contrast(play, QColor("#FFFFFF")) \
-        else QColor("#FFFFFF")
-    return band, play, on_play
+def _mix(a: QColor, b: QColor, share: float) -> QColor:
+    """`share` of `a` over `b`."""
+    return QColor.fromRgbF(a.redF() * share + b.redF() * (1 - share), a.greenF() * share + b.greenF() * (1 - share),
+                           a.blueF() * share + b.blueF() * (1 - share))
+
+
+def _ground(theme) -> QColor:
+    """The listing's own background (a theme's content colour; its window colour when that isn't a plain one)."""
+    content = str(getattr(theme, "content", "") or "")
+    return QColor(content if content.startswith("#") else getattr(theme, "window", "#1E1E1E"))
+
+
+def _stops(css: str) -> tuple[tuple[float, float], list[tuple[float, QColor]]] | None:
+    """A theme's `qlineargradient(x1:0, y1:0, x2:…, y2:…, stop:…)` as ((dx, dy), [(where, colour)]); None for a
+    plain colour."""
+    import re
+    m = re.search(r"x1:\s*([\d.]+),\s*y1:\s*([\d.]+),\s*x2:\s*([\d.]+),\s*y2:\s*([\d.]+)", css or "")
+    stops = [(float(a), QColor(b)) for a, b in re.findall(r"stop:\s*([\d.]+)\s+(#[0-9A-Fa-f]{6})", css or "")]
+    if not m or len(stops) < 2:
+        return None
+    x1, y1, x2, y2 = (float(v) for v in m.groups())
+    return (x2 - x1, y2 - y1), stops
+
+
+def _at(stops: list[tuple[float, QColor]], t: float) -> QColor:
+    t = max(0.0, min(1.0, t))
+    for (a, ca), (b, cb) in zip(stops, stops[1:]):
+        if a <= t <= b:
+            return _mix(cb, ca, (t - a) / (b - a) if b > a else 0.0)
+    return QColor(stops[-1][1] if t > stops[-1][0] else stops[0][1])
+
+
+def listing_top(theme, width: float) -> QLinearGradient | QColor:
+    """What the listing's background is along its top edge — what the band fades into, so there's no seam: a plain
+    colour, or (a gradient theme) the gradient's colours across that edge, left to right."""
+    found = _stops(str(getattr(theme, "content_css", "") or ""))
+    if found is None:
+        return _ground(theme)
+    (dx, dy), stops = found
+    length = dx * dx + dy * dy or 1.0
+    left, right = 0.0, dx / length                        # where the top edge's ends fall along the gradient
+    grad = QLinearGradient(0, 0, width, 0)
+    for i in range(9):
+        f = i / 8
+        grad.setColorAt(f, _at(stops, left + (right - left) * f))
+    return grad
+
+
+def band_colours(theme) -> tuple[QColor, QColor, QColor]:
+    """(the band's top colour, the Play button's colour, the text on the Play button) — all the theme's own: the
+    band is its accent laid over its background, as much of it as still leaves the theme's text at 7:1 (less when
+    the accent is light), fading into that background below; Play is the accent with the theme's on-accent text,
+    as every accent button in the window is."""
+    text, ground, accent = QColor(theme.text), _ground(theme), QColor(theme.accent)
+    band = ground
+    for share in (0.34, 0.28, 0.22, 0.16, 0.10, 0.05):
+        candidate = _mix(accent, ground, share)
+        if contrast(candidate, text) >= 7.0:
+            band = candidate
+            break
+    return band, accent, QColor(getattr(theme, "on_accent", "#FFFFFF"))
 
 
 # ----------------------------------------------------------------------------- icons
@@ -342,7 +362,7 @@ class FolderHeader(QWidget):
 
     def _colour(self) -> None:
         theme = self.hooks.theme()
-        self.band, self.play_colour, self.on_play = band_colours(cover_colour(self.pm), theme)
+        self.band, self.play_colour, self.on_play = band_colours(theme)
         self.restyle()
         self.update()
 
@@ -399,13 +419,15 @@ class FolderHeader(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = QRectF(self.rect())
-        grad = QLinearGradient(r.topLeft(), r.bottomLeft())
-        grad.setColorAt(0.0, self.band)
-        mid = QColor(self.band)
-        grad.setColorAt(0.55, mid)
-        grad.setColorAt(1.0, QColor(getattr(theme, "content", "#1E1E1E") if str(getattr(theme, "content", "")).startswith("#")
-                                    else getattr(theme, "window", "#1E1E1E")))
-        p.fillRect(r, grad)
+        base = listing_top(theme, r.width())             # the listing's own top edge underneath…
+        p.fillRect(r, base)
+        tint = QLinearGradient(r.topLeft(), r.bottomLeft())   # …and the theme's accent tint over it, fading out
+        solid, clear = QColor(self.band), QColor(self.band)
+        clear.setAlphaF(0.0)
+        tint.setColorAt(0.0, solid)
+        tint.setColorAt(0.55, solid)
+        tint.setColorAt(1.0, clear)
+        p.fillRect(r, tint)
         box = QRectF(20, (self.height() - COVER) / 2, COVER, COVER)
         shadow = QPainterPath()
         shadow.addRoundedRect(box.adjusted(-1, 3, 1, 6), 9, 9)

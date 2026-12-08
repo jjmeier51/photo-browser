@@ -5498,6 +5498,16 @@ class Pane(QWidget):
         self.fwd_btn.setToolTip("Forward (⌘]) — press and hold for the list")
         h.addWidget(self.back_btn)
         h.addWidget(self.fwd_btn)
+        # Back to the browse page, from anywhere it led (a tile's search, Albums, a highlight) — browse_page.py
+        self.browse_back_btn = QToolButton(objectName="Scope")
+        self.browse_back_btn.setText("‹ Browse")
+        self.browse_back_btn.setToolTip("Back to the browse page (Back does the same)")
+        self.browse_back_btn.setAutoRaise(True)
+        self.browse_back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.browse_back_btn.clicked.connect(lambda: self.back_to_browse())
+        self.browse_back_btn.hide()
+        h.addWidget(self.browse_back_btn)
+        self._from_browse: dict[str, str] = {}             # a place the browse page led to → where it was opened
         h.addSpacing(6)
         self.chip = QLabel(role.upper(), objectName="RoleChip")
         h.addWidget(self.chip)
@@ -5696,13 +5706,14 @@ class Pane(QWidget):
         import browse_page
         self.browse = browse_page.BrowsePage(browse_page.Hooks(
             search=self._browse_search, albums=self._browse_albums,
-            open_folder=lambda p: (self.hide_browse(), self.go(p)), drive=self._browse_drive,
+            open_folder=lambda p: self._from_browse_to(lambda: self.go(p)), drive=self._browse_drive,
             recent=self._recent_searches, tags=lambda: tag_store().counts(), places=self._browse_places,
             people=self._browse_people, highlights=self._browse_highlights, picture=folder_picture,
             theme=lambda: THEME, close=lambda: (self.hide_browse(), self.view().setFocus()),
             bubble_menu=self._bubble_menu, reduce_motion=reduce_motion), self)
         self.browse.hide()
         self.location_changed.connect(lambda _p: self.hide_browse())
+        self.location_changed.connect(lambda _p: self._browse_back_shown())
         self.empty_note = ui_extras.EmptyNote(self.stack)   # "This Folder Is Empty", "No Results"…
         self.toast = ui_extras.Toast(self.stack)            # what just happened, with Undo / Show
         self.toast.restyle(THEME)
@@ -6692,20 +6703,56 @@ class Pane(QWidget):
         root = str(root)
         return root if root and root != "/" and os.path.isdir(root) else ""
 
+    def _from_browse_to(self, step) -> None:
+        """Leave the browse page by `step`, remembering where it was opened — so Back and ‹ Browse come back to it."""
+        came = self.location
+        self.hide_browse()
+        step()
+        if came:
+            self._from_browse = {self.location: came}     # only the latest: an older one would linger on revisits
+            self.browse_back_btn.setVisible(True)
+
+    def _browse_back_shown(self) -> None:
+        """‹ Browse is shown only on the place the browse page last led to — gone once that place is left."""
+        if self.location not in self._from_browse:
+            self._from_browse = {}
+        self.browse_back_btn.setVisible(bool(self._from_browse))
+
+    def back_to_browse(self) -> None:
+        """‹ Browse / Back from a place the browse page led to: the place it was opened from, with the page over it."""
+        origin = self._from_browse.get(self.location)
+        if origin is None:
+            return
+        if origin == self.location:
+            pass                                     # (Albums from the drive's top: the page over the same place)
+        elif self.history and self.history[-1] == origin:
+            self.future.append(self.location)
+            self.go(self.history.pop(), record=False)
+        else:
+            self.go(origin)
+        self._from_browse = {}
+        self.browse_back_btn.hide()
+        self.show_browse(force=True)
+
     def _browse_search(self, text: str) -> None:
         """A tile: that search over the whole drive."""
-        self.hide_browse()
-        self.scope_volume.setChecked(True)
-        self.search.setText(text)
-        self.run_search()
+        def run() -> None:
+            self.scope_volume.setChecked(True)
+            self.search.setText(text)
+            self.run_search()
+        self._from_browse_to(run)
 
     def _browse_albums(self) -> None:
         """The Albums tile: the drive's top as icons — every folder, the albums."""
         drive = self._browse_drive()
-        self.hide_browse()
-        if drive:
+        if not drive:
+            self.hide_browse()
+            return
+
+        def albums() -> None:
             self.go(drive)
             self.set_mode("grid")
+        self._from_browse_to(albums)
 
     def _browse_places(self, drive: str) -> list[tuple[str, int]]:
         found = places.shared().summary([drive])
@@ -6839,8 +6886,11 @@ class Pane(QWidget):
                 self.hide_browse()
                 self.view().setFocus()
                 return True
-            if event.type() == event.Type.FocusIn and not self.search.text().strip() and not self.is_search:
-                self.show_browse()                   # the browse page, while nothing is typed
+            if event.type() == event.Type.FocusIn and not self.search.text().strip() and not self.is_search \
+                    and event.reason() in (Qt.FocusReason.MouseFocusReason, Qt.FocusReason.TabFocusReason,
+                                           Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason):
+                self.show_browse()                   # the browse page, while nothing is typed — when the person
+                                                     # went to the field (not when a window opening put focus there)
         if event.type() == event.Type.MouseButtonPress and event.button() in (Qt.MouseButton.BackButton,
                                                                               Qt.MouseButton.ForwardButton):
             (self.go_back if event.button() == Qt.MouseButton.BackButton else self.go_forward)()   # a mouse's side buttons
@@ -7488,6 +7538,10 @@ class Pane(QWidget):
             self._scroll_want = None
 
     def go_back(self) -> None:
+        if self.location in self._from_browse and self.history \
+                and self.history[-1] == self._from_browse[self.location]:
+            self.back_to_browse()                    # Back from where the browse page led: the page again
+            return
         if self.history:
             self.future.append(self.location)
             self.go(self.history.pop(), record=False)
@@ -7753,6 +7807,9 @@ class Pane(QWidget):
         if not text.strip():
             self._live.stop()
             if self.is_search:
+                if self.location in self._from_browse and self.search.hasFocus():
+                    self.back_to_browse()            # the field cleared on a tile's results: the tiles again
+                    return
                 self.go(self.folder)
         elif self.is_search:
             self._live.start()

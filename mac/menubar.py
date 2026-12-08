@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence
 
 import app_identity
@@ -194,7 +195,8 @@ def install(win, sf) -> None:
         "Where the selected items are, on the clipboard — one a line")
     act(e, "Select All", lambda: pane().view().selectAll(), "Ctrl+A")
     e.addSeparator()
-    act(e, "Find", lambda: (pane().search.setFocus(), pane().search.selectAll()), "Ctrl+F")
+    act(e, "Find", lambda: (pane().search.setFocus(Qt.FocusReason.ShortcutFocusReason), pane().search.selectAll()),
+        "Ctrl+F")
     act(e, "Find a Command…", win.open_palette, "Ctrl+Shift+P", None,
         "Every command in these menus in one list — type a few letters of what you want")
     e.addSeparator()
@@ -376,7 +378,7 @@ def install(win, sf) -> None:
     act(g, "Enclosing Folder", lambda: pane().go_up(), "Ctrl+Up", real_folder)
     act(g, "Go to Folder…", lambda: pane().go_to_folder(), "Ctrl+Shift+G", None,
         "Type or paste a path — ~/Pictures, /Volumes/…")
-    act(g, "Browse…", lambda: (pane().show_browse(force=True), pane().search.setFocus()), "Ctrl+Alt+B", None,
+    act(g, "Browse…", lambda: (pane().show_browse(force=True), pane().search.setFocus(Qt.FocusReason.OtherFocusReason)), "Ctrl+Alt+B", None,
         "Tiles for the drive: Albums, the highlight folders, media types, years, places, people and tags — each a "
         "search over the whole drive")
     g.addSeparator()

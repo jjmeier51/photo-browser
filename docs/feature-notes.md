@@ -7693,11 +7693,12 @@ may take minutes — Stop is there.
 rounded, a soft shadow), the folder's name, a line of counts (its own photos, videos, folders and bytes —
 `count_here`, on a worker thread), **Play** (a slideshow of the listing's photos and videos in the order shown —
 `Pane._header_play` → `view_media` + `toggle_slideshow`), **Shuffle** (the same, shuffled), Favorite (the shared
-label) and ⋯ (the folder's empty-space menu, `Pane._here_menu`, now shared with the right-click). The band's colour
-is the cover's own (`cover_colour`: the most colourful mid-tones of a 24 px copy, weighted by saturation; a grey
-picture gives its average) put at a lightness the theme's text reads on — **7:1 checked** (`band_colours`; dark
-themes ≈ 27 % lightness, light themes ≈ 86 %) — fading into the listing's background. The Play pill is the hue
-made bright (dark themes) or deep (light), its text black or white by contrast. Fades in on a folder change (off
+label) and ⋯ (the folder's empty-space menu, `Pane._here_menu`, now shared with the right-click). **The band is the
+chosen theme's colours, not the cover's** (Dec 8 — taking the colour from the cover clashed with the themes):
+`band_colours(theme)` lays the theme's accent over its background, as much of it (34 % down to 5 %) as still
+leaves the theme's text at 7:1; Play is the theme's accent with its on-accent text. Underneath, the header paints
+the listing's own top edge (`listing_top`: the content colour, or — for a gradient theme — that gradient's colours
+along the listing's top edge, read from `content_css`), so the tint fades out with no seam on any theme. Fades in on a folder change (off
 with Reduce Motion). Only real folders (not search results or collections). The highlight bubbles stay right
 under it, unchanged.
 
@@ -7726,6 +7727,12 @@ Every tile searches **the whole drive** (`_browse_search` ticks the drive scope,
 Escape, ✕ and going anywhere (`location_changed`) put the listing back. Tiles are painted (`Tile`: rounded, hover
 lightens, Tab-reachable with a focus ring), colours from a fixed palette white reads on (`PALETTE`; one word →
 one colour, `colour_for`), flowing to the width; the page fades in (off with Reduce Motion).
+
+**Back to it** (Dec 8): wherever a tile, Albums or a highlight leads, a **‹ Browse** button sits beside Back /
+Forward and **Back** itself returns to the page (`_from_browse_to` remembers the one latest place and where the page
+was opened — `_from_browse`; `back_to_browse`; gone once that place is left), and clearing the search field on a
+tile's results brings the tiles back. The page opens only when the person goes to the field (a click, Tab, ⌘F —
+`event.reason()`), never when a window opening puts focus there.
 
 **Off: View ▸ Browse Page When Searching** (`view/browse_page`): the search field is then exactly as before (Go ▸
 Browse… still opens it on purpose). Taking it out of the code: revert its commit. Tried under Qt offscreen
