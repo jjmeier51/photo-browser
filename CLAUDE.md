@@ -14,6 +14,10 @@ Guidance for AI assistants working in this repository.
 > touching `AIExtend.swift`, the AI views, `DuplicatesView.swift`,
 > `coordinatedContents`/`listing` in `Library.swift`, or the downloaders.
 
+> **Mac UI ideas from Spotify and Apple Wallet** (research, Dec 8, nothing built yet):
+> [`docs/mac-ui-ideas-spotify-wallet.md`](docs/mac-ui-ideas-spotify-wallet.md) — a cover-coloured folder header,
+> a library sidebar with pins and chips, one activity bar, downloads and drives as Wallet cards, ranked.
+
 > **Video editor (`PhotoBrowser/VideoEditor/`, all `VE*` types):** the CapCut-style
 > non-destructive editor that keeps every byte under `<DriveRoot>/VideoEditor/`.
 > See `docs/feature-notes.md` §11 for the architecture (document → composition builder →
