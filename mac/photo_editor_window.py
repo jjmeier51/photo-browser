@@ -716,12 +716,18 @@ class UpscaleChoice(QDialog):
 
 class EditorWindow(QDialog):
     """`on_done(written, as_new, tags)` runs on the UI thread once the photo is saved (and upscaled, when
-    that was asked)."""
+    that was asked).
+
+    `draft`: the photo isn't one of the drive's yet (an AI result before it's saved — ai_window.py). The editor
+    then writes nothing: its one button, Use This Edit, hands the finished picture back as bytes, encoded like
+    the photo it was given, with the tags the edit earns — `draft(data, tags)` — and on_done isn't called."""
 
     def __init__(self, parent: QWidget | None, path: str, settings,
-                 on_done: Callable[[str, bool, list[str]], None]) -> None:
+                 on_done: Callable[[str, bool, list[str]], None],
+                 draft: Callable[[bytes, list[str]], None] | None = None) -> None:
         super().__init__(parent)
         self.path, self.settings, self.on_done = path, settings, on_done
+        self.draft = draft
         self.earlier: dict | None = None            # this photo is an edited copy whose edit is known (edit_history)
         self.result_path = ""                       # editing again: the edited copy that Save writes over
         self.src: batch_crop.Source | None = None
@@ -837,6 +843,11 @@ class EditorWindow(QDialog):
         s.addLayout(row)
         for b in (self.new_btn, self.over_btn, self.up_btn, self.close_btn):
             b.setAutoDefault(False)
+        if self.draft is not None:                     # nothing is written: the edit goes back to whoever asked
+            self.new_btn.setText("Use This Edit")
+            self.new_btn.setToolTip("Back to the results with this edit — it's saved with them (⌘S)")
+            self.over_btn.hide()
+            self.up_btn.hide()
         root.addWidget(side)
 
         self.tab_group.buttonToggled.connect(lambda b, on: on and self._tab_changed(int(b.property("key"))))
@@ -1943,7 +1954,7 @@ class EditorWindow(QDialog):
         self.up_btn.setEnabled(ready)                          # upscaling alone is a fair thing to ask for
         self.stack.setEnabled(ready)
         stoppable = self.saving and self._pending is not None and not self._pending.get("writing")
-        self.close_btn.setText("Stop" if stoppable else "Close")
+        self.close_btn.setText("Stop" if stoppable else "Cancel" if self.draft is not None else "Close")
         self.close_btn.setEnabled(not self.saving or stoppable)
         n = len(self.edit.strokes)
         self.strokes_note.setText(f"{n} brush stroke{'s' if n != 1 else ''} on this photo." if n else "")
@@ -2352,6 +2363,8 @@ class EditorWindow(QDialog):
     def save(self, as_new: bool, upscale: tuple | None = None) -> None:
         if self.src is None or self.saving or not (self.edit.changed() or upscale):
             return
+        if self.draft is not None:
+            as_new, upscale = True, None               # a draft is never overwritten or upscaled here
         if not as_new and not upscale:
             if QMessageBox.question(self, "Overwrite Original",
                                     f"Write the edit over “{os.path.basename(self.path)}”?\n\nThe photo as it is now "
@@ -2362,7 +2375,8 @@ class EditorWindow(QDialog):
         self.saving = True
         self._cancel.clear()
         self._pending = {"as_new": as_new, "upscale": upscale, "edit": self.edit.copy(),
-                         "over": self.result_path if as_new and os.path.isfile(self.result_path) else ""}
+                         "over": self.result_path if as_new and os.path.isfile(self.result_path) else "",
+                         "draft": self.draft is not None}
         self.bar.setValue(0)
         self.bar.show()
         self.note.setText("Saving — every pixel this time…")
@@ -2410,7 +2424,10 @@ class EditorWindow(QDialog):
                 edit, found = pending["edit"], list(self.renderer.found)
                 data = batch_crop.encode_like(src, im, gain=lambda g: pe.gain_through(g, edit, found))
                 sig.progress.emit(0.95)
-                if pending["as_new"] and pending.get("over"):
+                if pending.get("draft"):
+                    pending["data"] = data               # handed back, never written (`draft`)
+                    written = path
+                elif pending["as_new"] and pending.get("over"):
                     batch_crop.write_in_place(pending["over"], data, label="Update Edited Copy")   # editing again
                     written = pending["over"]
                 elif pending["as_new"]:
@@ -2439,6 +2456,19 @@ class EditorWindow(QDialog):
         pending = self._pending or {}
         edit: pe.Edit = pending.get("edit") or self.edit
         tags = ([pe.EDITED_TAG] if edit.changed() else []) + ([batch_crop.CROPPED_TAG] if edit.cropped() else [])
+        if pending.get("draft") and self.draft is not None:
+            data = pending.get("data") or b""
+            self.saving = False
+            self._pending = None
+            self._undo.clear()
+            self.edit = pe.Edit()                      # handed back: closing asks nothing
+            self.bar.hide()
+            try:
+                if data:
+                    self.draft(data, tags)
+            finally:
+                self.accept()
+            return
         if self.gain:
             self.said = "It's still an HDR photo." if self.src is not None and self.src.gain_kept else \
                 "It was saved in standard range — its HDR brightness couldn't be kept here."

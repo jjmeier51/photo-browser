@@ -7634,6 +7634,27 @@ filter, chips and search under Qt offscreen. **Not tried: any real iPhone file**
 the Swift is uncompiled. If a type comes up empty on real photos, that mark is the first thing to check
 (`exiftool -a -G1 -s file`).
 
+### 6bx. Astria results edited in the full photo editor before they're saved (Mac, Dec 8)
+
+Every result tile in Edit with AI / Create with AI (and the batch window) has a **pencil** top left; it, or
+right-click ▸ **Edit in Photo Editor…**, opens the result in the whole photo editor (`photo_editor_window
+.EditorWindow(..., draft=…)`). The result isn't on the drive yet, so the editor works in **draft mode**: the
+bytes are written to `Application Support/…/AI Drafts/<id>.<ext>` (the Mac only — removed when the editor
+closes), and its one button, **Use This Edit**, renders as any save would (`batch_crop.encode_like`, the result's
+own format) but writes nothing — the picture goes back as bytes (`draft(data, tags)`) and replaces the tile's
+`data`. Overwrite / Save and Upscale are hidden; edit history isn't kept (there's no copy to open again).
+
+The tile then reads **Edited** (orange pencil), the viewer's temporary copy is written again
+(`_Reviewed._forget_shown`), and **Save / Save All / the viewer's Save** write the edited picture through the
+same `save_edit` / `save_created` (the prompt as typed and the model added as for any result). The edit's tags
+("edited", plus "cropped" for a crop) go on once the file exists — `_Result.on_saved`, a tick after the
+photo's own tags are carried over so they aren't replaced. Right-click ▸ **Take Back the Edit** returns to
+Astria's picture (`_Result.original`). Editing again starts from the edited picture.
+
+Not kept across a quit: a result's edit lives in the window; the pending record that recovers unsaved results
+after a crash holds Astria's pictures, not the edits. Tried under Qt offscreen (a JPEG result, a crop + exposure
+edit handed back, tags at save, take back); not on a Mac with a real Astria result.
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also

@@ -339,6 +339,19 @@ def said_prompt(job: "Job") -> str:
     return str(job.settings.get("prompt") or "").strip() or job.prompt
 
 
+def _picture_ext(data: bytes) -> str:
+    """The extension a result's bytes call for — the editor saves an edit in the photo's own format."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftypmsf1"):
+        return ".heic"
+    if data[4:12] == b"ftypavif":
+        return ".avif"
+    return ".jpg"
+
+
 def _tag_upscaled(hooks, job: "Job", paths: list[str]) -> None:
     """Results enlarged by "Upscale results 2×" get the "upscaled" tag once they're files — as everything the app
     upscales does."""
@@ -955,20 +968,36 @@ class RequestWindow(QWidget):
 # ----------------------------------------------------------------------------- a job's results
 
 class _Result(QWidget):
-    """One result: kept unless clicked (then a red ✕); double-click to see it full size."""
+    """One result: kept unless clicked (then a red ✕); double-click to see it full size; the pencil (or a
+    right-click) opens it in the photo editor before it's saved — the edit replaces `data`, the result as
+    Astria made it stays in `original` so the edit can be taken back."""
     toggled = Signal()
     opened = Signal(int)
+    edit_asked = Signal()
     _pictured = Signal(QImage)
+    PENCIL = 30                                         # the pencil's circle, top left
 
     def __init__(self, i: int, data: bytes, side: int, parent=None) -> None:
         super().__init__(parent)
         self.i, self.data, self.keep = i, data, True
+        self.original = data                            # as Astria made it (`data` is what's saved: edited, maybe)
+        self.edit_tags: list[str] = []                  # what the edit earns ("edited", "cropped") — put on at save
+        self.on_saved: Callable[[str, list[str]], None] | None = None     # (file, tags): the window tags it
         self.saved_to = ""                              # where it was saved, once it has been (from the viewer, or Save)
+        self.side = side
         # The tile's picture is made off the window's thread: a 4K or 8K result (a PNG above all) takes a second
         # or more to read, and a window of them used to stand still for all of it.
         self.pm: QPixmap | None = None
         self.unreadable = False
         self._pictured.connect(self._got_picture)
+        self._picture(data)
+        self.setFixedSize(side, side)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Click to throw this one away (click again to keep it); double-click to see it full size; "
+                        "the pencil (or right-click) edits it before it's saved")
+
+    def _picture(self, data: bytes) -> None:
+        side = self.side
 
         def work() -> None:
             img = _thumb_image(data, side)
@@ -977,9 +1006,34 @@ class _Result(QWidget):
             except RuntimeError:                        # the window closed meanwhile
                 pass
         _thumbs_pool().submit(work)
-        self.setFixedSize(side, side)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Click to throw this one away (click again to keep it); double-click to see it full size")
+
+    @property
+    def edited(self) -> bool:
+        return self.data is not self.original
+
+    def set_data(self, data: bytes, tags: list[str]) -> None:
+        """The result as the photo editor left it (or, with `original`, as Astria made it again)."""
+        self.data = data
+        self.edit_tags = [] if data is self.original else \
+            list(dict.fromkeys(self.edit_tags + [t for t in tags if t]))
+        self.keep = True
+        self._picture(data)
+        self.update()
+        self.toggled.emit()
+
+    def _on_pencil(self, pos) -> bool:
+        return not self.saved_to and QRectF(8, 8, self.PENCIL, self.PENCIL).adjusted(-4, -4, 4, 4).contains(pos)
+
+    def contextMenuEvent(self, e) -> None:  # noqa: N802
+        if self.saved_to:
+            return
+        menu = QMenu(self)
+        menu.addAction("Edit in Photo Editor…", self.edit_asked.emit)
+        undo = menu.addAction("Take Back the Edit", lambda: self.set_data(self.original, []))
+        undo.setEnabled(self.edited)
+        menu.addSeparator()
+        menu.addAction("Leave Out" if self.keep else "Keep", lambda: self.set_keep(not self.keep))
+        menu.exec(e.globalPos())
 
     def _got_picture(self, img: QImage) -> None:
         if img.isNull():
@@ -989,12 +1043,17 @@ class _Result(QWidget):
         self.update()
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
+        if e.button() == Qt.MouseButton.LeftButton and self._on_pencil(e.position()):
+            self.edit_asked.emit()
+            return
         if e.button() == Qt.MouseButton.LeftButton and not self.saved_to:
             self.keep = not self.keep
             self.update()
             self.toggled.emit()
 
     def mouseDoubleClickEvent(self, e) -> None:  # noqa: N802
+        if self._on_pencil(e.position()):
+            return
         if not self.saved_to:
             self.keep = not self.keep                   # the double-click's first click doesn't count
             self.update()
@@ -1011,6 +1070,10 @@ class _Result(QWidget):
         self.saved_to, self.keep = path, True
         self.setToolTip(f"Saved as “{os.path.basename(path)}” — double-click to see it full size")
         self.update()
+        if self.edit_tags and self.on_saved is not None:
+            # After the save's own tags (the photo's, carried over) — those set the file's tags afresh.
+            tags, on_saved = list(self.edit_tags), self.on_saved
+            QTimer.singleShot(0, lambda: on_saved(path, tags))
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
@@ -1049,6 +1112,26 @@ class _Result(QWidget):
         else:
             p.drawLine(QPoint(int(c.x() - 6), int(c.y() - 6)), QPoint(int(c.x() + 6), int(c.y() + 6)))
             p.drawLine(QPoint(int(c.x() + 6), int(c.y() - 6)), QPoint(int(c.x() - 6), int(c.y() + 6)))
+        if not self.saved_to:                           # the pencil: edit before saving
+            pen_ring = QRectF(8, 8, self.PENCIL, self.PENCIL)
+            p.setPen(QPen(QColor("white"), 2))
+            p.setBrush(QColor("#FF9F0A") if self.edited else QColor(0, 0, 0, 150))
+            p.drawEllipse(pen_ring)
+            c2 = pen_ring.center()
+            p.setPen(QPen(QColor("white"), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPoint(int(c2.x() - 6), int(c2.y() + 6)), QPoint(int(c2.x() + 6), int(c2.y() - 6)))
+            p.drawLine(QPoint(int(c2.x() - 7), int(c2.y() + 7)), QPoint(int(c2.x() - 5), int(c2.y() + 7)))
+        if self.edited and self.keep and not self.saved_to:
+            f = QFont(self.font())
+            f.setWeight(QFont.Weight.DemiBold)
+            p.setFont(f)
+            band = QRectF(0, self.height() - 26, self.width(), 26)
+            p.save()
+            p.setClipPath(path)
+            p.fillRect(band, QColor(0, 0, 0, 150))
+            p.restore()
+            p.setPen(QColor("white"))
+            p.drawText(band, Qt.AlignmentFlag.AlignCenter, "Edited")
         if not self.keep:
             p.setPen(QColor("white"))
             f = QFont(self.font())
@@ -1119,6 +1202,63 @@ class _Reviewed:
             hooks.view(paths, start)
         else:
             QDesktopServices.openUrl(QUrl.fromLocalFile(start))
+
+    def _wire_tile(self, t: _Result) -> None:
+        """A new tile: its pencil opens the editor, and an edited one is tagged as it's saved."""
+        t.edit_asked.connect(lambda t=t: self._edit_tile(t))
+        if getattr(self.hooks, "add_tags", None) is not None:
+            t.on_saved = lambda path, tags: self._tag_quietly([path], tags)
+
+    def _tag_quietly(self, paths: list[str], tags: list[str]) -> None:
+        try:
+            self.hooks.add_tags(paths, tags)
+        except Exception:  # noqa: BLE001 — a tag that couldn't be written never loses a saved picture
+            pass
+
+    def _edit_tile(self, t: _Result) -> None:
+        """The result in the full photo editor before it's saved: written to a draft file on the Mac (never the
+        drive), edited there, and the editor's picture becomes what Save writes — with the prompt and model added
+        as for any result."""
+        if t.saved_to or self._gone:
+            return
+        import photo_editor_window
+        drafts = Path(app_identity.support()) / "AI Drafts"
+        try:
+            drafts.mkdir(parents=True, exist_ok=True)
+            draft = drafts / f"{uuid.uuid4().hex}{_picture_ext(t.data)}"
+            draft.write_bytes(t.data)
+        except OSError as e:
+            QMessageBox.warning(self, "Edit Result", f"The result couldn't be opened in the editor: {e}")
+            return
+
+        def back(data: bytes, tags: list[str]) -> None:
+            if self._gone:
+                return
+            t.set_data(data, tags)
+            self._forget_shown(t)
+
+        def gone(*_a) -> None:
+            try:
+                draft.unlink()
+            except OSError:
+                pass
+        win = photo_editor_window.EditorWindow(self, str(draft), app_identity.settings(), lambda *_a: None,
+                                               draft=back)
+        win.setWindowTitle("Edit AI Result" + (" (edited)" if t.edited else ""))
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        win.finished.connect(gone)
+        win.destroyed.connect(gone)
+        win.open()
+
+    def _forget_shown(self, t: _Result) -> None:
+        """The viewer's temporary copy of an edited result is out of date: it's written again next time."""
+        for path, tile in list(self._shown.items()):
+            if tile is t:
+                self._shown.pop(path, None)
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
 
     def _review_closed(self) -> None:
         """The window is going: its viewers (temporary copies of results now saved or dropped) go with it."""
@@ -1247,6 +1387,7 @@ class ResultsWindow(_Reviewed, QWidget):
         side = 260
         for i, data in enumerate(job.images):
             t = _Result(i, data, side, self.body)
+            self._wire_tile(t)
             t.toggled.connect(self._update)
             t.opened.connect(self._open)
             self.flow.addWidget(t)
@@ -1276,7 +1417,7 @@ class ResultsWindow(_Reviewed, QWidget):
         tmp.mkdir(parents=True, exist_ok=True)
         paths = []
         for k, t in enumerate(self.tiles):
-            p = tmp / f"Result {k + 1}.jpg"
+            p = tmp / f"Result {k + 1}{' (edited)' if t.edited else ''}{_picture_ext(t.data)}"
             if not p.exists():
                 p.write_bytes(t.data)
             paths.append(str(p))
@@ -1567,6 +1708,7 @@ class BatchResultsWindow(_Reviewed, QWidget):
             sec.state.setText(job.note or f"{n} result{'s' if n != 1 else ''}")
             for i, data in enumerate(job.images):
                 t = _Result(i, data, sec.side, sec.box)
+                self._wire_tile(t)
                 t.toggled.connect(self._update)
                 t.opened.connect(lambda _i, t=t: self._open(t))
                 sec.flow.addWidget(t)
@@ -1624,7 +1766,7 @@ class BatchResultsWindow(_Reviewed, QWidget):
         tmp.mkdir(parents=True, exist_ok=True)
         paths, start = [], ""
         for job, t in self.tiles():
-            p = tmp / f"{Path(job.source).stem} — result {t.i + 1}.jpg"
+            p = tmp / f"{Path(job.source).stem} — result {t.i + 1}{' (edited)' if t.edited else ''}{_picture_ext(t.data)}"
             if not p.exists():
                 p.write_bytes(t.data)
             paths.append(str(p))
