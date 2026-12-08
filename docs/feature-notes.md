@@ -7669,7 +7669,7 @@ file in more than `COMMON` (25) folders (a logo) isn't evidence. Pairs are joine
 … — new downloads arrive there) first, then a name that isn't a copy's (`copy`, `backup`, `old`, `(1)`, " 2" …),
 then the most files, then nearer the top; the card says why. The person can pick another folder of the group
 (radio buttons), **Merge Into Another Folder…** (any folder), untick a folder (left out) or the group (left alone);
-the plan is worked out again on every change (`plan`) and Details lists every file.
+the plan is worked out again on every change (`plan`) and Details lists every file. **No group is ticked to begin with** (`Group.chosen` False — Dec 8): an unticked card still says what merging it would do; **Select All / Deselect All** (`ContentMergeWindow.toggle_all`) ticks every group found, the ones not shown yet behind Show More too — their plans are worked out as recommended (`_plan_of`, kept in `plans_known`), and a group merged before its card was shown says so when it is (`Group.merged`).
 
 **What a merge does** (`Pane.content_merge` → `merge`): the sources' own files the destination lacks are **moved**
 through `rename_tools.apply` (tags, labels, covers, the iPhone's rename journal) — a taken name gets " 2", a Live

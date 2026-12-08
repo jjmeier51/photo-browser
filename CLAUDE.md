@@ -261,7 +261,7 @@ actions the app makes no network calls.
   **Smart Merge** (§6by; Tools ▸ Smart Merge Across the Drive… / a folder's Smart Merge Folders Inside…;
   `mac/content_merge.py`, `mac/content_merge_window.py`, `Pane.content_merge`): folders sharing enough identical
   files grouped (size → 64 KB ends → SHA-256 before any Trash), one recommended to keep everything (a downloader's
-  record first, then a non-copy name, then the most); the person picks or changes it. Moves through
+  record first, then a non-copy name, then the most); the person picks or changes it; groups start unticked, Select All / Deselect All covers every group found. Moves through
   `rename_tools.apply`; copies pass their tags on and go to the Trash with emptied folders — **every Trash item
   listed with its reason before the person agrees**, one Undo for all.
   **Places** (Go ▸ Places… ⇧⌘L; `mac/places_window.py`, `mac/geo_names.py`, `mac/places.py`, data in `mac/geo/`

@@ -61,13 +61,13 @@ class Card(QFrame):
         self.setObjectName("MergeCard")
         self.setStyleSheet("#MergeCard { border: 1px solid rgba(128,128,128,0.35); border-radius: 12px; }")
         self.g, self.win = group, win
-        self.done = ""
+        self.done = group.merged
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         top = QHBoxLayout()
         self.take = QCheckBox()
         self.take.setChecked(group.chosen)
-        self.take.setToolTip("Merge this group (untick to leave these folders as they are)")
+        self.take.setToolTip("Tick to merge this group (unticked, these folders are left as they are)")
         self.take.toggled.connect(self._taken)
         n = len(group.folders)
         title = QLabel(f"<b>{n} folders</b> share {group.shared:,} photo{'s' if group.shared != 1 else ''} "
@@ -195,11 +195,8 @@ class Card(QFrame):
         self.why.setText(f"Recommended: “{_rel(self.g.into, self.win.root)}” — {self.g.why}."
                          if self.g.why and self.g.why != "chosen by you" else
                          f"Everything goes into “{_rel(self.g.into, self.win.root)}”.")
-        if not self.g.chosen:
-            self.plan = None
-            self.summary.setText("Left as it is.")
-            return
         self.plan = M.plan(self.g, self.win.found.keys, trash_same=self.win.trash_same())
+        self.win.plans_known[id(self.g)] = self.plan
         p = self.plan
         bits = []
         if p.moves:
@@ -213,7 +210,8 @@ class Card(QFrame):
         if p.staying:
             bits.append(f"{len(p.staying)} folder{'s' if len(p.staying) != 1 else ''} keep{'s' if len(p.staying) == 1 else ''} "
                         "subfolders or other files, and stay")
-        self.summary.setText(" · ".join(bits) if bits else "Nothing to do — the destination already has everything.")
+        said = " · ".join(bits) if bits else "Nothing to do — the destination already has everything."
+        self.summary.setText(said if self.g.chosen else f"Not ticked — merging it would do this: {said}")
         if self.details.isVisible():
             self._fill_details()
 
@@ -261,7 +259,18 @@ class Card(QFrame):
             if shown >= 4:
                 break
 
+    def set_chosen(self, on: bool) -> None:
+        """Select All / Deselect All: the tick, quietly (the window counts once for all of them)."""
+        if self.done or self.take.isChecked() == on:
+            return
+        self.take.blockSignals(True)
+        self.take.setChecked(on)
+        self.take.blockSignals(False)
+        self.g.chosen = on
+        self.refresh()
+
     def merged(self, line: str) -> None:
+        self.g.merged = line
         self.done = line
         self.refresh()
 
@@ -273,6 +282,7 @@ class ContentMergeWindow(QWidget):
         self.root, self.hooks = os.path.abspath(root), hooks
         self.found = M.Found([], {})
         self.cards: list[Card] = []
+        self.plans_known: dict[int, M.Plan] = {}       # group (by id) → its plan as last worked out
         self.shown = PAGE
         self.stop = threading.Event()
         self.busy = False
@@ -307,8 +317,14 @@ class ContentMergeWindow(QWidget):
         self.same_box.addItem("Copies the destination already has: leave them where they are", False)
         self.same_box.setToolTip("A copy is only thrown away once it has been read whole and found byte for byte the "
                                  "same as the one that stays; its tags and labels pass to that one")
-        self.same_box.currentIndexChanged.connect(lambda _i: [c.refresh() for c in self.cards] or self._update())
+        self.same_box.currentIndexChanged.connect(
+            lambda _i: self.plans_known.clear() or [c.refresh() for c in self.cards] or self._update())
+        self.all_btn = QPushButton("Select All")
+        self.all_btn.setToolTip("Tick every group found — the ones further down (Show More) too")
+        self.all_btn.clicked.connect(self.toggle_all)
+        self.all_btn.setEnabled(False)
         top = QHBoxLayout()
+        top.addWidget(self.all_btn)
         top.addWidget(self.same_box, 1)
         top.addWidget(self.stop_btn)
         top.addWidget(self.rescan_btn)
@@ -352,6 +368,7 @@ class ContentMergeWindow(QWidget):
         for c in self.cards:
             c.deleteLater()
         self.cards.clear()
+        self.plans_known.clear()
         self.shown = PAGE
         self.status.setText(f"Reading every folder in “{os.path.basename(self.root.rstrip(os.sep)) or self.root}”…")
         self.bar.setRange(0, 0)
@@ -394,8 +411,8 @@ class ContentMergeWindow(QWidget):
                                 f"{found.files_read:,} files read.")
         else:
             self.status.setText(f"{n:,} group{'s' if n != 1 else ''} of folders hold the same photos and videos "
-                                f"({found.folders_read:,} folders read). Each is merged into the folder ticked; change "
-                                "it, leave folders out, or untick a group to leave it alone.")
+                                f"({found.folders_read:,} folders read). None is ticked yet: tick the ones to merge, or "
+                                "Select All. Each goes into the folder chosen in it — change that, or leave folders out.")
         self._update()
 
     def _show(self) -> None:
@@ -411,15 +428,46 @@ class ContentMergeWindow(QWidget):
         self.shown += PAGE
         self._show()
 
-    def _plans(self) -> list[tuple[Card, "M.Plan"]]:
-        return [(c, c.plan) for c in self.cards
-                if not c.done and c.g.chosen and c.plan is not None
-                and (c.plan.moves or c.plan.emptied or (c.plan.same and c.plan.trash_same))]
+    def _plan_of(self, g: "M.Group") -> "M.Plan":
+        """A group's plan: its card's, else worked out (a group further down, not shown yet, is as recommended)."""
+        p = self.plans_known.get(id(g))
+        if p is None:
+            p = self.plans_known[id(g)] = M.plan(g, self.found.keys, trash_same=self.trash_same())
+        return p
+
+    def _plans(self) -> list[tuple["M.Group", "M.Plan"]]:
+        out = []
+        for g in self.found.groups:
+            if g.merged or not g.chosen:
+                continue
+            p = self._plan_of(g)
+            if p.moves or p.emptied or (p.same and p.trash_same):
+                out.append((g, p))
+        return out
+
+    def _open_groups(self) -> list["M.Group"]:
+        return [g for g in self.found.groups if not g.merged]
+
+    def toggle_all(self) -> None:
+        """Select All, or — when every group is ticked — Deselect All."""
+        groups = self._open_groups()
+        on = not (groups and all(g.chosen for g in groups))
+        for g in groups:
+            g.chosen = on
+        for c in self.cards:
+            c.set_chosen(on)
+        self._update()
 
     def _update(self) -> None:
         n = len(self._plans())
         self.merge_btn.setText(f"Merge {n} Group{'s' if n != 1 else ''}…" if n else "Merge…")
         self.merge_btn.setEnabled(n > 0 and not self.busy)
+        groups = self._open_groups()
+        every = bool(groups) and all(g.chosen for g in groups)
+        self.all_btn.setText("Deselect All" if every else "Select All")
+        self.all_btn.setToolTip("Untick every group" if every else
+                                "Tick every group found — the ones further down (Show More) too")
+        self.all_btn.setEnabled(bool(groups) and not self.busy)
 
     # -- merging
     def merge(self) -> None:
@@ -491,8 +539,15 @@ class ContentMergeWindow(QWidget):
             QMessageBox.warning(self, "Smart Merge", f"The merge stopped: {e}")
         self.busy = False
         self.rescan_btn.setEnabled(True)
-        for card, p in self._merging:
-            card.merged(f"Merged into “{_rel(p.into, self.root)}”.")
+        shown = {id(c.g): c for c in self.cards}
+        for g, p in self._merging:
+            line2 = f"Merged into “{_rel(p.into, self.root)}”."
+            card = shown.get(id(g))
+            if card is not None:
+                card.merged(line2)
+            else:
+                g.merged = line2
+                g.chosen = False
         differ = sum(len(c.differ) for c in checked)
         self.status.setText((line or "Merged.") + (f" {differ:,} cop{'y' if differ == 1 else 'ies'} turned out not "
                                                    "to be the same, and were moved in instead." if differ else ""))

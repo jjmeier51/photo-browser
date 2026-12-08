@@ -66,7 +66,8 @@ class Group:
     into: str = ""                                        # where everything goes (recommended, then the person's)
     why: str = ""                                         # why that one
     left_out: set[str] = field(default_factory=set)       # folders the person took out of the merge
-    chosen: bool = True                                   # merge this group
+    chosen: bool = False                                  # merge this group — the person ticks it (or Select All)
+    merged: str = ""                                      # said once it has been merged ("Merged into …")
 
     def paths(self) -> list[str]:
         return [f.path for f in self.folders]
