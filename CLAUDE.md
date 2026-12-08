@@ -14,9 +14,10 @@ Guidance for AI assistants working in this repository.
 > touching `AIExtend.swift`, the AI views, `DuplicatesView.swift`,
 > `coordinatedContents`/`listing` in `Library.swift`, or the downloaders.
 
-> **Mac UI ideas from Spotify and Apple Wallet** (research, Dec 8, nothing built yet):
+> **Mac UI ideas from Spotify and Apple Wallet** (research, Dec 8):
 > [`docs/mac-ui-ideas-spotify-wallet.md`](docs/mac-ui-ideas-spotify-wallet.md) — a cover-coloured folder header,
-> a library sidebar with pins and chips, one activity bar, downloads and drives as Wallet cards, ranked.
+> a library sidebar with pins and chips, one activity bar, downloads and drives as Wallet cards, ranked. Built so far:
+> the folder header (§6bz) and the browse page (§6ca).
 
 > **Video editor (`PhotoBrowser/VideoEditor/`, all `VE*` types):** the CapCut-style
 > non-destructive editor that keeps every byte under `<DriveRoot>/VideoEditor/`.
@@ -424,6 +425,10 @@ actions the app makes no network calls.
   **The folder header** (§6bz; `mac/folder_header.py`, `Pane._update_folder_header`): a band coloured from the
   cover (`band_colours` keeps the theme's text at 7:1 on it) with the cover, name, counts, Play / Shuffle (a
   slideshow), Favorite and ⋯ (`_here_menu`); off with View ▸ Folder Header (`view/folder_header`).
+  **The browse page** (§6ca; `mac/browse_page.py`, `Pane.show_browse`): the empty search field's focus (or Go ▸
+  Browse… ⌥⌘B) lays tiles over the listing — Albums (the drive's top as icons), the drive's highlight bubbles,
+  recent searches, Media Types, Years, Places, People, Tags — each a whole-drive search; typing / Esc / going
+  anywhere puts the listing back; off with View ▸ Browse Page When Searching (`view/browse_page`).
   **A folder come back to is where it was scrolled** (§6bv): `Pane.go` keeps each left folder's scroll value
   (`_scroll_at`) and `_restore_scroll` puts it back once the listing is long enough — on Back / Forward / up from a
   folder inside only; anything new that calls `scrollToTop` after `go` would undo it.

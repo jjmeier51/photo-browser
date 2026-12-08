@@ -295,6 +295,11 @@ def install(win, sf) -> None:
                 "cover. Off puts the window back as it was without it")
     fhead.setCheckable(True)
     v.aboutToShow.connect(lambda: fhead.setChecked(pane().header_on()))
+    bpage = act(v, "Browse Page When Searching", lambda: pane().set_browse_on(not pane().browse_on()), None, None,
+                "Clicking into the empty search field shows tiles to browse by — Albums, highlights, media types, "
+                "years, places, people, tags. Off: the search field is as it was")
+    bpage.setCheckable(True)
+    v.aboutToShow.connect(lambda: bpage.setChecked(pane().browse_on()))
     hls = act(v, "Show Highlights", lambda: pane().set_bubbles_on(not pane().bubbles_on()), None, None,
               "The round highlight folders above a folder's files — the iPhone app's bubbles")
     hls.setCheckable(True)
@@ -371,6 +376,9 @@ def install(win, sf) -> None:
     act(g, "Enclosing Folder", lambda: pane().go_up(), "Ctrl+Up", real_folder)
     act(g, "Go to Folder…", lambda: pane().go_to_folder(), "Ctrl+Shift+G", None,
         "Type or paste a path — ~/Pictures, /Volumes/…")
+    act(g, "Browse…", lambda: (pane().show_browse(force=True), pane().search.setFocus()), "Ctrl+Alt+B", None,
+        "Tiles for the drive: Albums, the highlight folders, media types, years, places, people and tags — each a "
+        "search over the whole drive")
     g.addSeparator()
     home = Path.home()
     act(g, "Home", lambda: pane().go(str(home)), "Ctrl+Shift+H")

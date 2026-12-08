@@ -5573,6 +5573,7 @@ class Pane(QWidget):
         h.addWidget(self.swap_btn)
         h.addWidget(self.split_btn)
         root.addWidget(header)
+        self._pane_header = header
 
         # the folder header — the folder's cover, its name and counts, Play and Shuffle, on a band coloured from
         # the cover (folder_header.py; View ▸ Folder Header turns it off)
@@ -5690,6 +5691,18 @@ class Pane(QWidget):
         self.stack.addWidget(self.grid)
         self.stack.addWidget(self.list)
         root.addWidget(self.stack, 1)
+        # the browse page — tiles for searches, laid over the listing while the empty search field has focus
+        # (browse_page.py; View ▸ Browse Page When Searching turns it off)
+        import browse_page
+        self.browse = browse_page.BrowsePage(browse_page.Hooks(
+            search=self._browse_search, albums=self._browse_albums,
+            open_folder=lambda p: (self.hide_browse(), self.go(p)), drive=self._browse_drive,
+            recent=self._recent_searches, tags=lambda: tag_store().counts(), places=self._browse_places,
+            people=self._browse_people, highlights=self._browse_highlights, picture=folder_picture,
+            theme=lambda: THEME, close=lambda: (self.hide_browse(), self.view().setFocus()),
+            bubble_menu=self._bubble_menu, reduce_motion=reduce_motion), self)
+        self.browse.hide()
+        self.location_changed.connect(lambda _p: self.hide_browse())
         self.empty_note = ui_extras.EmptyNote(self.stack)   # "This Folder Is Empty", "No Results"…
         self.toast = ui_extras.Toast(self.stack)            # what just happened, with Undo / Show
         self.toast.restyle(THEME)
@@ -6643,6 +6656,80 @@ class Pane(QWidget):
             self.model.size_known(path)
             self._status_soon.start()
 
+    # -- the browse page (browse_page.py)
+    def browse_on(self) -> bool:
+        import browse_page
+        return browse_page.enabled(self.settings)
+
+    def set_browse_on(self, on: bool) -> None:
+        """View ▸ Browse Page When Searching (off: the search field is exactly as it was)."""
+        import browse_page
+        self.settings.setValue(browse_page.ENABLED_KEY, "true" if on else "false")
+        if not on:
+            self.hide_browse()
+
+    def show_browse(self, force: bool = False) -> None:
+        """The browse page over the listing. `force`: Go ▸ Browse, even with the switch off."""
+        if not (force or self.browse_on()) or self.browse.isVisible():
+            return
+        self._place_browse()
+        self.browse.restyle()
+        self.browse.open_for(self._browse_drive())
+        self.browse.show()
+        self.browse.raise_()
+
+    def hide_browse(self) -> None:
+        if "browse" in self.__dict__ and self.browse.isVisible():
+            self.browse.hide()
+
+    def _place_browse(self) -> None:
+        top = self._pane_header.geometry().bottom() + 1
+        bottom = self.pathbar.geometry().top() if self.pathbar.isVisible() else self.height()
+        self.browse.setGeometry(0, top, self.width(), max(0, bottom - top))
+
+    def _browse_drive(self) -> str:
+        root = self.merge_root() or (engine.volume_root(Path(self.folder)) if self.folder else "")
+        root = str(root)
+        return root if root and root != "/" and os.path.isdir(root) else ""
+
+    def _browse_search(self, text: str) -> None:
+        """A tile: that search over the whole drive."""
+        self.hide_browse()
+        self.scope_volume.setChecked(True)
+        self.search.setText(text)
+        self.run_search()
+
+    def _browse_albums(self) -> None:
+        """The Albums tile: the drive's top as icons — every folder, the albums."""
+        drive = self._browse_drive()
+        self.hide_browse()
+        if drive:
+            self.go(drive)
+            self.set_mode("grid")
+
+    def _browse_places(self, drive: str) -> list[tuple[str, int]]:
+        found = places.shared().summary([drive])
+        return [(p["label"], int(p["count"])) for p in found if p.get("label") and p["label"] != places.UNNAMED]
+
+    def _browse_people(self) -> list[str]:
+        import people
+        if not (people.folder() / "people.sqlite3").is_file():    # never made: the feature costs nothing unused
+            return []
+        named = [p for p in people.shared().people() if p.name and not p.hidden]
+        named.sort(key=lambda p: (-int(p.photos or 0), p.name.casefold()))
+        return [p.name for p in named]
+
+    def _browse_highlights(self, drive: str):
+        import highlights
+        listing = highlights.default(self.settings).listing(drive)
+        mtimes = {}
+        for b in listing.bubbles:
+            try:
+                mtimes[b.path] = int(os.stat(b.path).st_mtime)
+            except OSError:
+                pass
+        return list(listing.bubbles), mtimes
+
     # -- the folder header (folder_header.py)
     def header_on(self) -> bool:
         import folder_header
@@ -6700,6 +6787,7 @@ class Pane(QWidget):
             self._folder_tools(menu, self.location, here=True)
 
     def restyle(self) -> None:
+        self.browse.restyle()
         self.folder_header.restyle()
         self.folder_header.update()
         for b in (self.back_btn, self.fwd_btn, self.sort_btn, self.new_folder_btn, self.tags_btn, self.grid_btn,
@@ -6717,6 +6805,8 @@ class Pane(QWidget):
         """A narrow pane (Split View on a small window) keeps its name and search field: New Folder and Tags —
         both in the menus and the right-click menu — step aside first."""
         super().resizeEvent(event)
+        if "browse" in self.__dict__ and self.browse.isVisible():
+            self._place_browse()
         w = self.width()
         for buttons, at_least in (((self.new_folder_btn, self.tags_btn), 560),
                                   ((self.grid_btn, self.list_btn, self.photos_btn), 480)):   # ⌘1 ⌘2 ⌘3, View menu
@@ -6746,8 +6836,11 @@ class Pane(QWidget):
                 return True
             if event.type() == event.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
                 self.search.clear()                  # and, if a search is up, back to the folder
+                self.hide_browse()
                 self.view().setFocus()
                 return True
+            if event.type() == event.Type.FocusIn and not self.search.text().strip() and not self.is_search:
+                self.show_browse()                   # the browse page, while nothing is typed
         if event.type() == event.Type.MouseButtonPress and event.button() in (Qt.MouseButton.BackButton,
                                                                               Qt.MouseButton.ForwardButton):
             (self.go_back if event.button() == Qt.MouseButton.BackButton else self.go_forward)()   # a mouse's side buttons
@@ -7655,6 +7748,8 @@ class Pane(QWidget):
         self._show_results(loc, record=True)
 
     def _search_text_changed(self, text: str) -> None:
+        if text.strip():
+            self.hide_browse()                       # typing: the listing (and the results) take over
         if not text.strip():
             self._live.stop()
             if self.is_search:

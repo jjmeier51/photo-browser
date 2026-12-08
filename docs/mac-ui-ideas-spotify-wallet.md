@@ -1,7 +1,8 @@
 # What Photo Browser for Mac could borrow from Spotify and Apple Wallet (research, Dec 8, 2026)
 
 A research note, not a spec: what Spotify's desktop app and Apple Wallet do well, why it works, and where each
-idea would fit in Photo Browser for Mac. Nothing here is built yet. Each idea names the files it would touch
+idea would fit in Photo Browser for Mac. **Built since: A (the folder header, feature-notes §6bz) and G (the browse
+page, §6ca)** — each behind a View menu switch and in a commit of its own. Each idea names the files it would touch
 and a rough size: **S** = an afternoon, **M** = a day or two, **L** = several days.
 
 Sources are at the end. Some of what follows comes from third-party design write-ups and Spotify's community

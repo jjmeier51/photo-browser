@@ -7706,6 +7706,32 @@ then exactly as before. Taking it out of the code: revert the commit that added 
 `context_menu`'s folder branch moved into `_here_menu`). Tried under Qt offscreen, dark and light themes, with
 real JPEGs; not on a Mac.
 
+### 6ca. The browse page — tiles before you type (Mac, Dec 8)
+
+`mac/browse_page.py` (`BrowsePage`): clicking into the empty search field (or ⌘F, or **Go ▸ Browse… ⌥⌘B**) lays
+a page over the listing (`Pane.show_browse` / `_place_browse` — between the toolbar and the path bar; the stack,
+bubbles and header underneath are untouched). On it:
+
+- **Albums and highlights** — an **Albums** tile (`_browse_albums`: the drive's top as icons, every folder) and the
+  drive's highlight folders as their bubbles (a second `highlight_strip.HighlightStrip`, read through
+  `highlights.default(...).listing(drive)` on a worker thread; click opens, right-click is the bubble's menu);
+- **Recent searches** (`_recent_searches`) as pills;
+- **Media Types** — the nine of §6bw, each `is:<type>`;
+- **Years** (this year and the nine before — `year:N`; not checked for photos, so a year may come up empty),
+  **Places** (the place index's most-photographed, `places.summary([drive])`, thread — `place:"<town>"`),
+  **People** (named, not hidden, most photos first — only when `people.sqlite3` already exists) and **Tags**
+  (`tag_store().counts()`, most used — `tag:<name>`).
+
+Every tile searches **the whole drive** (`_browse_search` ticks the drive scope, then `run_search`). Typing,
+Escape, ✕ and going anywhere (`location_changed`) put the listing back. Tiles are painted (`Tile`: rounded, hover
+lightens, Tab-reachable with a focus ring), colours from a fixed palette white reads on (`PALETTE`; one word →
+one colour, `colour_for`), flowing to the width; the page fades in (off with Reduce Motion).
+
+**Off: View ▸ Browse Page When Searching** (`view/browse_page`): the search field is then exactly as before (Go ▸
+Browse… still opens it on purpose). Taking it out of the code: revert its commit. Tried under Qt offscreen
+(dark and light, highlights from `folder-options.json`, tags, recent searches; Albums, typing, a tile's search,
+the switch); places and people with real data not tried.
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also
