@@ -290,6 +290,11 @@ def install(win, sf) -> None:
     act(v, "Swap Sides", lambda: win.swap_sides(), "Ctrl+Shift+\\", lambda: bool(win.split),
         tip="In Split View: what's on the left goes to the right, and what's on the right to the left")
     v.addSeparator()
+    fhead = act(v, "Folder Header", lambda: pane().set_folder_header(not pane().header_on()), None, None,
+                "A band across the top of a folder: its cover, name and counts, Play and Shuffle — coloured from the "
+                "cover. Off puts the window back as it was without it")
+    fhead.setCheckable(True)
+    v.aboutToShow.connect(lambda: fhead.setChecked(pane().header_on()))
     hls = act(v, "Show Highlights", lambda: pane().set_bubbles_on(not pane().bubbles_on()), None, None,
               "The round highlight folders above a folder's files — the iPhone app's bubbles")
     hls.setCheckable(True)

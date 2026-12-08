@@ -421,6 +421,9 @@ actions the app makes no network calls.
   doesn't), and contents pages that are only text by reading the clicked line and resolving the printed number
   (`mac/pdf_contents.py`: labels, folio offset, the chapter's title); a **Contents** list, a chapter menu, `[`/`]`,
   ‹ Back, ⌘G. The viewer re-derives `QPdfView`'s page layout (`_page_rects`) to map clicks — §6w-2.
+  **The folder header** (§6bz; `mac/folder_header.py`, `Pane._update_folder_header`): a band coloured from the
+  cover (`band_colours` keeps the theme's text at 7:1 on it) with the cover, name, counts, Play / Shuffle (a
+  slideshow), Favorite and ⋯ (`_here_menu`); off with View ▸ Folder Header (`view/folder_header`).
   **A folder come back to is where it was scrolled** (§6bv): `Pane.go` keeps each left folder's scroll value
   (`_scroll_at`) and `_restore_scroll` puts it back once the listing is long enough — on Back / Forward / up from a
   folder inside only; anything new that calls `scrollToTop` after `go` would undo it.

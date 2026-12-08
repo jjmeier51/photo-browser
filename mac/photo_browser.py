@@ -5574,6 +5574,18 @@ class Pane(QWidget):
         h.addWidget(self.split_btn)
         root.addWidget(header)
 
+        # the folder header — the folder's cover, its name and counts, Play and Shuffle, on a band coloured from
+        # the cover (folder_header.py; View ▸ Folder Header turns it off)
+        import folder_header
+        self.folder_header = folder_header.FolderHeader(folder_header.Hooks(
+            picture=self._header_picture, play=self._header_play, favorite=lambda f: "favorite" in labels_of(f),
+            set_favorite=lambda f, on: self.set_label([f], "favorite", on), menu=self._header_menu,
+            theme=lambda: THEME, reduce_motion=reduce_motion,
+            thumbs_ready=THUMBS.ready if THUMBS is not None else None))
+        self.folder_header.hide()
+        root.addWidget(self.folder_header)
+        self.location_changed.connect(lambda _p: self._update_folder_header())
+
         # scope bar — Finder's "Search: This Mac | “Downloads”", shown while a search is up
         self.scopebar = QWidget(objectName="ScopeBar")
         sb = QHBoxLayout(self.scopebar)
@@ -6631,7 +6643,65 @@ class Pane(QWidget):
             self.model.size_known(path)
             self._status_soon.start()
 
+    # -- the folder header (folder_header.py)
+    def header_on(self) -> bool:
+        import folder_header
+        return folder_header.enabled(self.settings)
+
+    def set_folder_header(self, on: bool) -> None:
+        """View ▸ Folder Header — for every window (off puts the app back as it was without it)."""
+        import folder_header
+        self.settings.setValue(folder_header.ENABLED_KEY, "true" if on else "false")
+        self._update_folder_header()
+        for w in QApplication.topLevelWidgets():
+            for pane in (getattr(w, "src", None), getattr(w, "dst", None)):
+                if isinstance(pane, Pane):
+                    pane._update_folder_header()
+
+    def _update_folder_header(self) -> None:
+        real = (not self.is_virtual and bool(self.location) and os.path.isdir(self.location))
+        self.folder_header.show_folder(self.location if real and self.header_on() else None)
+
+    def _header_picture(self, folder: str) -> QPixmap | None:
+        try:
+            return folder_picture(folder, int(os.stat(folder).st_mtime))
+        except OSError:
+            return None
+
+    def _header_play(self, folder: str, shuffled: bool) -> bool:
+        """Play / Shuffle: the viewer on the folder's photos and videos, as a slideshow."""
+        if folder != self.location:
+            return False
+        items = [p for p in self.listing_paths() if kind_of(p) != "other"]
+        if not items:
+            return False
+        if shuffled:
+            import random
+            items = list(items)
+            random.shuffle(items)
+        viewer = self.view_media(items[0], among=items)
+        if viewer is not None and not getattr(viewer, "slideshow", False):
+            viewer.toggle_slideshow()
+        return True
+
+    def _header_menu(self, folder: str, where) -> None:
+        """The header's ⋯: what a right-click on the folder's empty space offers."""
+        menu = QMenu(self)
+        menu.setToolTipsVisible(True)
+        self._here_menu(menu)
+        menu.exec(where)
+
+    def _here_menu(self, menu: QMenu) -> None:
+        menu.addAction("New Folder", self.new_folder).setShortcut(QKeySequence("Ctrl+Shift+N"))
+        if os.path.isdir(self.location):
+            menu.addSeparator()
+            menu.addAction("Edit Metadata of Everything Here…", lambda: self.edit_metadata([self.location]))
+            menu.addAction("Convert WebP Photos Here to JPEG…", lambda: self.convert_webp([self.location]))
+            self._folder_tools(menu, self.location, here=True)
+
     def restyle(self) -> None:
+        self.folder_header.restyle()
+        self.folder_header.update()
         for b in (self.back_btn, self.fwd_btn, self.sort_btn, self.new_folder_btn, self.tags_btn, self.grid_btn,
                   self.list_btn, self.photos_btn, self.split_btn, self.swap_btn):
             b.setIcon(glyph(b.property("glyph"), THEME.secondary if b.objectName() == "Nav" else THEME.text, 16))
@@ -9796,12 +9866,7 @@ class Pane(QWidget):
         elif self.location.startswith(TAG) or self.location.startswith(LABEL) or collection_of(self.location):
             menu.addAction("Look Again", lambda: self.go(self.location))
         else:
-            menu.addAction("New Folder", self.new_folder).setShortcut(QKeySequence("Ctrl+Shift+N"))
-            if os.path.isdir(self.location):
-                menu.addSeparator()
-                menu.addAction("Edit Metadata of Everything Here…", lambda: self.edit_metadata([self.location]))
-                menu.addAction("Convert WebP Photos Here to JPEG…", lambda: self.convert_webp([self.location]))
-                self._folder_tools(menu, self.location, here=True)
+            self._here_menu(menu)
         menu.exec(view.viewport().mapToGlobal(pos))
         menu.deleteLater()                                 # a new menu each right-click: don't keep them all
 
