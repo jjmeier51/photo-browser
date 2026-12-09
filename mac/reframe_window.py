@@ -37,6 +37,8 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMessage
                                QSlider, QVBoxLayout, QWidget)
 
 import batch_crop
+import lama
+import matte
 import reframe as rf
 
 DRAG = 480                     # px on the long side while dragging (fast)
@@ -233,6 +235,7 @@ class ReframeWindow(QDialog):
         self.path, self.settings, self.on_done = path, settings, on_done
         self.src = None
         self.full: np.ndarray | None = None
+        self.alpha: np.ndarray | None = None
         self.z_small: np.ndarray | None = None
         self.own: np.ndarray | None = None
         self.f = 0.0
@@ -374,6 +377,8 @@ class ReframeWindow(QDialog):
             try:
                 if fetch:
                     rf.download(lambda t: sig.status.emit(t), stop.is_set)
+                    matte.download(lambda t: sig.status.emit(t), stop.is_set)
+                    lama.download(lambda t: sig.status.emit(t), stop.is_set)
                 src = batch_crop.open_upright(path)
                 full = np.asarray(src.image.convert("RGB")).copy()
                 h, w = full.shape[:2]
@@ -388,12 +393,17 @@ class ReframeWindow(QDialog):
                     sig.loaded.emit(None, "Reframe needs onnxruntime. Quit Photo Browser for Mac and open "
                                           "“Photo Browser for Mac.command” again — it installs it.")
                     return
-                if not rf.installed():
+                if not rf.installed() or not matte.installed() or not lama.installed():
                     sig.loaded.emit(None, "model")
                     return
                 sig.status.emit("Working out how far away everything is…")
                 inv = rf.estimate(full)
-                sig.loaded.emit({"src": src, "full": full, "inv": inv, "own": own, "hdr": hdr,
+                sig.status.emit("Cutting out the subject…")
+                try:
+                    alpha = matte.matte(full)
+                finally:
+                    matte.release()
+                sig.loaded.emit({"src": src, "full": full, "inv": inv, "own": own, "hdr": hdr, "alpha": alpha,
                                  "looked": rf.looked_down(src.exif),
                                  "f": rf.focal_px(src.exif, max(h, w)), "long": max(h, w)}, "")
             except Exception as e:  # noqa: BLE001 — shown, never a crash
@@ -404,11 +414,13 @@ class ReframeWindow(QDialog):
         self.running = False
         if got is None:
             if why == "model" and not self._stop.is_set():
-                mb = rf.download_size() / 1e6
+                mb = (rf.download_size() + matte.download_size() + lama.download_size()) / 1e6
                 ask = QMessageBox.question(
-                    self, "Reframe", f"Reframe needs a depth model ({mb:.0f} MB) — Depth Anything V2 Small, "
-                    "Apache-2.0 licence — downloaded once from Hugging Face and checked before it's kept. Your photos "
-                    "never leave this Mac.\n\nDownload it now?")
+                    self, "Reframe", f"Reframe needs three models ({mb:.0f} MB in all): Depth Anything V2 Small "
+                    "(Apache-2.0), which works out how far away everything is; BiRefNet (MIT), which cuts out the "
+                    "subject, hair included, so it moves without leaving a trace; and LaMa (Apache-2.0), which fills "
+                    "in what the camera never saw. Downloaded once from Hugging Face and checked before they're kept. "
+                    "Your photos never leave this Mac.\n\nDownload them now?")
                 if ask == QMessageBox.StandardButton.Yes:
                     self._load(fetch=True)
                     return
@@ -420,6 +432,7 @@ class ReframeWindow(QDialog):
             return
         self.src, self.full = got["src"], got["full"]
         self.inv, self.own, self.f_full, self.full_long = got["inv"], got["own"], got["f"], got["long"]
+        self.alpha = got["alpha"]
         self.looked, self.hdr = got["looked"], got["hdr"]
         if self.looked is not None:
             way = "down" if self.looked >= 0 else "up"
@@ -432,7 +445,7 @@ class ReframeWindow(QDialog):
             self.own_box.blockSignals(False)
             self.own_box.show()
         self._build_scenes()
-        self.original_rgb = self.worker.scene.rgb
+        self.original_rgb = _sized(self.full, PREVIEW)
         self.canvas.show_rgb(self.original_rgb)
         self._status("")
         self._refresh()
@@ -441,10 +454,11 @@ class ReframeWindow(QDialog):
         inv = self.own if (self.own is not None and self.own_box.isChecked()) else self.inv
         self.z_small = rf.distances(inv)
         self.pivot = rf.pivot_of(self.z_small)
-        self.worker.quick_scene = rf.Scene.of(_sized(self.full, DRAG), self.z_small, self.f_full, self.full_long,
-                                              self.pivot)
-        self.worker.scene = rf.Scene.of(_sized(self.full, PREVIEW), self.z_small, self.f_full, self.full_long,
-                                        self.pivot)
+        # in two layers — the subject, cut out, over the background with it taken out (`reframe.Layered`)
+        self.worker.quick_scene = rf.Layered.of(_sized(self.full, DRAG), self.z_small, self.f_full, self.full_long,
+                                                self.pivot, self.alpha)
+        self.worker.scene = rf.Layered.of(_sized(self.full, PREVIEW), self.z_small, self.f_full, self.full_long,
+                                          self.pivot, self.alpha)
 
     def _depth_changed(self, on: bool) -> None:
         self.settings.setValue(DEPTH_KEY, "true" if on else "false")
@@ -617,6 +631,7 @@ class ReframeWindow(QDialog):
         src, path, sig, stop = self.src, self.path, self._sig, self._stop
         full, z_small, f, long_, pivot, view = self.full, self.z_small, self.f_full, self.full_long, self.pivot, self.view
         crop, deep_hdr = self.crop_box.isChecked(), self.hdr == "deep"
+        alpha = self.alpha
 
         def work() -> None:
             try:
@@ -627,7 +642,7 @@ class ReframeWindow(QDialog):
                     picture = deep[0]
                     if picture.shape[:2] != full.shape[:2]:
                         picture = rf._sized_f(picture, full.shape[1], full.shape[0], Image.LANCZOS)
-                scene = rf.Scene.of(picture, z_small, f, long_, pivot)
+                scene = rf.Layered.of(picture, z_small, f, long_, pivot, alpha)
                 r = rf.render(scene, view, crop=crop)
                 del scene, picture
                 sig.status.emit("Filling in what the camera never saw…")

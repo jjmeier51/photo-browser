@@ -59,6 +59,8 @@ AGREE = 0.06                      # a looked-back point is the photo's own when 
 EDGE = 1.04                       # depth neighbours further apart than this ratio are an edge (no blending across)
 TAG = "reframed"
 NEW_LABEL = "reframed"
+USE_LAMA = True                   # fill with LaMa when it's downloaded (else patches of the photo, inpaint.py)
+BG_CLEAR = 1.5                    # depth-map pixels of the subject's blur also taken out of the background layer
 SAVE_MOST = 24_000_000            # pixels: a bigger photo is reframed (and saved) at this size
 BEHIND = 1.15                     # a pixel this much nearer than the background beside it isn't background
 DECIDE = 3                        # depth pixels either side of an edge decided by colour (and separated)
@@ -459,6 +461,7 @@ class Scene:
     cell: float = 1.0               # photo pixels per depth-map pixel: how far off a depth edge can be
     clean: np.ndarray | None = None  # the picture with its edge pixels separated (`layers`)
     changed: np.ndarray | None = None  # where `clean` differs
+    valid: np.ndarray | None = None  # bool: pixels there to be seen (a layer's taken-out parts aren't)
 
     @staticmethod
     def of(rgb: np.ndarray, z_small: np.ndarray, f_full: float, full_long: int, pivot: float) -> "Scene":
@@ -470,6 +473,144 @@ class Scene:
 
 
 @dataclass
+class Layered:
+    """A photo in two layers, each lifted into 3D on its own (Dec 9, after the owner's "no traces at all"):
+
+    - **The subject** (`fg`): its own colours where the matte is soft (`matte.foreground`), times the matte, and the
+      matte — four channels; its depth is the subject's, carried smoothly past its outline so a soft edge moves with
+      it.
+    - **The background** (`bg`): the photo with the subject taken out (everything the matte touches, grown 2 px),
+      its depth carried in under the subject from round it. What's behind the subject is filled **before** the
+      layers move — only as far in from the outline as a move uncovers (`reach`, `ensure_behind`), only from the
+      real background — and marked (a fourth channel) so it counts as made up.
+
+    Each layer is moved by its own depth and the subject laid over the background with its matte: a strand of hair
+    is half hair and half whatever is behind it *now*. Nothing of the subject is left on the background and nothing
+    of the background goes with her — the traces the depth edges alone left."""
+    bg: Scene
+    fg: Scene
+    subject: np.ndarray             # bool: where the background is hidden (and taken out)
+    original: np.ndarray            # the photo
+    pivot: float
+    deep: bool
+    filled_to: int = 0              # how far in from the outline the background behind the subject is filled
+    plain: Scene | None = None      # the photo as one layer — for a turn alone, where nothing parts (exact)
+    lo: np.ndarray | None = None    # the photo's own darkest and brightest, per channel (a composite stays in them)
+    hi: np.ndarray | None = None
+
+    @property
+    def f(self) -> float:
+        return self.bg.f
+
+    @staticmethod
+    def of(rgb: np.ndarray, z_small: np.ndarray, f_full: float, full_long: int, pivot: float,
+           alpha: np.ndarray) -> "Layered":
+        import retouch
+        import matte
+        from PIL import Image
+        h, w = rgb.shape[:2]
+        if alpha.shape != (h, w):
+            alpha = np.asarray(Image.fromarray(alpha.astype(np.float32), "F").resize((w, h), Image.BILINEAR))
+        alpha = np.clip(alpha.astype(np.float32), 0.0, 1.0)
+        deep = rgb.dtype != np.uint8
+        top = 65535.0 if deep else 255.0
+        zh, zw = z_small.shape
+        a_small = np.asarray(Image.fromarray(alpha, "F").resize((zw, zh), Image.BOX), dtype=np.float32)
+        inside = ~retouch._grow(~(a_small > 0.9), 1)
+        outside = ~retouch._grow(~(a_small < 0.05), 1)
+        lz = np.log(np.maximum(z_small, 1e-3)).astype(np.float32)[..., None]
+        zb_s = np.exp(retouch._membrane(lz, ~outside)[..., 0]) if outside.any() else z_small
+        zf_s = np.exp(retouch._membrane(lz, ~inside)[..., 0]) if inside.any() else z_small
+        zf_s = np.minimum(zf_s, zb_s / 1.02)            # the subject stands in front of what's behind it
+        cell = max(h, w) / max(zh, zw)
+        f = f_full * max(h, w) / full_long
+        zb = upsample(zb_s.astype(np.float32), h, w)
+        zf = _sized_f(zf_s.astype(np.float32), w, h, _bilin())
+        F = matte.foreground(rgb, alpha, top)
+        fg_img = np.concatenate([F * alpha[..., None], alpha[..., None]], -1).astype(np.float32)
+        # taken out of the background: everything the matte touches, and the subject's blur past it (out of focus,
+        # a leg's haze reaches past where the matte ends — left there, it stayed behind as a ghost outline)
+        g = max(3, int(round(BG_CLEAR * cell)))
+        subject = _max_along(_max_along((alpha > 0.005).astype(np.float32), g, 0), g, 1) > 0
+        bg_img = np.zeros((h, w, 4), np.float32)
+        bg_img[..., :3] = np.where(subject[..., None], 0.0, rgb.astype(np.float32))
+        bg = Scene(bg_img, zb, f, pivot, cell, valid=~subject)
+        fg = Scene(fg_img, zf, f, pivot, cell)
+        plain = Scene.of(rgb, z_small, f_full, full_long, pivot)
+        flat = rgb.reshape(-1, rgb.shape[-1]).astype(np.float32)
+        return Layered(bg, fg, subject, rgb, pivot, deep, plain=plain, lo=flat.min(0), hi=flat.max(0))
+
+    def reach(self, view: View) -> int:
+        """How far in from the subject's outline a move can uncover (px): each pixel's line of sight followed to the
+        subject's nearest and to the background's farthest distance, the two taken back into the photo — the most
+        they differ by, and a margin."""
+        h, w = self.subject.shape
+        if not self.subject.any() or not view.moved:
+            return 0
+        f, pivot = self.f, self.pivot
+        near = float(np.percentile(self.fg.z[self.fg.rgb[..., 3] > 0.5], 5)) if (self.fg.rgb[..., 3] > 0.5).any() \
+            else pivot
+        far = float(np.percentile(self.bg.z[self.subject], 95))
+        R, c, (sx, sy) = _camera(view, pivot, f, w)
+        gx = ((np.linspace(0, w - 1, 33) - ((w - 1) / 2 + sx)) / f)[None, :]
+        gy = ((np.linspace(0, h - 1, 33) - ((h - 1) / 2 + sy)) / f)[:, None]
+        dx = R[0, 0] * gx + R[1, 0] * gy + R[2, 0]
+        dy = R[0, 1] * gx + R[1, 1] * gy + R[2, 1]
+        dz = R[0, 2] * gx + R[1, 2] * gy + R[2, 2]
+
+        def at(Z: float):
+            s = (Z - c[2]) / np.where(dz > 1e-6, dz, 1e-6)
+            return f * (c[0] + dx * s) / Z, f * (c[1] + dy * s) / Z
+        un, vn = at(near)
+        uf, vf = at(far)
+        return int(np.ceil(np.hypot(un - uf, vn - vf).max())) + 8 + int(2 * self.bg.cell)
+
+    def ensure_behind(self, reach: int, progress: Callable[[float], None] | None = None,
+                      cancelled: Callable[[], bool] | None = None) -> None:
+        """The background behind the subject filled `reach` px in from its outline (more only when a bigger move
+        needs it — kept between moves), a tile at a time, only from the real background."""
+        import inpaint
+        if reach <= self.filled_to:
+            return
+        h, w = self.subject.shape
+        valid = self.bg.valid
+        band = self.subject & (_max_along(_max_along((~self.subject).astype(np.float32), reach, 0), reach, 1) > 0)
+        todo = band & ~valid
+        if todo.any():
+            scale = 257.0 if self.deep else 1.0
+            work = self.bg.rgb[..., :3] / scale
+            if _lama_ok():
+                # LaMa (lama.py): learned, it carries a sea's bands, a horizon, a wall's line through the strip —
+                # patches copied there left seams, a halo round the feet and a faint outline
+                import lama
+                try:
+                    valid |= lama.fill(work, todo, ~valid & ~todo, progress, cancelled)
+                finally:
+                    lama.release()
+                got = None
+            else:
+                # one fill of the whole strip, at full size: worked coarse to fine as one (tiles disagreed at seams)
+                got = inpaint.filled_region(work, todo, progress, cancelled, ~valid & ~todo, as_float=True,
+                                            reach=0.5, whole=True)
+            if got is not None:
+                y0, x0, patch = got
+                ph, pw = patch.shape[:2]
+                keep = todo[y0:y0 + ph, x0:x0 + pw]
+                region = work[y0:y0 + ph, x0:x0 + pw]
+                # the fill's light brought to the real background beside it, so no seam shows where they meet
+                lifted = _matched(region, patch, keep, (~valid)[y0:y0 + ph, x0:x0 + pw], False,
+                                  max(3, round(max(h, w) / 120)))
+                region[keep] = lifted[keep]
+                valid |= todo
+            self.bg.rgb[..., :3] = work * scale
+            self.bg.rgb[..., 3] = np.where(todo & valid, 1.0, self.bg.rgb[..., 3])
+            self.bg.valid = valid
+            if cancelled is not None and cancelled():
+                return                                   # stopped part-way: what's filled stays, the rest next time
+        self.filled_to = reach
+
+
+@dataclass
 class Rendered:
     rgb: np.ndarray                 # the new view; holes black
     hole: np.ndarray                # bool: never seen from the photo (grown onto the background beside it)
@@ -478,13 +619,23 @@ class Rendered:
     behind: np.ndarray | None = None  # each pixel's farthest distance nearby — what an uncovered hole there shows
     box: tuple[int, int, int, int] | None = None   # what's kept (x0, y0, x1, y1) when the edges are cropped
     cell: float = 1.0               # the scene's: photo pixels per depth-map pixel
+    layered: "Layered | None" = None  # rendered in layers: `rgb` is the background, `fg` / `fga` the subject
+    view: View | None = None
+    fg: np.ndarray | None = None    # the subject, moved: its colours times its matte
+    fga: np.ndarray | None = None   # … and its matte
+    crop: bool = True
+    hidden: np.ndarray | None = None  # holes no one sees (behind an opaque subject): never filled, never copied from
 
     def shown(self, holes: bool = True, picture: np.ndarray | None = None) -> np.ndarray:
         """The view (or `picture`, its filled version) for the window: holes as a checkerboard, and what the crop
         leaves out dimmed."""
+        if self.fg is not None and picture is None:
+            return self._composite(holes)
         out = (self.rgb if picture is None else picture).copy()
+        if self.layered is not None and self.layered.deep and out.dtype != np.uint8:
+            out = np.clip(out / 257.0, 0, 255).astype(np.uint8)
         h, w = self.hole.shape
-        if holes:
+        if holes and picture is None:
             yy, xx = np.mgrid[0:h, 0:w]
             check = np.where(((yy // 8 + xx // 8) % 2)[..., None] == 0, 72, 104).astype(np.uint8)
             out[self.hole] = np.broadcast_to(check, out.shape)[self.hole]
@@ -494,6 +645,21 @@ class Rendered:
             keep[y0:y1, x0:x1] = True
             out[~keep] = (out[~keep] * 0.3).astype(out.dtype)
         return out
+
+    def _composite(self, holes: bool) -> np.ndarray:
+        base = self.rgb.astype(np.float32)
+        h, w = self.hole.shape
+        if holes:
+            yy, xx = np.mgrid[0:h, 0:w]
+            check = np.where(((yy // 8 + xx // 8) % 2) == 0, 72.0, 104.0).astype(np.float32)
+            if self.layered is not None and self.layered.deep:
+                check = check * 257.0
+            base[self.hole] = check[self.hole][:, None]
+        out = self.fg + (1.0 - self.fga)[..., None] * base
+        if self.layered is not None and self.layered.deep:
+            out = out / 257.0
+        plain = Rendered(np.clip(out + 0.5, 0, 255).astype(np.uint8), self.hole, self.share, box=self.box)
+        return plain.shown(False)
 
     def cropped(self, picture: np.ndarray) -> np.ndarray:
         if self.box is None:
@@ -632,14 +798,16 @@ def crop_box(outside: np.ndarray, aspect: float) -> tuple[int, int, int, int]:
     return x0, y0, x0 + bw, y0 + bh
 
 
-def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True) -> Rendered:
+def render(scene: "Scene | Layered", view: View, grow: int | None = None, crop: bool = True) -> Rendered:
     """The photo seen from `view`: the new view, its holes and how much of it they are (before growing). The
     holes are grown by `grow` px (default 2 per 1000 px) — but only over the background beside them, where the
     photo's own edge blur left a halo of whatever stood in front; never into the nearer thing's outline.
 
     `crop`: what the new camera sees beyond the photo's edges (the wedges a tilt opens, the strip a step opens) is
     cropped off rather than made up — `box` is the largest box of the photo's shape without it, and only the holes
-    inside it count and are filled."""
+    inside it count and are filled. A `Layered` scene is drawn a layer at a time (`_render_layered`)."""
+    if isinstance(scene, Layered):
+        return _render_layered(scene, view, grow, crop)
     img, z, f = scene.rgb, scene.z, scene.f
     h, w = z.shape
     cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
@@ -659,6 +827,9 @@ def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True)
     zc = R32[2, 0] * X + R32[2, 1] * Y + R32[2, 2] * Z
     del X, Y, Z
     ok = zc > 0.05
+    if scene.valid is not None:
+        ok &= scene.valid.ravel()
+        z = np.where(scene.valid, z, -1.0).astype(np.float32)       # a look back at a taken-out pixel never agrees
     zc = np.where(ok, zc, np.inf).astype(np.float32)
     u = f * xc / np.where(ok, zc, 1) + tcx
     v = f * yc / np.where(ok, zc, 1) + tcy
@@ -805,6 +976,54 @@ def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True)
     return Rendered(out, hole & inbox, share, zr, behind, box, scene.cell)
 
 
+def _render_layered(L: Layered, view: View, grow: int | None, crop: bool) -> Rendered:
+    h, w = L.subject.shape
+    if not view.moved:
+        return Rendered(L.original.copy(), np.zeros((h, w), bool), 0.0, box=(0, 0, w, h), cell=L.bg.cell)
+    if abs(view.x) + abs(view.y) + abs(view.z) < 1e-6 and L.plain is not None:
+        # a turn alone: nothing parts from anything, so the photo as one layer is exact and nothing is made up
+        # (the layers' rebuilt soft edges measured 1.20 levels off the exact warp there, one layer 0.72)
+        return render(L.plain, view, grow, crop)
+    rb = render(L.bg, view, grow, crop)
+    rf_ = render(L.fg, view, 0, False)
+    fg = rf_.rgb.astype(np.float32)
+    # the subject's own holes (a chin uncovering its neck): smooth from round them; past its outline it's clear
+    if rf_.hole.any():
+        a_near = _max_along(_max_along(np.where(rf_.hole, 0.0, fg[..., 3]), 4, 0), 4, 1) > 0.01
+        mend = rf_.hole & a_near
+        fg[rf_.hole & ~mend] = 0.0
+        for m in _tiles(mend):
+            _smooth_fill(fg, m, rf_.hole & ~m, 4)
+    fg[..., 3] = np.clip(fg[..., 3], 0.0, 1.0)
+    a = fg[..., 3]
+    visible = rb.hole & (a < 0.995)
+    x0, y0, x1, y1 = rb.box or (0, 0, w, h)
+    flag = np.clip(rb.rgb[..., 3], 0.0, 1.0)
+    made = (1.0 - a) * np.clip(flag + visible, 0.0, 1.0)
+    share = float(made[y0:y1, x0:x1].mean()) if (y1 > y0 and x1 > x0) else 1.0
+    return Rendered(rb.rgb[..., :3].copy(), visible, share, rb.z, rb.behind, rb.box, rb.cell, layered=L, view=view,
+                    fg=fg[..., :3], fga=a, crop=crop, hidden=rb.hole & ~visible)
+
+
+def _fill_layered(r: Rendered, pivot: float, progress, cancelled) -> np.ndarray:
+    """The background filled behind the subject as far as this move uncovers, the layers drawn again, the
+    background's own holes filled — and the subject laid over it with its matte."""
+    L, view = r.layered, r.view
+    L.ensure_behind(L.reach(view), (lambda p: progress(0.7 * p)) if progress else None, cancelled)
+    rr = _render_layered(L, view, None, r.crop)
+    top = 65535.0 if L.deep else 255.0
+    bg = rr.rgb if L.deep else np.clip(rr.rgb + 0.5, 0, 255).astype(np.uint8)
+    plain = Rendered(bg, rr.hole, rr.share, rr.z, rr.behind, rr.box, rr.cell, hidden=rr.hidden)
+    filled = fill(plain, pivot, (lambda p: progress(0.7 + 0.3 * p)) if progress else None, cancelled)
+    out = rr.fg + (1.0 - rr.fga)[..., None] * filled.astype(np.float32)
+    if L.lo is not None:
+        out = np.clip(out, L.lo, L.hi)             # never past the photo's own darkest and brightest
+    r.box = rr.box
+    if L.deep:
+        return np.clip(out, 0, top).astype(np.float32)
+    return np.clip(out + 0.5, 0, 255).astype(np.uint8)
+
+
 def _beyond(R: np.ndarray, c: np.ndarray, centre: tuple[float, float], f: float, pivot: float, w: int,
             h: int) -> np.ndarray:
     """Which pixels of the new picture look at something past the photo's edges — each pixel's line of sight
@@ -834,7 +1053,12 @@ def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = N
     uncovered behind the subject never takes the subject's own texture (a cat's fur in the sky beside it).
 
     An 8-bit picture or a deep one (a 10/12-bit HDR photo's 16-bit values, as floats) — the fill works on it at
-    0…255 and puts the result back at the picture's own depth, never rounded to 8 bits."""
+    0…255 and puts the result back at the picture's own depth, never rounded to 8 bits.
+
+    Layers (`r.layered`): see `_fill_layered`. With LaMa there (`lama.py`), it fills every hole — told what's
+    nearer than the hole's background and what the crop leaves out, so it never draws from them."""
+    if r.layered is not None:
+        return _fill_layered(r, pivot, progress, cancelled)
     import inpaint
     out = r.rgb.copy()
     if not r.hole.any():
@@ -842,6 +1066,42 @@ def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = N
     deep = out.dtype != np.uint8
     scale = 257.0 if deep else 1.0
     work = out.astype(np.float32) / scale
+    if _lama_ok():
+        import lama
+        zr0 = r.z if r.z is not None else np.full(r.hole.shape, np.inf, np.float32)
+        behind0 = r.behind if r.behind is not None else np.full(r.hole.shape, np.inf, np.float32)
+        nearer0 = np.isfinite(zr0) & (zr0 < behind0 / BEHIND) & (behind0 >= pivot * 1.25)
+        cut0 = np.zeros(r.hole.shape, bool)
+        if r.box is not None:
+            bx0, by0, bx1, by1 = r.box
+            cut0[...] = True
+            cut0[by0:by1, bx0:bx1] = False
+        # slivers (a few px across — cracks along branches) are filled smoothly from round them; a window of LaMa
+        # each cost 2–3 s and they gain nothing from it. LaMa for anything wider.
+        import retouch
+        w_thin = max(3, round(2 * r.cell))
+        thick = retouch._grow(r.hole & ~retouch._grow(~r.hole, w_thin), w_thin) & r.hole
+        thin = r.hole & ~thick
+        # the background's own holes under an opaque subject are black and must never be read as background (LaMa
+        # copied that black into a hole beside a cat's shoulder)
+        unknown0 = (nearer0 | cut0 | (r.hidden if r.hidden is not None else False)) & ~r.hole
+        try:
+            if thick.any():
+                lama.fill(work, thick, unknown0 | thin, progress, cancelled)
+        finally:
+            lama.release()
+        for m in _tiles(thin):
+            _smooth_fill(work, m, (thin & ~m) | unknown0, w_thin)
+        known = ~r.hole
+        if known.any():
+            work[r.hole] = np.clip(work[r.hole], work[known].min(axis=0), work[known].max(axis=0))
+        if deep:
+            out[r.hole] = np.clip(work[r.hole] * scale, 0, 65535)
+        else:
+            out[r.hole] = np.clip(np.rint(work[r.hole]), 0, 255).astype(np.uint8)
+        if not np.array_equal(out[~r.hole], r.rgb[~r.hole]):
+            raise RuntimeError("the fill changed pixels outside the holes")
+        return out
     split = pivot * 1.25                           # behind the subject, by this much, is "the background"
     behind = r.behind if r.behind is not None else np.full(r.hole.shape, np.inf, np.float32)
     far = r.hole & (behind >= split)
@@ -851,6 +1111,8 @@ def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = N
     # soft outline is given a distance between the person and the wall, and taken for background it smeared skin
     # into the wall behind her
     nearer = np.isfinite(zr) & ((zr < split / EDGE ** 2) | (zr < behind / BEHIND))
+    if r.hidden is not None:
+        nearer = nearer | r.hidden                  # never copied from: black holes under an opaque subject
     if r.box is not None:                          # what the crop leaves out is never copied from either
         x0, y0, x1, y1 = r.box
         cut = np.ones(r.hole.shape, bool)
@@ -859,7 +1121,8 @@ def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = N
     else:
         cut = None
     # never copied from a hole not yet filled; a background hole never from nearer things or their soft outline
-    parts = [(m, a, o) for m, a, o in ((far, nearer | near, True), (near, cut, False)) if m.any()]
+    near_avoid = cut if r.hidden is None else (r.hidden if cut is None else cut | r.hidden)
+    parts = [(m, a, o) for m, a, o in ((far, nearer | near, True), (near, near_avoid, False)) if m.any()]
     pending = r.hole.copy()
     # Filled a tile at a time: a hole running thinly right round a person spans the picture, and filled whole it was
     # worked at a fraction of its size (inpaint shrinks a hole to `HOLE_MAX` across) and came back in squares.
@@ -932,6 +1195,17 @@ def _smooth_fill(work: np.ndarray, mask: np.ndarray, unknown: np.ndarray, reach:
         sub[keep] = filled[keep]
     else:
         sub[keep] = filled[..., 0][keep]
+
+
+def _lama_ok() -> bool:
+    """LaMa is there to fill with (and wanted: `USE_LAMA`)."""
+    if not USE_LAMA:
+        return False
+    try:
+        import lama
+        return lama.installed()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _tiles(mask: np.ndarray) -> list[np.ndarray]:

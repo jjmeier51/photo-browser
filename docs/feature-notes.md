@@ -7861,6 +7861,43 @@ Four causes found and fixed, each measured:
   the ruler; it needs the person's own outline — a matte (Apple Vision's subject mask on the Mac through a Swift
   helper, or a matting model) — and the two layers composited with it.
 
+#### 6cb-4. Layers: the subject cut out, the background filled by LaMa (Dec 9, later — "no traces at all")
+
+The owner's bar: no dark or pale trace at any edge. Edge tricks on one layer couldn't reach it (§6cb-3), so Reframe
+now works the way compositing does:
+
+- **The cut-out** (`mac/matte.py`): BiRefNet *lite* (MIT; onnx-community's ONNX, 224 MB, SHA `5600024376f5…`, fixed
+  1024²) gives each pixel's share of the subject, hair strands included; **her own colours** at the soft edge by
+  Forte & Pitié's blur-fusion estimate (`foreground`: radius 2.5 % of the long side, then 3 px) — without it a strand
+  keeps the sea it was seen against.
+- **Two layers** (`reframe.Layered`): the subject (`F·a`, `a`; its depth carried smoothly past its outline) and the
+  background with everything the matte touches taken out, grown by `BG_CLEAR` depth pixels for an out-of-focus
+  haze (its depth carried in under the subject). Each layer is moved by its own depth and the subject laid over the
+  background with its matte (`_render_layered`) — a strand is half hair and half what's behind it *now*.
+- **What's behind her is filled before anything moves** (`ensure_behind`), only as far in as the move uncovers
+  (`reach`: each line of sight followed to her nearest and the background's farthest distance), kept between moves,
+  marked so it counts as made up. **Filled by LaMa** (`mac/lama.py`; big-lama, Apache-2.0, Carve's ONNX, 208 MB,
+  SHA `1faef5301d78…`, fixed 512²) in windows at the photo's own resolution — never shrunk — each starting at the
+  topmost pixel still to fill and centred on the strip below it. Patches copied there (PatchMatch, whole or in
+  tiles) left seams, a halo round feet and a faint outline; LaMa carries a sea's bands through. The background's
+  own gaps: LaMa for anything wider than two depth pixels, a smooth fill for slivers (branches).
+- **A turn alone stays one layer** (`Layered.plain`): nothing parts, so the single layer is exact (layers measured
+  1.20 levels off the exact warp at edges, one layer 0.72) and nothing is made up.
+- **Bugs met**: black copied into a hole beside a cat's shoulder — the background left empty under the opaque
+  subject was read as background; such holes are `Rendered.hidden` and never a source (LaMa or patches). A composite
+  is clamped to the photo's own darkest/brightest (a PQ HEIC's brightest had risen 0.688 → 0.712).
+- **Memory**: onnxruntime's pool kept 7.4 GB after one cut-out; sessions now give memory back
+  (`session_for`: pool off; `release()` after each photo / fill) — held 1.2 GB after a whole reframe; the cut-out's
+  peak while it runs is ~7 GB (the model's own at 1024²). On a Mac, Core ML is asked for first (not tried here).
+- **Measured** (the known-answer scene, levels in the 10 px band round the outline — side step / lowered + level):
+  version the owner tested 9.35 / 13.27, made-up 28.3 / 20.3, badly wrong 10.3 % / 15.9 %; now **7.24 / 11.35**,
+  made-up **16.0** / 22.9, badly wrong **7.3 % / 13.6 %** (the lowered view's made-up area is a girl's arm hidden behind
+  the cat — unknowable). With the true matte instead of BiRefNet's: 8.04 / 11.73 — the model's cut-out is as good as
+  the truth here. On real photos (beach, hair against the sea, out-of-focus legs): no fringe, ghost, halo or seam
+  left at the sizes checked. **Times here** (Linux CPU): cut-out 14 s, full-size save of a 4.3 MP photo 60 s.
+- **Not tried**: a Mac, Core ML, 12–48 MP photos, the portrait BiRefNet (490 MB) for the finest flyaway strands, a
+  Seedream / Flux fill on Astria. Three models now download together on first use (~530 MB, asked once).
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also

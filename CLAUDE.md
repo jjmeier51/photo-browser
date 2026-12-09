@@ -32,7 +32,10 @@ Guidance for AI assistants working in this repository.
 > but is only written where `gainmap_helper.swift` is built — otherwise Save asks before standard range.
 > **Edges (§6cb-3)**: change edge handling only against the known-answer measure there (`EDGES` / `SEPARATE` colour
 > placement measured *worse* and are off); a pixel that disagrees looks again before it's a hole; fills go a tile at a
-> time at full size.
+> time at full size. **Layers (§6cb-4)**: a move of the camera renders the subject (BiRefNet matte + Forte–Pitié colours,
+> `mac/matte.py`) over the background with it taken out and filled behind by **LaMa** (`mac/lama.py`) — never let a
+> hole under the opaque subject be a fill's source (`Rendered.hidden`); a pure turn stays one layer (exact). Model
+> sessions give their memory back (`session_for`, `release()`).
 
 > **Video editor (`PhotoBrowser/VideoEditor/`, all `VE*` types):** the CapCut-style
 > non-destructive editor that keeps every byte under `<DriveRoot>/VideoEditor/`.
