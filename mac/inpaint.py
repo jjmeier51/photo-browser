@@ -96,13 +96,14 @@ class _Level:
     """One pyramid level's matching: target patch centres (every patch touching the hole), where sources may
     sit (patches wholly outside it), and the current matches."""
 
-    def __init__(self, img: np.ndarray, hole: np.ndarray, rng: np.random.Generator) -> None:
+    def __init__(self, img: np.ndarray, hole: np.ndarray, rng: np.random.Generator,
+                 avoid: np.ndarray | None = None) -> None:
         self.img, self.hole, self.rng = img, hole, rng
         self.h, self.w = hole.shape
         r = RADIUS
         self.ty, self.tx = np.nonzero(_grow(hole, r))
         self.n = len(self.ty)
-        src = ~_grow(hole, r)
+        src = ~_grow(hole if avoid is None else hole | avoid, r)    # `avoid`: never a source (Reframe: nearer things)
         src[:r], src[-r:], src[:, :r], src[:, -r:] = False, False, False, False
         self.src = src
         self.vy, self.vx = np.nonzero(src)
@@ -248,11 +249,22 @@ class _Level:
         self.img = out
 
 
+def _down_mask(m: np.ndarray | None) -> np.ndarray | None:
+    """Half size, set when any of the 2×2 is."""
+    if m is None:
+        return None
+    h, w = m.shape
+    p = np.pad(m, ((0, h % 2), (0, w % 2)))
+    return p[0::2, 0::2] | p[1::2, 0::2] | p[0::2, 1::2] | p[1::2, 1::2]
+
+
 def _complete(img: np.ndarray, hole: np.ndarray, progress: Callable[[float], None] | None,
-              cancelled: Callable[[], bool] | None, rng: np.random.Generator) -> tuple[np.ndarray, "_Level | None"]:
+              cancelled: Callable[[], bool] | None, rng: np.random.Generator,
+              avoid: np.ndarray | None = None) -> tuple[np.ndarray, "_Level | None"]:
     """`img` with `hole` filled by multi-scale patch completion. Returns the result and the finest level (its
-    matches lead the way back up to full size)."""
+    matches lead the way back up to full size). `avoid`: pixels no patch may be copied from."""
     levels = [(img, hole)]
+    avoids = [avoid]
     while True:
         a, m = levels[-1]
         ys, xs = np.nonzero(m)
@@ -260,19 +272,23 @@ def _complete(img: np.ndarray, hole: np.ndarray, progress: Callable[[float], Non
         if side <= COARSEST or min(a.shape[:2]) < 4 * (2 * RADIUS + 1):
             break
         levels.append(_down(a, m))
+        avoids.append(_down_mask(avoids[-1]))
     work_total = sum(4.0 ** -i for i in range(len(levels)))     # finer levels cost more
     done = 0.0
     coarse_level: _Level | None = None
     current = None
     for depth in range(len(levels) - 1, -1, -1):
         a, m = levels[depth]
+        av = avoids[depth]
         if current is None:
             start = retouch._membrane(a, m)                      # the coarsest: a smooth first guess
+            if av is not None:                                   # …from what may be copied, not what's avoided
+                start = np.where(m[..., None], retouch._membrane(a, m | av), a)
         else:
             up = _resize(current, *m.shape)
             start = a.copy()
             start[m] = up[m]
-        level = _Level(start, m, rng)
+        level = _Level(start, m, rng, av)
         if not level.usable:
             current = start
             coarse_level = None
@@ -307,7 +323,8 @@ def _box(a: np.ndarray, r: int) -> np.ndarray:
     return retouch._box_blur(a, r) if r > 0 else a
 
 
-def _to_full(orig: np.ndarray, hole: np.ndarray, worked: np.ndarray, level: "_Level", scale: float) -> np.ndarray:
+def _to_full(orig: np.ndarray, hole: np.ndarray, worked: np.ndarray, level: "_Level", scale: float,
+             avoid: np.ndarray | None = None) -> np.ndarray:
     """A hole worked at `scale` (< 1) brought back to full size: each pixel copied from where its match points
     in the original, averaged over its 3×3 neighbours' matches; the low frequencies from the worked result."""
     h, w = hole.shape
@@ -332,7 +349,7 @@ def _to_full(orig: np.ndarray, hole: np.ndarray, worked: np.ndarray, level: "_Le
             sy = np.rint(hy + off_y[wy, wx] / scale).astype(np.int64)
             sx = np.rint(hx + off_x[wy, wx] / scale).astype(np.int64)
             ok &= (sy >= 0) & (sy < h) & (sx >= 0) & (sx < w)
-            ok[ok] = ~hole[sy[ok], sx[ok]]
+            ok[ok] = ~hole[sy[ok], sx[ok]] if avoid is None else ~(hole | avoid)[sy[ok], sx[ok]]
             acc[ok] += orig[sy[ok], sx[ok]]
             n[ok] += 1
     copied = out.copy()
@@ -347,7 +364,8 @@ def _to_full(orig: np.ndarray, hole: np.ndarray, worked: np.ndarray, level: "_Le
     return out
 
 
-def _solve(rgb: np.ndarray, mask: np.ndarray, progress, cancelled, grow: int | None, seed: int) -> dict | None:
+def _solve(rgb: np.ndarray, mask: np.ndarray, progress, cancelled, grow: int | None, seed: int,
+           avoid: np.ndarray | None = None) -> dict | None:
     """The hole in `rgb` filled, with what it took to fill it: the region worked on (`y0`, `x0`, `roi`, `hole`),
     the result there (`filled`), and the completion itself — `worked` (at the size it was worked at) and its
     finest `level` (the matches), which is what carries the same fill to another size."""
@@ -365,20 +383,22 @@ def _solve(rgb: np.ndarray, mask: np.ndarray, progress, cancelled, grow: int | N
     if roi.ndim == 2:
         roi = roi[..., None]
     hole = _grow(mask[y0:y1, x0:x1], g)
+    av = None if avoid is None else np.asarray(avoid, bool)[y0:y1, x0:x1] & ~hole
     rng = np.random.default_rng(seed)
     scale = min(1.0, HOLE_MAX / side)
     if scale < 1.0:
         sh, sw = max(8, int(round(roi.shape[0] * scale))), max(8, int(round(roi.shape[1] * scale)))
         small = _resize(roi, sh, sw)
         small_hole = _grow(_shrink_mask(hole, sh, sw), 1)
-        worked, level = _complete(small, small_hole, progress, cancelled, rng)
+        small_av = None if av is None else _grow(_shrink_mask(av, sh, sw), 1) & ~small_hole
+        worked, level = _complete(small, small_hole, progress, cancelled, rng, small_av)
         if level is None:
             filled = roi.copy()
             filled[hole] = _resize(worked, *hole.shape)[hole]
         else:
-            filled = _to_full(roi, hole, worked, level, sh / roi.shape[0])
+            filled = _to_full(roi, hole, worked, level, sh / roi.shape[0], av)
     else:
-        filled, level = _complete(roi, hole, progress, cancelled, rng)
+        filled, level = _complete(roi, hole, progress, cancelled, rng, av)
         worked = filled
     if cancelled is not None and cancelled():
         return None
@@ -396,17 +416,33 @@ def _blended(roi: np.ndarray, hole: np.ndarray, filled: np.ndarray, grey: bool) 
 
 def remove_region(rgb: np.ndarray, mask: np.ndarray, progress: Callable[[float], None] | None = None,
                   cancelled: Callable[[], bool] | None = None, grow: int | None = None,
-                  seed: int = _RNG_SEED) -> tuple[int, int, np.ndarray] | None:
+                  seed: int = _RNG_SEED, avoid: np.ndarray | None = None) -> tuple[int, int, np.ndarray] | None:
     """What `mask` covers in `rgb` (h, w, 3, uint8) removed — as (y0, x0, the changed region, uint8): only the
     area around the hole is worked on (and returned), so a 48 MP photo costs what its surroundings cost and an
     undo step is that region alone. None when the mask is empty. `grow`: pixels the mask is grown by first
-    (default: a little, for the object's soft edge and halo)."""
-    got = _solve(rgb, mask, progress, cancelled, grow, seed)
+    (default: a little, for the object's soft edge and halo). `avoid`: pixels the fill may never copy from
+    (Reframe passes what is nearer than the uncovered background)."""
+    got = _solve(rgb, mask, progress, cancelled, grow, seed, avoid)
     if got is None:
         return None
     if progress is not None:
         progress(1.0)
     return got["y0"], got["x0"], _blended(got["roi"], got["hole"], got["filled"], np.asarray(rgb).ndim == 2)
+
+
+def filled_region(rgb: np.ndarray, mask: np.ndarray, progress: Callable[[float], None] | None = None,
+                  cancelled: Callable[[], bool] | None = None, avoid: np.ndarray | None = None,
+                  seed: int = _RNG_SEED) -> tuple[int, int, np.ndarray] | None:
+    """What `mask` covers made up from the rest, exactly there: (y0, x0, the region, uint8), with no blend into
+    what's around and no growing — for a hole with nothing in it (Reframe's uncovered areas), where a blend
+    would mix in the placeholder. `avoid`: as `remove_region`'s. None when the mask is empty or it was stopped."""
+    got = _solve(rgb, mask, progress, cancelled, 0, seed, avoid)
+    if got is None:
+        return None
+    if progress is not None:
+        progress(1.0)
+    f = np.clip(np.rint(got["filled"]), 0, 255).astype(np.uint8)
+    return got["y0"], got["x0"], f[..., 0] if np.asarray(rgb).ndim == 2 else f
 
 
 def remove_region_as(rgb: np.ndarray, mask: np.ndarray, guide: np.ndarray, guide_mask: np.ndarray,

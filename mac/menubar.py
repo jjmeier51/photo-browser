@@ -592,6 +592,9 @@ def install(win, sf) -> None:
         "the selected folders)")
     act(retouch, "Remove Objects…", lambda: pane().remove_objects(photos()[0]) if len(photos()) == 1 else None, None,
         lambda: len(photos()) == 1, "Draw round anything in the photo and it's gone — filled in from the photo itself")
+    act(retouch, "Reframe…", lambda: pane().reframe(photos()[0]) if len(photos()) == 1 else None, None,
+        lambda: len(photos()) == 1, "Move the point of view a little after the photo was taken — what the camera "
+        "never saw is filled in from the photo itself")
 
     video = submenu(t, "Video")
     act(video, "Stitch Videos…", lambda: pane().stitch_videos(videos()), None, lambda: len(videos()) >= 2,

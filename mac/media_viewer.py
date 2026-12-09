@@ -116,6 +116,7 @@ class Hooks:
     save_frame: Callable[[str, float], str | None] | None = None   # (video, seconds) → saved file
     labels_of: Callable[[str], list[str]] | None = None       # "favorite", "ai" — the iPhone app's labels
     remove_objects: Callable[[str], None] | None = None       # the photo → Remove Objects (remove_window.py)
+    reframe: Callable[[str], None] | None = None              # the photo → Reframe (reframe_window.py)
     set_label: Callable[[str, str, bool], None] | None = None  # (path, label, on)
     set_to_delete: Callable[[str, bool], None] | None = None   # (path, on): the "to-delete" tag (TO_DELETE_TAG)
     set_tag: Callable[[str, str, bool], None] | None = None   # (path, tag, on): a QUICK_TAGS key's tag
@@ -1735,6 +1736,9 @@ class MediaViewer(QWidget):
         self.remove_act = menu.addAction("Remove Objects…", self.remove_objects)
         self.remove_act.setToolTip("Draw round anything in the photo and it's gone")
         self.remove_act.setVisible(self.hooks.remove_objects is not None)
+        self.reframe_act = menu.addAction("Reframe…", self.reframe)
+        self.reframe_act.setToolTip("Move the point of view a little, as if you'd stood to one side")
+        self.reframe_act.setVisible(self.hooks.reframe is not None)
         self.frames_act = menu.addAction("Export All Frames…", self.export_frames)
         self.frames_act.setToolTip("Every frame (or every other, every fourth) into a folder beside the video")
         self.loop_act = menu.addAction("Loop", self._toggle_loop)
@@ -1978,6 +1982,7 @@ class MediaViewer(QWidget):
         else:
             self._live_poll.stop()
         self.remove_act.setVisible(not video and self.hooks.remove_objects is not None)
+        self.reframe_act.setVisible(not video and self.hooks.reframe is not None)
         self._show_labels()
         self._show_badges(path)
         self._fit_to(path)
@@ -3067,6 +3072,10 @@ class MediaViewer(QWidget):
     def remove_objects(self) -> None:
         if self.hooks.remove_objects is not None and self.paths and not is_video(self.current):
             self.hooks.remove_objects(self.current)
+
+    def reframe(self) -> None:
+        if self.hooks.reframe is not None and self.paths and not is_video(self.current):
+            self.hooks.reframe(self.current)
 
     def export_frames(self) -> None:
         if self.hooks.export_frames is not None and is_video(self.current):

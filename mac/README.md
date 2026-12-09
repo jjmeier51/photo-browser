@@ -299,7 +299,7 @@ Everything Photo Browser for Mac does is in its menus, acting on the pane you're
   already is), Use as Album Cover, Choose / Remove Folder Cover, Remove All Tags…, Find People…, Find
   Duplicates…, **Edit Photo… ⌘E**, **Paste Edits…**, **Make Collage…**, then
   the tools in groups: **Adjust ▸** (Crop, Rotate, Convert WebP to JPEG), **Retouch ▸** (AI Upscale 2×, Restore and Upscale to PNG, Erase
-  Area, Remove Watermark, Remove Objects), **Video ▸** (**Stitch Videos**, Export All Frames, Upscale Video), **CapCut ▸**, **AI ▸** (Edit / Create with AI, Astria.ai Browser, Make AI Model, AI Models),
+  Area, Remove Watermark, Remove Objects, Reframe), **Video ▸** (**Stitch Videos**, Export All Frames, Upscale Video), **CapCut ▸**, **AI ▸** (Edit / Create with AI, Astria.ai Browser, Make AI Model, AI Models),
   **Download ▸** (SimpCity, Instagram, Facebook, Threads, TikTok, Fanfix, Depop, WeAreHairy, Google Drive, taylorpictures.net, Nebraska Volleyball Photos).
 - **Window** — Minimize, Zoom, Bring All to Front, and every viewer and tool window that's open. A click on the
   app's Dock icon does the same as Bring All to Front: every window — Edit with AI, viewers, downloaders —

@@ -8106,6 +8106,7 @@ class Pane(QWidget):
             reveal=self._reveal_from_viewer, export_frames=lambda p: self.export_frames([p]),
             save_frame=frame_export.save_frame, labels_of=lambda p: tag_store().labels(p, fresh=False),
             set_label=lambda p, label, on: self.set_label([p], label, on), remove_objects=self.remove_objects,
+            reframe=self.reframe,
             set_to_delete=lambda p, on: self.set_to_delete([p], on, quiet=True),
             set_tag=lambda p, tag, on: self.set_tag([p], tag, on),
             age_of=self._age_of, age=age_of_file,
@@ -10102,6 +10103,7 @@ class Pane(QWidget):
                 edit.addAction("Remove Watermark…", lambda: self.remove_watermark(photos))
                 if len(photos) == 1:
                     edit.addAction("Remove Objects…", lambda: self.remove_objects(photos[0]))
+                    edit.addAction("Reframe…", lambda: self.reframe(photos[0]))
             if webps:
                 edit.addSeparator()
                 edit.addAction("Convert to JPEG…" if len(webps) == 1 else f"Convert {len(webps)} WebPs to JPEG…",
@@ -10581,6 +10583,41 @@ class Pane(QWidget):
             self._airdrop_noted(f"Saved “{os.path.basename(written)}”" + (" beside the original." if as_new else "."))
 
         dlg = remove_window.RemoveWindow(QApplication.activeWindow() or self.window(), path, self.settings, done)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.open()
+
+    # -- Reframe (reframe_window.py / reframe.py — Apple's Reframe on the Mac, docs/reframe-plan.md)
+    def reframe(self, path: str) -> None:
+        """Right-click a photo ▸ Edit ▸ Reframe…: drag to move the point of view a little, as if the photo had
+        been taken from a step to one side; what the camera never saw is filled in from the photo itself. Saved
+        as a new photo beside the original with its tags, tagged "reframed"."""
+        try:
+            import reframe as rf
+            import reframe_window
+            import retouch
+        except ImportError as e:                 # numpy, not in an older mac/.venv yet
+            QMessageBox.information(self.window(), "Reframe", f"Reframe needs numpy ({e}). Quit "
+                                    f"{app_identity.APP_NAME} and open “{app_identity.APP_NAME}.command” again — it "
+                                    "installs it.")
+            return
+        if not retouch.can_erase(path):
+            QMessageBox.information(self.window(), "Reframe", "This photo can't be reframed here — JPEG, HEIC, PNG, "
+                                    "WebP, TIFF and BMP photos can (HEIC needs pillow-heif; run mac/run.sh once).")
+            return
+
+        def done(written: str) -> None:
+            try:
+                tag_store().carry([(path, written)])                 # the new photo has its original's tags…
+                tag_store().add([written], [rf.TAG])                 # …and "reframed"
+            except OSError as e:
+                QMessageBox.warning(self.window(), "Reframe", f"Couldn't save the tags: {e}")
+            tags_changed()
+            media_info.forget([written])
+            self.grid.viewport().update()
+            self.list.viewport().update()
+            self._airdrop_noted(f"Saved “{os.path.basename(written)}” beside the original.")
+
+        dlg = reframe_window.ReframeWindow(QApplication.activeWindow() or self.window(), path, self.settings, done)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dlg.open()
 

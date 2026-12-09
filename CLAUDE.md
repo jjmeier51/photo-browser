@@ -19,9 +19,12 @@ Guidance for AI assistants working in this repository.
 > a library sidebar with pins and chips, one activity bar, downloads and drives as Wallet cards, ranked. Built so far:
 > the folder header (§6bz) and the browse page (§6ca).
 
-> **Reframe** (research and plan, Dec 9, nothing built yet): [`docs/reframe-plan.md`](docs/reframe-plan.md) — Apple's
+> **Reframe** (research and plan, Dec 9): [`docs/reframe-plan.md`](docs/reframe-plan.md) — Apple's
 > iOS 27 Reframe rebuilt from depth (the photo's own, else Depth Anything V2 Small) → a cut mesh → a hole mask → a fill
 > of the holes only (Astria **Flux** takes a mask; **Seedream takes none** — fill and paste back the holes only).
+> **The Mac prototype is built** (`mac/reframe.py`, `mac/reframe_window.py`, Edit ▸ Reframe…; `docs/feature-notes.md`
+> §6cb): moves are measured by on-screen slide, the move stops at `BUDGET` (8 %) made up, holes are filled with
+> PatchMatch that never copies from nearer things (`inpaint`'s `avoid`) and only the holes are replaced. iPhone: later.
 
 > **Video editor (`PhotoBrowser/VideoEditor/`, all `VE*` types):** the CapCut-style
 > non-destructive editor that keeps every byte under `<DriveRoot>/VideoEditor/`.

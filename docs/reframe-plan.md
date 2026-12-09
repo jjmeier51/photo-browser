@@ -1,6 +1,11 @@
 # Reframe — moving the camera after the photo was taken (research and plan, Dec 9, 2026)
 
-Research and a build plan, not built yet. It covers what Apple's Reframe does, how to make the same thing in Photo
+> **Built (Dec 9): the Mac prototype, step 1 of §6** — `mac/reframe.py`, `mac/reframe_window.py`; what was
+> done differently from this plan and what was measured is in `docs/feature-notes.md` §6cb (moves measured by
+> on-screen slide, the budget 8 % rather than 12 %, a point-splat render instead of a triangle mesh — the same cut
+> at depth edges — and a background-only fill). Steps 2–4 are not built.
+
+Research and a build plan. It covers what Apple's Reframe does, how to make the same thing in Photo
 Browser (iPhone) and Photo Browser for Mac with the pieces they already have, the parts that are hard, and an
 order to build in. Sources are at the end.
 

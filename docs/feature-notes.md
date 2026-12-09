@@ -7739,6 +7739,50 @@ Browse… still opens it on purpose). Taking it out of the code: revert its comm
 (dark and light, highlights from `folder-options.json`, tags, recent searches; Albums, typing, a tile's search,
 the switch); places and people with real data not tried.
 
+### 6cb. Reframe — moving the camera after the photo was taken (Mac prototype, Dec 9)
+
+The Mac build of `docs/reframe-plan.md` Phase 1: right-click a photo ▸ Edit ▸ **Reframe…**, Photos ▸ Retouch ▸
+Reframe…, or the viewer's ⋯ (`Pane.reframe`, `Hooks.reframe`). `mac/reframe.py` does the work (no Qt),
+`mac/reframe_window.py` is the window. The iPhone is a "maybe" for later.
+
+- **Depth**: Depth Anything V2 Small as ONNX (`reframe.MODEL`: 99,060,839 bytes, SHA-256 `afb6a5c2…`; Apache-2.0 —
+  only the Small model is), downloaded after asking into Application Support/…/Reframe Models, SHA-checked; input
+  518 px on the short side, ImageNet normalisation, output relative inverse depth. `distances` maps it to 1…`FAR`
+  (8). Focal length from EXIF 35 mm equivalent (`focal_px`), else a 65° view. **The photo's own depth**
+  (`own_depth`, pillow-heif's `depth_images`) is offered as an unticked "Use the photo's own depth" — never tried
+  on a real Portrait HEIC (no pillow-heif here), so it isn't the default.
+- **Render** (`render`): every pixel a point; projected into the new camera; nearest kept per pixel
+  (`np.minimum.at`, each point covering 2 × 2 so stretched surfaces don't crack); each covered pixel then looks back
+  into the photo (bilinear colour) and is a hole unless the distance there agrees (`AGREE` 6 %) — that's the cut
+  at every depth edge, no rubber sheet. One-pixel cracks in smooth surfaces are closed. Depth is enlarged with
+  edges **snapped** (`upsample`): a pixel at an edge takes the near or far side, never a distance between.
+- **The move** (`View`): the camera orbits the subject (`pivot_of`: the 35th percentile of the middle half), and
+  **x / y are measured by what they do on screen** — how far the farthest things slide past the subject, as a
+  share of the width (`_camera`) — so a long lens and a wide one move alike (in plain pivot units a 150 mm photo
+  lost a third of its picture to a 5 % step). z steps towards the subject. **`BUDGET` 8 %** of the picture made up
+  at most: 12 % left visible bands at the subject's edge.
+- **Fill — only the holes** (`fill`): PatchMatch (`inpaint.filled_region`, new: unblended, no growing). Holes are
+  grown 2 px per 1000 **only over the background beside them** (the photo's own halo), never into the subject's
+  outline. A hole whose far side (`_farthest`, which also reaches across a wide strip at the picture's edge) is
+  behind the subject is filled with **`avoid`** = everything nearer (new in `inpaint`: those pixels are never a
+  source) and the holes not yet filled — before that, a cat's fur filled the sky beside it. Then `_matched` moves
+  each fill's local average to a smooth fill from the hole's own background edge (worked ≤ 600 px), so copied
+  sky from further off doesn't glow. Measured: Remove Objects' output is byte-identical with the changed
+  `inpaint` (`avoid` None takes the old path).
+- **The window**: drag (things follow the hand), scroll / pinch to step in or back, arrows nudge (⇧ bigger);
+  holes as a checkerboard while moving, filled in at 900 px half a second after it stops (`_Worker`: latest ask
+  wins, a new ask stops the fill); **How far** meter; past the budget the move is bisected back to the limit with an
+  orange edge; Show Holes (H), Compare (Space), Reset (⌘0). **Save as New** fills again at full size (up to 24 MP),
+  saves with `batch_crop.encode_like(…, gain=reframe.gain_through(…))` — the HDR gain map goes through the same
+  camera, its holes from what's around (`gainmap.filled`) — + `write_beside` "(reframed)"; tags carried + "reframed".
+  `running` / `saving` make Quit ask.
+- **Measured here** (Linux CPU, a 1795 × 2397 telephoto cat photo from Wikimedia Commons): depth 0.9 s; renders
+  0.06 s at 480 px, 0.2 s at 900 px, 2 s at full size; fill 4 s at preview size, 5–7 s at full size; holes 5 % at a
+  2.5 % slide. `fill` checks the kept pixels are exactly the warp's before it returns (raises otherwise).
+- **Not done / not tried**: never run on a Mac or with a real Portrait HEIC; no Vision subject mask for hair and
+  fur edges (the remaining soft band at the subject's outline); no Astria Flux / Seedream fill (Phase 2); no grain
+  laid over fills (PatchMatch copies the photo's own); the move isn't written into the file's metadata.
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also
