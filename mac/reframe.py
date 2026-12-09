@@ -61,6 +61,16 @@ TAG = "reframed"
 NEW_LABEL = "reframed"
 SAVE_MOST = 24_000_000            # pixels: a bigger photo is reframed (and saved) at this size
 BEHIND = 1.15                     # a pixel this much nearer than the background beside it isn't background
+DECIDE = 3                        # depth pixels either side of an edge decided by colour (and separated)
+SURE = 6                          # … and up to this far: the pixels sure of their side, whose colours are the sides'
+THIN_SMOOTH = True                # thin holes filled smoothly (else with patches, like wide ones)
+HALO = 1.0                        # the strip cleared beside an outline, in depth-map pixels
+EDGES = "depth"                   # how a depth edge is placed: "depth" (the model's), "means" or "guided" (colours)
+SEPARATE = False                  # edge pixels separated into their two sides' colours (`layers`)
+GUIDED_EPS = 2e-3                 # the guided filter's smoothing: higher, softer edges that follow colour less
+SEPARATE_MOST = 60                # levels (of 255) a separated edge pixel's colour may move at most
+REACH = 0.5                       # sources for a tile's holes: within half a tile round it (the background beside it)
+TILE = 240                        # px: holes are filled a tile at a time, at full size (inpaint.HOLE_MAX is 280)
 SPAN = 12                         # px a point may cover when its surface is magnified (more: torn, a hole)
 
 
@@ -241,24 +251,149 @@ def distances(inv: np.ndarray) -> np.ndarray:
     return (1.0 / (t * (1.0 - 1.0 / FAR) + 1.0 / FAR)).astype(np.float32)
 
 
-def upsample(z: np.ndarray, h: int, w: int) -> np.ndarray:
-    """`z` brought to (h, w): smooth where the depth is smooth, but at an edge each pixel takes the nearer or
-    the farther side — whichever the smooth value is closer to — never a distance between the two, which
-    would float a point in mid-air between a person and the wall behind."""
+def _guided(I: np.ndarray, p: np.ndarray, r: int, eps: float) -> np.ndarray:
+    """He, Sun & Tang's guided filter, the fast way (worked at a quarter of the radius, its coefficients brought
+    back up): `p` made locally a linear function of the colours `I` (0…1) — so it follows the photo's edges and
+    is smooth where the colours are only noise."""
+    import retouch
+    h, w = p.shape
+    s = max(1, r // 4)
+    sh, sw = max(4, h // s), max(4, w // s)
+    Is = _sized_f(I, sw, sh, _box())
+    ps = _sized_f(p, sw, sh, _box())
+    rs = max(1, r // s)
+
+    def box(a: np.ndarray) -> np.ndarray:
+        return retouch._box_blur(a if a.ndim == 3 else a[..., None], rs) if a.ndim == 3 else \
+            retouch._box_blur(a[..., None], rs)[..., 0]
+    mI = box(Is)
+    mp = box(ps)
+    cov = box(Is * ps[..., None]) - mI * mp[..., None]
+    var = np.empty((sh, sw, 3, 3), np.float32)
+    for i in range(3):
+        for j in range(i, 3):
+            v = box((Is[..., i] * Is[..., j])[..., None])[..., 0] - mI[..., i] * mI[..., j]
+            var[..., i, j] = var[..., j, i] = v
+    var += eps * np.eye(3, dtype=np.float32)
+    a = np.linalg.solve(var.reshape(-1, 3, 3), cov.reshape(-1, 3, 1)).reshape(sh, sw, 3)
+    b = mp - (a * mI).sum(-1)
+    a, b = box(a), box(b)
+    a = _sized_f(a, w, h, _bilin())
+    b = _sized_f(b, w, h, _bilin())
+    return (a * I).sum(-1) + b
+
+
+def _box():
+    from PIL import Image
+    return Image.BOX
+
+
+def _bilin():
+    from PIL import Image
+    return Image.BILINEAR
+
+
+def _lowres_range(z: np.ndarray, r: int) -> tuple[np.ndarray, np.ndarray]:
+    """Each low-res pixel's nearest and farthest distance within r pixels."""
+    zh, zw = z.shape
+    p = np.pad(z, r, mode="edge")
+    near = far = z
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            q = p[r + dy:r + dy + zh, r + dx:r + dx + zw]
+            near, far = np.minimum(near, q), np.maximum(far, q)
+    return near, far
+
+
+def upsample(z: np.ndarray, h: int, w: int, rgb: np.ndarray | None = None) -> np.ndarray:
+    """`z` brought to (h, w) — `layers`' depth (see there)."""
+    return layers(z, h, w, rgb)[0]
+
+
+def layers(z: np.ndarray, h: int, w: int, guide: np.ndarray | None = None, img: np.ndarray | None = None
+           ) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """The depth at (h, w), and — given the picture — the picture with its edge pixels **separated**.
+
+    Depth: smooth where it's smooth; at an edge each pixel takes the nearer or the farther side, never a distance
+    between (that floats a point in mid-air between a person and the wall). **Which side, by the photo's own
+    colours** (`guide`, 0…255): the depth model works at ~518 px, so its outline of a person is a few photo pixels
+    off. In a band `DECIDE` depth pixels either side of an edge each pixel goes with the side whose colour it's
+    nearer — the mean colour of the pixels just beyond the band that are sure of their side (`SURE`). Where the two
+    sides' colours are alike, the depth decides.
+
+    Separated (`img`, the picture itself — 8-bit or a deep one's 16-bit values): a pixel at a soft edge is part
+    person, part wall — I = a·F + (1 − a)·B, with F and B the two sides' local colours. Moved with her, its share
+    of wall went along as a pale fringe; left on the wall, its share of her stayed as a dark ghost outline. Each
+    band pixel is given its own side's colour alone: (I − (1 − a)·B) / a for hers, (I − a·F) / (1 − a) for the
+    wall's. Returned with the mask of the pixels that changed; `render` uses them only where the two sides move
+    apart (a turn alone keeps the photo's own soft edges)."""
     from PIL import Image
     zh, zw = z.shape
     if (zh, zw) == (h, w):
-        return z.astype(np.float32)
+        return z.astype(np.float32), None, None
     smooth = np.asarray(Image.fromarray(z.astype(np.float32), "F").resize((w, h), Image.BILINEAR), dtype=np.float32)
-    p = np.pad(z, 1, mode="edge")
-    stack = np.stack([p[1 + dy:1 + dy + zh, 1 + dx:1 + dx + zw] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
-    near, far = stack.min(0), stack.max(0)
     ys = np.minimum((np.arange(h) + 0.5) * zh / h, zh - 1).astype(np.intp)
     xs = np.minimum((np.arange(w) + 0.5) * zw / w, zw - 1).astype(np.intp)
-    near, far = near[ys][:, xs], far[ys][:, xs]
+
+    def up(a: np.ndarray) -> np.ndarray:
+        return a[ys][:, xs]
+    n1, f1 = _lowres_range(z, 1)
+    near, far = up(n1), up(f1)
     edge = far > near * EDGE
-    snapped = np.where(smooth - near < far - smooth, near, far)
-    return np.where(edge, snapped, smooth).astype(np.float32)
+    out = np.where(edge, np.where(smooth - near < far - smooth, near, far), smooth).astype(np.float32)
+    if guide is None or guide.ndim != 3 or guide.shape[:2] != (h, w) or not edge.any():
+        return out, None, None
+    if EDGES == "depth":
+        return out, None, None
+    import retouch
+    nd, fd = _lowres_range(z, DECIDE)
+    ns, fs = _lowres_range(z, SURE)
+    band = up(fd > nd * EDGE)
+    nearS, farS = up(ns), up(fs)
+    mid = np.sqrt(nearS * farS)
+    sure = up(fs > ns * EDGE) & ~band
+    fore = (sure & (smooth < mid)).astype(np.float32)[..., None]
+    back = (sure & (smooth >= mid)).astype(np.float32)[..., None]
+    r = max(2, int(round((SURE + 1) * h / zh)))
+    nf, nb = retouch._box_blur(fore, r), retouch._box_blur(back, r)
+    both = (nf[..., 0] > 1e-3) & (nb[..., 0] > 1e-3)
+    col = guide.astype(np.float32)
+    if EDGES == "guided":
+        # the depth fitted to the photo's colours (a guided filter): edges follow its outlines, smoothly
+        q = _guided(col / 255.0, np.log(smooth), max(2, int(round(1.5 * h / zh))), GUIDED_EPS)
+        ln, lf = np.log(nearS), np.log(farS)
+        share = np.clip((lf - q) / np.maximum(lf - ln, 1e-6), 0.0, 1.0)
+        known = band & (farS > nearS * EDGE) & both
+    else:
+        # by colour: the side whose colour (the mean of the pixels sure of their side) a pixel is nearer
+        mf = retouch._box_blur(col * fore, r) / np.maximum(nf, 1e-6)
+        mb = retouch._box_blur(col * back, r) / np.maximum(nb, 1e-6)
+        d = mf - mb
+        share = np.clip(((col - mb) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-6), 0.0, 1.0)
+        share = retouch._box_blur(share[..., None], 1)[..., 0]       # a 3 × 3 say, not one noisy pixel's
+        known = band & both & (np.abs(d).sum(-1) > 30)
+    hers = share >= 0.5
+    depth = np.where(known, np.where(hers, nearS, farS), out).astype(np.float32)
+    if img is None or not SEPARATE or not known.any() or img.ndim != 3:
+        return depth, None, None
+    # separated, in the picture's own values
+    pic = img.astype(np.float32)
+    pf = retouch._box_blur(pic * fore, r) / np.maximum(nf, 1e-6)
+    pb = retouch._box_blur(pic * back, r) / np.maximum(nb, 1e-6)
+    a = share[..., None]
+    as_hers = (pic - (1 - a) * pb) / np.maximum(a, 0.5)    # dividing by a small share only magnified noise
+    as_wall = (pic - a * pf) / np.maximum(1 - a, 0.5)
+    top = 255.0 if img.dtype == np.uint8 else 65535.0
+    most = SEPARATE_MOST * top / 255.0
+    sep = np.where(hers[..., None], as_hers, as_wall)
+    sep = np.clip(pic + np.clip(sep - pic, -most, most), 0, top)     # a colour is corrected, never replaced
+    known = known & (share > 0.04) & (share < 0.96)
+    clean = np.where(known[..., None], sep, pic)
+    if img.dtype == np.uint8:
+        clean = np.clip(np.rint(clean), 0, 255).astype(np.uint8)
+    else:
+        clean = clean.astype(img.dtype)
+    return depth, clean, known
 
 
 def pivot_of(z: np.ndarray) -> float:
@@ -309,6 +444,11 @@ def _camera(view: View, pivot: float, f: float, w: int) -> tuple[np.ndarray, np.
     return R, c, (-f * P[0] / P[2], -f * P[1] / P[2])
 
 
+def _guide(rgb: np.ndarray) -> np.ndarray:
+    """The picture as 0…255 colours for `upsample` to read edges from (a deep picture's 16-bit values scaled)."""
+    return rgb if rgb.dtype == np.uint8 else np.clip(rgb / 257.0, 0, 255)
+
+
 @dataclass
 class Scene:
     """A photo lifted into 3D at one size: its pixels, distances and focal length."""
@@ -316,11 +456,17 @@ class Scene:
     z: np.ndarray                   # (h, w) float32 distances
     f: float                        # focal length, pixels
     pivot: float
+    cell: float = 1.0               # photo pixels per depth-map pixel: how far off a depth edge can be
+    clean: np.ndarray | None = None  # the picture with its edge pixels separated (`layers`)
+    changed: np.ndarray | None = None  # where `clean` differs
 
     @staticmethod
     def of(rgb: np.ndarray, z_small: np.ndarray, f_full: float, full_long: int, pivot: float) -> "Scene":
         h, w = rgb.shape[:2]
-        return Scene(rgb, upsample(z_small, h, w), f_full * max(h, w) / full_long, pivot)
+        guide = _guide(rgb) if rgb.ndim == 3 else None
+        depth, clean, changed = layers(z_small, h, w, guide, rgb if rgb.ndim == 3 else None)
+        return Scene(rgb, depth, f_full * max(h, w) / full_long, pivot, max(h, w) / max(z_small.shape),
+                     clean, changed)
 
 
 @dataclass
@@ -331,6 +477,7 @@ class Rendered:
     z: np.ndarray | None = None     # distance from the new camera; inf in the holes
     behind: np.ndarray | None = None  # each pixel's farthest distance nearby — what an uncovered hole there shows
     box: tuple[int, int, int, int] | None = None   # what's kept (x0, y0, x1, y1) when the edges are cropped
+    cell: float = 1.0               # the scene's: photo pixels per depth-map pixel
 
     def shown(self, holes: bool = True, picture: np.ndarray | None = None) -> np.ndarray:
         """The view (or `picture`, its filled version) for the window: holes as a checkerboard, and what the crop
@@ -355,6 +502,31 @@ class Rendered:
         return np.ascontiguousarray(picture[y0:y1, x0:x1])
 
 
+def _bilinear_at(img: np.ndarray, z: np.ndarray, u: np.ndarray, v: np.ndarray, want: np.ndarray) -> np.ndarray:
+    """`_bilinear`, but only from the four pixels at the distance wanted (within `AGREE`): a pixel at a person's
+    edge doesn't take in the wall behind her, nor the wall her hair — that mixing was the fringes. None of the
+    four agreeing (it happens only at the thinnest edges): the nearest pixel."""
+    h, w = img.shape[:2]
+    u = np.clip(u, 0, w - 1.001)
+    v = np.clip(v, 0, h - 1.001)
+    x0 = u.astype(np.intp)
+    y0 = v.astype(np.intp)
+    fx, fy = (u - x0).astype(np.float32), (v - y0).astype(np.float32)
+    f = img.astype(np.float32) if img.dtype != np.float32 else img
+    acc = 0.0
+    wsum = np.zeros(len(u), np.float32)
+    for yy, xx, wt in ((y0, x0, (1 - fx) * (1 - fy)), (y0, x0 + 1, fx * (1 - fy)), (y0 + 1, x0, (1 - fx) * fy),
+                       (y0 + 1, x0 + 1, fx * fy)):
+        ok = np.abs(z[yy, xx] - want) <= AGREE * want
+        wt = np.where(ok, wt, 0.0).astype(np.float32)
+        acc = acc + f[yy, xx] * (wt[:, None] if f.ndim == 3 else wt)
+        wsum += wt
+    nearest = f[np.rint(v).astype(np.intp), np.rint(u).astype(np.intp)]
+    got = wsum > 1e-4
+    s = np.maximum(wsum, 1e-4)
+    return np.where(got[:, None] if f.ndim == 3 else got, acc / (s[:, None] if f.ndim == 3 else s), nearest)
+
+
 def _bilinear(img: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
     h, w = img.shape[:2]
     u = np.clip(u, 0, w - 1.001)
@@ -370,26 +542,50 @@ def _bilinear(img: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
     return top * (1 - fy) + bot * fy
 
 
+def _max_along(a: np.ndarray, r: int, axis: int) -> np.ndarray:
+    """The largest value within r pixels along one axis (a sparse table: log r passes)."""
+    n = a.shape[axis]
+    L = 2 * r + 1
+    pad = [(0, 0)] * a.ndim
+    pad[axis] = (r, r + L)
+    m = np.pad(a, pad)
+    span = 1
+    while span * 2 <= L:
+        sh = [slice(None)] * a.ndim
+        sh[axis] = slice(span, None)
+        tail = [(0, 0)] * a.ndim
+        tail[axis] = (0, span)
+        m = np.maximum(m, np.pad(m[tuple(sh)], tail))
+        span *= 2
+    lo = [slice(None)] * a.ndim
+    hi = [slice(None)] * a.ndim
+    lo[axis] = slice(0, n)
+    hi[axis] = slice(L - span, L - span + n)
+    return np.maximum(m[tuple(lo)], m[tuple(hi)])
+
+
 def _farthest(z: np.ndarray, r: int) -> np.ndarray:
-    """Each pixel's largest finite distance within about `r` px (worked on a grid r/6 coarse, so it costs the
-    same for any r)."""
-    h, w = z.shape
-    k = max(1, r // 6)
+    """Each pixel's largest finite distance within r px — exactly, at full size (worked on a coarse grid it made
+    the holes' edges, and so the fills, come out in squares). A wide hole, deeper than r from anything seen,
+    takes its value from a coarse pass that reaches across it."""
     zf = np.where(np.isfinite(z), z, 0.0).astype(np.float32)
-    ph, pw = -(-h // k) * k, -(-w // k) * k
-    p = np.pad(zf, ((0, ph - h), (0, pw - w)))
-    m = p.reshape(ph // k, k, pw // k, k).max(axis=(1, 3))
-    def grown(m: np.ndarray) -> np.ndarray:
-        q = np.pad(m, 1, mode="edge")
-        return np.maximum.reduce([q[1 + dy:q.shape[0] - 1 + dy, 1 + dx:q.shape[1] - 1 + dx]
-                                  for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
-    for _ in range(max(1, round(r / k))):
-        m = grown(m)
-    for _ in range(4 * max(m.shape)):              # a wide hole (a strip at the edge): reached from its sides
-        if m.all() or not m.any():
-            break
-        m = np.where(m > 0, m, grown(m))
-    return np.repeat(np.repeat(m, k, 0), k, 1)[:h, :w]
+    m = _max_along(_max_along(zf, r, 0), r, 1)
+    if not (m > 0).all() and (m > 0).any():
+        h, w = z.shape
+        k = max(1, r // 2)
+        ph, pw = -(-h // k) * k, -(-w // k) * k
+        c = np.pad(zf, ((0, ph - h), (0, pw - w))).reshape(ph // k, k, pw // k, k).max(axis=(1, 3))
+
+        def grown(a: np.ndarray) -> np.ndarray:
+            q = np.pad(a, 1, mode="edge")
+            return np.maximum.reduce([q[1 + dy:q.shape[0] - 1 + dy, 1 + dx:q.shape[1] - 1 + dx]
+                                      for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+        for _ in range(4 * max(c.shape)):
+            if c.all():
+                break
+            c = np.where(c > 0, c, grown(c))
+        m = np.where(m > 0, m, np.repeat(np.repeat(c, k, 0), k, 1)[:h, :w])
+    return m
 
 
 def crop_box(outside: np.ndarray, aspect: float) -> tuple[int, int, int, int]:
@@ -516,10 +712,64 @@ def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True)
     within = (us >= -0.5) & (us <= w - 0.5) & (vs >= -0.5) & (vs <= h - 0.5) & (wz > 0)
     zi = z[np.clip(np.rint(vs), 0, h - 1).astype(np.intp), np.clip(np.rint(us), 0, w - 1).astype(np.intp)]
     agree = within & (np.abs(zi - wz) <= AGREE * wz)
+    # A second look where it didn't agree: a point covering 2 × 2 spreads a person a pixel onto the wall, and
+    # the wall pixel under it then looked back at the wrong distance and became a hole — a ring of holes round
+    # every outline, even for a turn alone (which uncovers nothing). Looked at again at the distance the photo
+    # shows there, a pixel that sees that surface takes it; one that truly was hidden still doesn't agree.
+    for _ in range(2):
+        again = np.nonzero(within & ~agree)[0]
+        if not len(again):
+            break
+        P = np.stack([(us[again] - cx) / f * zi[again], (vs[again] - cy) / f * zi[again], zi[again]]) - c[:, None]
+        z2 = (R[2] @ P).astype(np.float32)
+        ok2 = z2 > 0.05
+        again, z2 = again[ok2], z2[ok2]
+        px2 = (tx[again].astype(np.float32) - tcx) / f * z2
+        py2 = (ty[again].astype(np.float32) - tcy) / f * z2
+        wx2 = R32[0, 0] * px2 + R32[1, 0] * py2 + R32[2, 0] * z2 + c[0]
+        wy2 = R32[0, 1] * px2 + R32[1, 1] * py2 + R32[2, 1] * z2 + c[1]
+        wz2 = R32[0, 2] * px2 + R32[1, 2] * py2 + R32[2, 2] * z2 + c[2]
+        u2, v2 = f * wx2 / wz2 + cx, f * wy2 / wz2 + cy
+        in2 = (u2 >= -0.5) & (u2 <= w - 0.5) & (v2 >= -0.5) & (v2 <= h - 0.5) & (wz2 > 0)
+        zi2 = z[np.clip(np.rint(v2), 0, h - 1).astype(np.intp), np.clip(np.rint(u2), 0, w - 1).astype(np.intp)]
+        us[again], vs[again], wz[again], zi[again] = u2, v2, wz2, zi2
+        within[again] = in2
+        agree[again] = in2 & (np.abs(zi2 - wz2) <= AGREE * wz2)
+        zbuf[ty[again], tx[again]] = z2
     good = np.zeros((h, w), bool)
     good[ty[agree], tx[agree]] = True
     out = np.zeros(img.shape, dtype=np.float32)
-    out[ty[agree], tx[agree]] = _bilinear(img, us[agree], vs[agree])
+    out[ty[agree], tx[agree]] = _bilinear_at(img, z, us[agree], vs[agree], wz[agree])
+    if scene.clean is not None and scene.changed is not None:
+        # where a person moves against what's behind her (the two sides' shifts differ by over half a pixel
+        # nearby), her edge pixels take their separated colours — never for a turn alone, where nothing parts
+        sel = np.nonzero(agree)[0]
+        rad = max(2, int(round(2 * scene.cell)))
+        big = 1.0e4
+        apart = np.zeros((h, w), bool)
+        # the parallax alone: each pixel's shift less what it would be if everything stood at the subject's distance
+        # (a turn's own smooth stretch is then nothing)
+        gx = (tx[sel].astype(np.float64) - tcx) / f
+        gy = (ty[sel].astype(np.float64) - tcy) / f
+        dxr = R[0, 0] * gx + R[1, 0] * gy + R[2, 0]
+        dyr = R[0, 1] * gx + R[1, 1] * gy + R[2, 1]
+        dzr = R[0, 2] * gx + R[1, 2] * gy + R[2, 2]
+        sr = (scene.pivot - c[2]) / np.where(dzr > 1e-6, dzr, 1e-6)
+        u0 = f * (c[0] + dxr * sr) / scene.pivot + cx
+        v0 = f * (c[1] + dyr * sr) / scene.pivot + cy
+        for comp in ((us[sel] - u0).astype(np.float32), (vs[sel] - v0).astype(np.float32)):
+            hi = np.zeros((h, w), np.float32)
+            lo = np.zeros((h, w), np.float32)
+            hi[ty[sel], tx[sel]] = big + comp
+            lo[ty[sel], tx[sel]] = big - comp
+            spread = _max_along(_max_along(hi, rad, 0), rad, 1) + _max_along(_max_along(lo, rad, 0), rad, 1) - 2 * big
+            apart |= spread > 0.5
+        src_y = np.clip(np.rint(vs[sel]), 0, h - 1).astype(np.intp)
+        src_x = np.clip(np.rint(us[sel]), 0, w - 1).astype(np.intp)
+        use = apart[ty[sel], tx[sel]] & scene.changed[src_y, src_x]
+        if use.any():
+            k = sel[use]
+            out[ty[k], tx[k]] = _bilinear_at(scene.clean, z, us[k], vs[k], wz[k])
     del ty, tx, zt, pxn, pyn, wx, wy, wz, us, vs, within, zi, agree
     hole = ~good
     # cracks one pixel wide in a smooth surface aren't holes: closed from either side
@@ -541,7 +791,9 @@ def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True)
     share = float(hole[inbox].mean()) if inbox.any() else 1.0
     zr = np.where(hole, np.inf, zbuf).astype(np.float32)
     behind = _farthest(zr, max(4, round(max(h, w) / 60)))
-    g = grow if grow is not None else max(2, round(max(h, w) / 500))
+    # grown by the photo's own edge blur — a depth-map pixel and a half: the original's background beside a person
+    # holds her blurred edge, and left in place it stays behind as a pale or dark outline
+    g = grow if grow is not None else max(2, round(HALO * scene.cell))
     if g > 0 and hole.any():
         import retouch
         ring = retouch._grow(hole, g) & ~hole
@@ -550,7 +802,7 @@ def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True)
     out[hole] = 0
     if img.dtype == np.uint8:
         out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
-    return Rendered(out, hole & inbox, share, zr, behind, box)
+    return Rendered(out, hole & inbox, share, zr, behind, box, scene.cell)
 
 
 def _beyond(R: np.ndarray, c: np.ndarray, centre: tuple[float, float], f: float, pivot: float, w: int,
@@ -609,11 +861,34 @@ def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = N
     # never copied from a hole not yet filled; a background hole never from nearer things or their soft outline
     parts = [(m, a, o) for m, a, o in ((far, nearer | near, True), (near, cut, False)) if m.any()]
     pending = r.hole.copy()
-    for i, (mask, avoid, outline) in enumerate(parts):
+    # Filled a tile at a time: a hole running thinly right round a person spans the picture, and filled whole it was
+    # worked at a fraction of its size (inpaint shrinks a hole to `HOLE_MAX` across) and came back in squares.
+    # A wide hole gets texture — patches of the photo, a tile at a time — and a thin one (most of them: the sliver a
+    # step uncovers beside an outline) a smooth fill from its background side only. Copied patches in a sliver
+    # against a soft, out-of-focus background showed as seams and pale strips; a smooth fill is what's there.
+    import retouch
+    thin_w = max(3, round(2 * r.cell))
+    plan = []
+    for mask_all, avoid, outline in parts:
+        core = mask_all & ~retouch._grow(~mask_all, thin_w)
+        thick = retouch._grow(core, thin_w) & mask_all
+        plan += [("patch", m, avoid, outline) for m in _tiles(thick)]
+        plan += [("smooth" if THIN_SMOOTH else "patch", m, avoid, outline) for m in _tiles(mask_all & ~thick)]
+    for i, (how, mask, avoid, outline) in enumerate(plan):
         if cancelled is not None and cancelled():
             break
-        step = (lambda f, i=i: progress((i + f) / len(parts))) if progress is not None else None
-        got = inpaint.filled_region(work, mask, step, cancelled, avoid, as_float=True)
+        if progress is not None:
+            progress(i / len(plan))
+        if how == "smooth":
+            _smooth_fill(work, mask, pending | (False if avoid is None else
+                                                (retouch._grow(avoid, max(2, thin_w // 2)) if outline else avoid)),
+                         thin_w)
+            pending &= ~mask
+            continue
+        step = (lambda f, i=i: progress((i + f) / len(plan))) if progress is not None else None
+        got = inpaint.filled_region(work, mask, step, cancelled, (pending & ~mask) | (avoid if avoid is not None
+                                                                                    else False), as_float=True,
+                                    reach=REACH)
         if got is None:
             continue
         y0, x0, patch = got
@@ -637,6 +912,39 @@ def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = N
         out[put] = np.clip(np.rint(work[put]), 0, 255).astype(np.uint8)
     if not np.array_equal(out[~r.hole], r.rgb[~r.hole]):       # only the holes may change — checked, not assumed
         raise RuntimeError("the fill changed pixels outside the holes")
+    return out
+
+
+def _smooth_fill(work: np.ndarray, mask: np.ndarray, unknown: np.ndarray, reach: int) -> None:
+    """`mask`'s pixels of `work` filled smoothly from what's round them that isn't `unknown` (holes, nearer things),
+    in place — worked on the tile and a margin round it."""
+    import retouch
+    ys, xs = np.nonzero(mask)
+    h, w = mask.shape
+    m = 4 * reach + 16
+    y0, y1 = max(0, ys.min() - m), min(h, ys.max() + m + 1)
+    x0, x1 = max(0, xs.min() - m), min(w, xs.max() + m + 1)
+    sub = work[y0:y1, x0:x1]
+    a = sub if sub.ndim == 3 else sub[..., None]
+    filled = retouch._membrane(a.astype(np.float32), (unknown | mask)[y0:y1, x0:x1])
+    keep = mask[y0:y1, x0:x1]
+    if sub.ndim == 3:
+        sub[keep] = filled[keep]
+    else:
+        sub[keep] = filled[..., 0][keep]
+
+
+def _tiles(mask: np.ndarray) -> list[np.ndarray]:
+    """`mask` cut into the `TILE`-square pieces that hold any of it (each a full-size mask)."""
+    h, w = mask.shape
+    out = []
+    for y in range(0, h, TILE):
+        for x in range(0, w, TILE):
+            part = mask[y:y + TILE, x:x + TILE]
+            if part.any():
+                m = np.zeros_like(mask)
+                m[y:y + TILE, x:x + TILE] = part
+                out.append(m)
     return out
 
 

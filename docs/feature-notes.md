@@ -7831,6 +7831,36 @@ wherever it stands. So the main tool is a turn, which needs no depth and invents
   photo's colour description. Measured on a 10-bit PQ HEIC made here: saved 10-bit, transfer 16 (PQ) kept, 659
   distinct green levels (the original 562 — more than 8 bits hold).
 
+#### 6cb-3. Edges round a person (Dec 9, later — after the owner's screenshots: a blocky halo round a head, pale and dark outlines along legs)
+
+Four causes found and fixed, each measured:
+- **A ring of holes round every outline, even for a turn alone** (which uncovers nothing): a point covers 2 × 2
+  px, so a person spread a pixel onto the wall, and the wall pixel under it looked back at her distance, didn't
+  agree and became a hole — then grown and filled. Now a pixel that doesn't agree **looks again** at the distance
+  the photo shows there (twice at most); one that truly was hidden still doesn't agree. A 10° turn of a real photo:
+  holes inside the kept picture 0.00 %; against the exact warp, error in the edge band 2.62 → 0.72 levels, pixels
+  off by more than 24 levels 0.12 % → 0.01 %.
+- **Colour bled across edges**: each pixel now takes its bilinear colour only from the source pixels at the
+  distance it wants (`_bilinear_at`).
+- **Squares in the fill**: `_farthest` was worked on a coarse grid (holes' edges, so fills, came out blocky) — now
+  exact, a separable sparse-table max (`_max_along`); and a hole running thinly round a person spans the picture, so
+  inpaint shrank it to `HOLE_MAX` and it came back in squares — holes are now filled **a `TILE` (240 px) at a time**
+  at full size, sources within `REACH` (half a tile — new `reach` in `inpaint`, Remove Objects keeps 1.5 and is
+  byte-identical). Thin holes (narrower than two depth pixels) get a smooth fill from their background side
+  (`_smooth_fill`), wide ones patches — measured the same, and much faster (preview fill 0.9 s at 480 px).
+- **Measured against a known answer** (`rf_truth`, scratch): the soft-edged cat composited over the beach photo; the
+  depth model run on the composite, its outline kept but the layers made flat, so the true new view is the two
+  layers moved and composited again. Error (levels, 0–255) in the 10 px band round the outline, side step + lower /
+  lower + level: the Dec 9 commit 9.35 / 13.27; now **8.72 / 12.94**. Tried and **left off** because they measured
+  worse: placing the edge by colour (`EDGES = "means"`: 9.45 / 13.80; `"guided"`, He's guided filter: 8.93 / 13.37)
+  and separating edge pixels into their two sides' colours (`SEPARATE`: 10.84 / 15.20 with "means"). They stay in
+  `layers` behind those switches. The cleared strip beside an outline (`HALO`) barely matters (0.5–4 depth pixels:
+  8.72–10.43); 1.
+- **What's left**: the outline is where the depth model puts it (~518 px across), so at a soft edge — hair — pixels
+  of wall move with her and pixels of hair stay on the wall: a faint pale or dark trace. No edge trick fixed that on
+  the ruler; it needs the person's own outline — a matte (Apple Vision's subject mask on the Mac through a Swift
+  helper, or a matting model) — and the two layers composited with it.
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also

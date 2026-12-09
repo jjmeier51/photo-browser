@@ -365,7 +365,7 @@ def _to_full(orig: np.ndarray, hole: np.ndarray, worked: np.ndarray, level: "_Le
 
 
 def _solve(rgb: np.ndarray, mask: np.ndarray, progress, cancelled, grow: int | None, seed: int,
-           avoid: np.ndarray | None = None) -> dict | None:
+           avoid: np.ndarray | None = None, reach: float = 1.5) -> dict | None:
     """The hole in `rgb` filled, with what it took to fill it: the region worked on (`y0`, `x0`, `roi`, `hole`),
     the result there (`filled`), and the completion itself — `worked` (at the size it was worked at) and its
     finest `level` (the matches), which is what carries the same fill to another size."""
@@ -376,7 +376,7 @@ def _solve(rgb: np.ndarray, mask: np.ndarray, progress, cancelled, grow: int | N
     g = grow if grow is not None else max(2, int(round(min(h, w) * 0.0025)))
     ys, xs = np.nonzero(mask)
     side = max(ys.max() - ys.min(), xs.max() - xs.min()) + 1 + 2 * g
-    margin = int(max(64, 1.5 * side)) + g
+    margin = int(max(64, reach * side)) + g
     y0, y1 = max(0, ys.min() - margin), min(h, ys.max() + margin + 1)
     x0, x1 = max(0, xs.min() - margin), min(w, xs.max() + margin + 1)
     roi = np.asarray(rgb[y0:y1, x0:x1], dtype=np.float32)
@@ -432,13 +432,14 @@ def remove_region(rgb: np.ndarray, mask: np.ndarray, progress: Callable[[float],
 
 def filled_region(rgb: np.ndarray, mask: np.ndarray, progress: Callable[[float], None] | None = None,
                   cancelled: Callable[[], bool] | None = None, avoid: np.ndarray | None = None,
-                  seed: int = _RNG_SEED, as_float: bool = False) -> tuple[int, int, np.ndarray] | None:
+                  seed: int = _RNG_SEED, as_float: bool = False,
+                  reach: float = 1.5) -> tuple[int, int, np.ndarray] | None:
     """What `mask` covers made up from the rest, exactly there: (y0, x0, the region, uint8), with no blend into
     what's around and no growing — for a hole with nothing in it (Reframe's uncovered areas), where a blend
     would mix in the placeholder. `avoid`: as `remove_region`'s. `as_float`: the region as float32, not rounded
     (Reframe's deep HDR pictures are filled at 0…255 and put back at 16 bits). None when the mask is empty or it
-    was stopped."""
-    got = _solve(rgb, mask, progress, cancelled, 0, seed, avoid)
+    was stopped. `reach`: how far round the hole sources are looked for, in hole sizes (at least 64 px)."""
+    got = _solve(rgb, mask, progress, cancelled, 0, seed, avoid, reach)
     if got is None:
         return None
     if progress is not None:

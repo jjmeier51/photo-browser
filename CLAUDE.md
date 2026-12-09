@@ -30,6 +30,9 @@ Guidance for AI assistants working in this repository.
 > made up — the edges it opens are cropped (`crop_box`); up/down is a camera height with a shift, not an orbit.
 > Deep HDR HEICs are reframed at their own depth (`batch_crop.encode_deep_like`); a gain map moves with the picture
 > but is only written where `gainmap_helper.swift` is built — otherwise Save asks before standard range.
+> **Edges (§6cb-3)**: change edge handling only against the known-answer measure there (`EDGES` / `SEPARATE` colour
+> placement measured *worse* and are off); a pixel that disagrees looks again before it's a hole; fills go a tile at a
+> time at full size.
 
 > **Video editor (`PhotoBrowser/VideoEditor/`, all `VE*` types):** the CapCut-style
 > non-destructive editor that keeps every byte under `<DriveRoot>/VideoEditor/`.
