@@ -12,6 +12,7 @@ struct EditSticker: Sendable {
     let rotation: Double  // radians
     var effect: StickerEffectKind = .none
     var effectAmount: Double = 0.5   // 0…1 — size/intensity of the shadow or glow
+    var opacity: Double = 1          // 0.05…1 — how see-through the sticker (and its shadow or glow) is drawn
     /// Set on the one "sticker" that is a Christmas frame: the pipeline draws that frame over the whole
     /// rendered photo, at the photo's own shape (`ChristmasArt.frameOverlay`), instead of placing `image`.
     var frameKey: String? = nil

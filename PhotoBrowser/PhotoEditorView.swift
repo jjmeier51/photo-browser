@@ -1282,6 +1282,7 @@ struct PhotoEditorView: View {
         var packKey: String?                   // the pack sticker this is (`ChristmasArt.sticker`), if it is one
         var recipe: StickerRecipe?             // …or the person's own sticker it was made from (`StickerMaker`)
         var effects = true                     // a saying's / wordmark's hearts, stars and sparkles: on or off
+        var opacity: CGFloat = 1               // 0.05…1 — the Opacity slider: how see-through it is drawn
     }
 
     private var stickerPanel: some View {
@@ -1387,6 +1388,11 @@ struct PhotoEditorView: View {
                     .padding(.horizontal)
                 }
 
+                labeledSlider("Opacity", systemImage: "circle.lefthalf.filled",
+                              value: Binding(get: { sel.opacity },
+                                             set: { v in updateSticker(sel.id) { $0.opacity = v } }),
+                              range: 0.05...1)
+
                 Picker("Effect", selection: Binding(
                     get: { sel.effect },
                     set: { v in updateSticker(sel.id) { $0.effect = v } })) {
@@ -1421,6 +1427,7 @@ struct PhotoEditorView: View {
         copy.packKey = from.packKey
         copy.recipe = from.recipe
         copy.effects = from.effects
+        copy.opacity = from.opacity
         stickers.append(copy)
         selectedSticker = copy.id
     }
@@ -1563,7 +1570,7 @@ struct PhotoEditorView: View {
             guard var img = StickerImaging.hdrImage(from: s.data) ?? CIImage(image: s.image) else { return nil }
             if s.cutout { img = StickerImaging.cutout(ci: img) ?? img }
             return EditSticker(image: img, center: s.center, scale: Double(s.scale), rotation: s.rotation.radians,
-                               effect: s.effect, effectAmount: Double(s.effectAmount))
+                               effect: s.effect, effectAmount: Double(s.effectAmount), opacity: Double(s.opacity))
         }
     }
 
@@ -2664,6 +2671,7 @@ private struct StickerOverlay: View {
         return applyStickerEffect(
             Image(uiImage: s.image).resizable().frame(width: w, height: h),
             effect: s.effect, amount: s.effectAmount, size: w)
+            .opacity(Double(s.opacity))                          // as the Opacity slider has it (the marks stay solid)
             .frame(width: max(w, 44), height: max(h, 44))       // room for a finger, however small it is drawn
             .contentShape(Rectangle())
             .overlay { if isSel { selectionMarks(s, middle: pos) } }   // (before the turn, so they turn with it)

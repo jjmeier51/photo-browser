@@ -148,17 +148,25 @@ enum EditPipeline {
                 .concatenating(CGAffineTransform(scaleX: scaleF, y: scaleF))
                 .concatenating(CGAffineTransform(rotationAngle: -s.rotation))            // screen CW → CI CCW
                 .concatenating(CGAffineTransform(translationX: targetX, y: targetY))
-            let placed = s.image.transformed(by: t)
+            let placed = faded(s.image.transformed(by: t), s.opacity)
             if s.effect != .none,
                let fx = stickerEffect(placed, kind: s.effect, amount: s.effectAmount,
                                       sizePx: s.scale * Double(e.width), extent: e) {
-                img = fx.applyingFilter("CISourceOverCompositing",
+                img = faded(fx, s.opacity).applyingFilter("CISourceOverCompositing",
                                         parameters: [kCIInputBackgroundImageKey: img]).cropped(to: e)
             }
             img = placed.applyingFilter("CISourceOverCompositing",
                                         parameters: [kCIInputBackgroundImageKey: img]).cropped(to: e)
         }
         return img
+    }
+
+    /// A sticker made see-through: its alpha scaled by `opacity` (CIColorMatrix works on unpremultiplied colour,
+    /// so the colours stay as they are and only how much they cover changes). 1 leaves it untouched.
+    private static func faded(_ image: CIImage, _ opacity: Double) -> CIImage {
+        guard opacity < 0.999 else { return image }
+        return image.applyingFilter("CIColorMatrix", parameters: [
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(max(0, min(1, opacity))))])
     }
 
     /// A drop shadow or glow drawn under a placed sticker. Shadow = a blurred, offset black silhouette;

@@ -510,3 +510,11 @@ HDR retention, save‑time upscaling.
 | `Fonts/` | the festive fonts and their licences |
 
 *(Hair recoloring was implemented and later removed — it did not work well.)*
+
+**Sticker opacity (Dec 9).** Every placed sticker — a pack sticker, a picture, or one of the person's own — has an
+**Opacity** slider (5–100 %). iPhone: in the sticker panel when a sticker is selected (`StickerItem.opacity` →
+`EditSticker.opacity`; the pipeline scales the placed sticker's alpha with `CIColorMatrix`, its shadow / glow with
+it — `PhotoEditorPipeline.faded`; the on-photo preview uses `.opacity`, the selection marks stay solid; Duplicate
+keeps it). Mac: the Text tab's **Opacity** slider, live for a selected sticker alongside Size and Turn
+(`photo_text.paint` multiplies the painter's opacity by the layer's `opacity`) — it was there already; checked under
+Qt (40 % draws at 40 %).
