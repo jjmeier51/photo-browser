@@ -60,6 +60,8 @@ EDGE = 1.04                       # depth neighbours further apart than this rat
 TAG = "reframed"
 NEW_LABEL = "reframed"
 SAVE_MOST = 24_000_000            # pixels: a bigger photo is reframed (and saved) at this size
+BEHIND = 1.15                     # a pixel this much nearer than the background beside it isn't background
+SPAN = 12                         # px a point may cover when its surface is magnified (more: torn, a hole)
 
 
 class Missing(Exception):
@@ -178,15 +180,57 @@ def own_depth(path: str, size: tuple[int, int]) -> np.ndarray | None:
 # ---------------------------------------------------------------------------------------------- 3D
 def focal_px(exif, long_side: int) -> float:
     """The camera's focal length in pixels for a picture `long_side` pixels long: from the EXIF 35 mm-equivalent
-    focal length (36 mm across the long side), else a `FOV` view."""
+    focal length — a phone's 4:3 frame, whose diagonal is 35 mm film's, is 34.6 mm across its long side (a 16:9
+    crop keeps that side) — else a `FOV` view."""
     f35 = 0.0
     try:
         f35 = float(exif.get_ifd(0x8769).get(0xA405) or 0)
     except Exception:  # noqa: BLE001
         f35 = 0.0
     if 8 <= f35 <= 600:
-        return long_side * f35 / 36.0
+        return long_side * f35 / 34.6
     return (long_side / 2) / math.tan(math.radians(FOV / 2))
+
+
+def gravity(exif) -> tuple[float, float, float] | None:
+    """Which way gravity pointed when an iPhone took the photo, in the phone's own axes (x to its right, y to its
+    top, z out of the screen; in g) — Apple's maker note tag 0x0008 ("AccelerationVector"). ExifTool names the
+    axes the other way round and calls it the acceleration; the numbers are the same. Read: the maker note is
+    "Apple iOS\0", 00 01, the byte order, then an IFD whose offsets count from the note's start. None for any
+    other camera, or a note that doesn't read."""
+    try:
+        mn = exif.get_ifd(0x8769).get(0x927C)
+    except Exception:  # noqa: BLE001
+        return None
+    if not mn:
+        return None
+    mn = bytes(mn)
+    if not mn.startswith(b"Apple iOS\0") or len(mn) < 16 or mn[12:14] not in (b"MM", b"II"):
+        return None
+    import struct
+    e = ">" if mn[12:14] == b"MM" else "<"
+    try:
+        n = struct.unpack(e + "H", mn[14:16])[0]
+        for i in range(min(n, 200)):
+            tag, typ, cnt, at = struct.unpack(e + "HHII", mn[16 + 12 * i:28 + 12 * i])
+            if tag == 8 and typ == 10 and cnt == 3:
+                vals = [struct.unpack(e + "ii", mn[at + 8 * k:at + 8 * k + 8]) for k in range(3)]
+                g = tuple(a / b if b else 0.0 for a, b in vals)
+                return g if 0.5 < math.sqrt(sum(v * v for v in g)) < 2.0 else None
+    except struct.error:
+        return None
+    return None
+
+
+def looked_down(exif) -> float | None:
+    """How many degrees below level the camera was pointing (negative: above), from the iPhone's motion sensor —
+    the camera looks out of the back of the phone, along −z. Checked on a real iPhone 13 Pro photo: 6° up, and
+    its horizon sits below the middle as it should. None without the sensor's reading."""
+    g = gravity(exif)
+    if g is None:
+        return None
+    n = math.sqrt(sum(v * v for v in g))
+    return math.degrees(math.asin(max(-1.0, min(1.0, -g[2] / n))))
 
 
 def distances(inv: np.ndarray) -> np.ndarray:
@@ -218,39 +262,51 @@ def upsample(z: np.ndarray, h: int, w: int) -> np.ndarray:
 
 
 def pivot_of(z: np.ndarray) -> float:
-    """The distance the camera turns about: the subject's — the nearer part of the picture's middle."""
+    """The distance the camera turns about: the subject's — the nearer part of the picture's middle (its 10th
+    percentile: a standing person is a fifth of the middle at most, and the 35th percentile was the wall behind
+    her — every step then moved her ten times too far). The floor at the bottom is outside the middle."""
     h, w = z.shape
     mid = z[h // 4:h - h // 4, w // 4:w - w // 4]
-    return float(np.percentile(mid, 35))
+    return float(np.percentile(mid, 10))
 
 
 @dataclass(frozen=True)
 class View:
     """Where the new camera is. x (right) and y (down) are measured by what they do on screen — how far the
     farthest things slide past the subject, as a share of the picture's width — so a move looks the same with a
-    wide lens or a long one; z is a step towards the subject, as a share of its distance."""
+    wide lens or a long one; z is a step towards the subject, as a share of its distance. `tilt`: degrees the
+    camera is turned up from where it pointed (a photo taken looking down 15° is level at tilt 15).
+
+    Up and down are a **camera height**, not an orbit: the camera keeps its angle (`tilt` alone sets that) and the
+    picture is shifted so the subject stays where it was — a shift lens. Left and right orbit the subject."""
     x: float = 0.0
     y: float = 0.0
     z: float = 0.0
+    tilt: float = 0.0
 
     @property
     def moved(self) -> bool:
-        return abs(self.x) + abs(self.y) + abs(self.z) > 1e-4
+        return abs(self.x) + abs(self.y) + abs(self.z) > 1e-4 or abs(self.tilt) > 0.01
 
 
-def _camera(view: View, pivot: float, f: float, w: int) -> tuple[np.ndarray, np.ndarray]:
-    """(R, C): the new camera's rows (right, down, forward) and its position, looking at the pivot. A sideways
-    step t slides a thing at distance d past the pivot by about f·t·(1/d − 1/pivot) px: t is chosen so the
-    farthest things (`FAR`) slide `view.x` of the width."""
+def _camera(view: View, pivot: float, f: float, w: int) -> tuple[np.ndarray, np.ndarray, tuple[float, float]]:
+    """(R, C, shift): the new camera's rows (right, down, forward), its position, and how far its picture's centre
+    is moved (px) so the subject stays put. A sideways step t slides a thing at distance d past the pivot by about
+    f·t·(1/d − 1/pivot) px: t is chosen so the farthest things (`FAR`) slide `view.x` of the width. Turned towards
+    the pivot left and right (yaw), then up by `tilt` about its own right-hand axis."""
     reach = max(1.0 / pivot - 1.0 / FAR, 0.1 * (1.0 - 1.0 / FAR))
     side = w / (f * reach)
     c = np.array([view.x * side, view.y * side, view.z * pivot], dtype=np.float64)
-    fwd = np.array([0.0, 0.0, pivot]) - c
-    fwd /= np.linalg.norm(fwd)
-    right = np.cross([0.0, 1.0, 0.0], fwd)
-    right /= np.linalg.norm(right)
-    down = np.cross(fwd, right)
-    return np.stack([right, down, fwd]), c
+    to = np.array([0.0, 0.0, pivot]) - c
+    yaw = math.atan2(to[0], to[2])
+    fwd = np.array([math.sin(yaw), 0.0, math.cos(yaw)])
+    right = np.array([math.cos(yaw), 0.0, -math.sin(yaw)])
+    down = np.array([0.0, 1.0, 0.0])
+    p = math.radians(view.tilt)
+    fwd, down = math.cos(p) * fwd - math.sin(p) * down, math.cos(p) * down + math.sin(p) * fwd
+    R = np.stack([right, down, fwd])
+    P = R @ to
+    return R, c, (-f * P[0] / P[2], -f * P[1] / P[2])
 
 
 @dataclass
@@ -274,17 +330,29 @@ class Rendered:
     share: float                    # how much of the picture is hole (before growing)
     z: np.ndarray | None = None     # distance from the new camera; inf in the holes
     behind: np.ndarray | None = None  # each pixel's farthest distance nearby — what an uncovered hole there shows
+    box: tuple[int, int, int, int] | None = None   # what's kept (x0, y0, x1, y1) when the edges are cropped
 
-    def shown(self, holes: bool = True) -> np.ndarray:
-        """The view with its holes as a checkerboard (as in the window while moving)."""
-        if not holes:
-            return self.rgb
+    def shown(self, holes: bool = True, picture: np.ndarray | None = None) -> np.ndarray:
+        """The view (or `picture`, its filled version) for the window: holes as a checkerboard, and what the crop
+        leaves out dimmed."""
+        out = (self.rgb if picture is None else picture).copy()
         h, w = self.hole.shape
-        yy, xx = np.mgrid[0:h, 0:w]
-        check = np.where(((yy // 8 + xx // 8) % 2)[..., None] == 0, 72, 104).astype(np.uint8)
-        out = self.rgb.copy()
-        out[self.hole] = np.broadcast_to(check, out.shape)[self.hole]
+        if holes:
+            yy, xx = np.mgrid[0:h, 0:w]
+            check = np.where(((yy // 8 + xx // 8) % 2)[..., None] == 0, 72, 104).astype(np.uint8)
+            out[self.hole] = np.broadcast_to(check, out.shape)[self.hole]
+        if self.box is not None and self.box != (0, 0, w, h):
+            x0, y0, x1, y1 = self.box
+            keep = np.zeros((h, w), bool)
+            keep[y0:y1, x0:x1] = True
+            out[~keep] = (out[~keep] * 0.3).astype(out.dtype)
         return out
+
+    def cropped(self, picture: np.ndarray) -> np.ndarray:
+        if self.box is None:
+            return picture
+        x0, y0, x1, y1 = self.box
+        return np.ascontiguousarray(picture[y0:y1, x0:x1])
 
 
 def _bilinear(img: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -324,16 +392,65 @@ def _farthest(z: np.ndarray, r: int) -> np.ndarray:
     return np.repeat(np.repeat(m, k, 0), k, 1)[:h, :w]
 
 
-def render(scene: Scene, view: View, grow: int | None = None) -> Rendered:
+def crop_box(outside: np.ndarray, aspect: float) -> tuple[int, int, int, int]:
+    """The largest box of the picture's own shape (`aspect` = w / h) holding nothing `outside`, nearest the middle.
+    Worked on a grid of at most 256 cells a side (a cell counts as outside if any of its pixels is)."""
+    h, w = outside.shape
+    if not outside.any():
+        return 0, 0, w, h
+    k = max(1, -(-max(h, w) // 256))
+    ph, pw = -(-h // k) * k, -(-w // k) * k
+    o = np.pad(outside, ((0, ph - h), (0, pw - w)), constant_values=True)
+    o = o.reshape(ph // k, k, pw // k, k).any(axis=(1, 3))
+    H, W = o.shape
+    I = np.zeros((H + 1, W + 1), np.int64)
+    I[1:, 1:] = o.astype(np.int64).cumsum(0).cumsum(1)
+
+    def at(rh: int, rw: int):
+        if rh < 1 or rw < 1 or rh > H or rw > W:
+            return None
+        s = I[rh:, rw:] - I[:-rh, rw:] - I[rh:, :-rw] + I[:-rh, :-rw]
+        ys, xs = np.nonzero(s == 0)
+        if not len(ys):
+            return None
+        i = int(np.argmin((ys - (H - rh) / 2) ** 2 + (xs - (W - rw) / 2) ** 2))
+        return int(ys[i]), int(xs[i])
+
+    lo, hi, best = 0.0, 1.0, None
+    for _ in range(16):
+        m = (lo + hi) / 2
+        rw = int(m * w / k)
+        rh = int(rw * k / aspect / k)
+        got = at(rh, rw)
+        if got is None:
+            hi = m
+        else:
+            lo, best = m, (got, rh, rw)
+    if best is None:
+        return 0, 0, w, h
+    (cy, cx), rh, rw = best
+    x0, y0 = cx * k, cy * k
+    bw = min(rw * k, w - x0)
+    bh = min(int(round(bw / aspect)), rh * k, h - y0)
+    bw = min(bw, int(round(bh * aspect)))
+    return x0, y0, x0 + bw, y0 + bh
+
+
+def render(scene: Scene, view: View, grow: int | None = None, crop: bool = True) -> Rendered:
     """The photo seen from `view`: the new view, its holes and how much of it they are (before growing). The
     holes are grown by `grow` px (default 2 per 1000 px) — but only over the background beside them, where the
-    photo's own edge blur left a halo of whatever stood in front; never into the nearer thing's outline."""
+    photo's own edge blur left a halo of whatever stood in front; never into the nearer thing's outline.
+
+    `crop`: what the new camera sees beyond the photo's edges (the wedges a tilt opens, the strip a step opens) is
+    cropped off rather than made up — `box` is the largest box of the photo's shape without it, and only the holes
+    inside it count and are filled."""
     img, z, f = scene.rgb, scene.z, scene.f
     h, w = z.shape
     cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
     if not view.moved:
-        return Rendered(img.copy(), np.zeros((h, w), bool), 0.0)
-    R, c = _camera(view, scene.pivot, f, w)
+        return Rendered(img.copy(), np.zeros((h, w), bool), 0.0, box=(0, 0, w, h))
+    R, c, (sx, sy) = _camera(view, scene.pivot, f, w)
+    tcx, tcy = cx + sx, cy + sy                     # the new picture's centre
     R32 = R.astype(np.float32)
     # every pixel a point …
     xs = ((np.arange(w, dtype=np.float32) - cx) / f)[None, :]
@@ -347,26 +464,50 @@ def render(scene: Scene, view: View, grow: int | None = None) -> Rendered:
     del X, Y, Z
     ok = zc > 0.05
     zc = np.where(ok, zc, np.inf).astype(np.float32)
-    u = f * xc / np.where(ok, zc, 1) + cx
-    v = f * yc / np.where(ok, zc, 1) + cy
+    u = f * xc / np.where(ok, zc, 1) + tcx
+    v = f * yc / np.where(ok, zc, 1) + tcy
     del xc, yc
-    # … kept where it's nearest, each covering the 2 × 2 pixels round where it lands
+    # … kept where it's nearest. Each point covers the patch out to its right and lower neighbours when they're
+    # on the same surface (as a mesh would: a floor the camera comes down towards is magnified, not cracked), up
+    # to `SPAN` px; at a depth edge it covers only the 2 × 2 pixels round where it lands — the cut.
     zbuf = np.full(h * w, np.inf, dtype=np.float32)
-    u0 = np.floor(u).astype(np.intp)
-    v0 = np.floor(v).astype(np.intp)
-    for dy in (0, 1):
-        for dx in (0, 1):
-            uu, vv = u0 + dx, v0 + dy
-            inside = ok & (uu >= 0) & (uu < w) & (vv >= 0) & (vv < h)
-            np.minimum.at(zbuf, (vv[inside] * w + uu[inside]), zc[inside])
-    del u, v, u0, v0, ok, zc
+    u, v, zc, ok = u.reshape(h, w), v.reshape(h, w), zc.reshape(h, w), ok.reshape(h, w)
+    lo_u, hi_u, lo_v, hi_v = u.copy(), u.copy(), v.copy(), v.copy()
+    for sl_a, sl_b in (((slice(None), slice(0, -1)), (slice(None), slice(1, None))),
+                       ((slice(0, -1), slice(None)), (slice(1, None), slice(None))),
+                       ((slice(0, -1), slice(0, -1)), (slice(1, None), slice(1, None)))):
+        za, zb = z[sl_a], z[sl_b]
+        same = ok[sl_a] & ok[sl_b] & (np.maximum(za, zb) <= np.minimum(za, zb) * EDGE)
+        ub, vb = u[sl_b], v[sl_b]
+        lo_u[sl_a] = np.where(same, np.minimum(lo_u[sl_a], ub), lo_u[sl_a])
+        hi_u[sl_a] = np.where(same, np.maximum(hi_u[sl_a], ub), hi_u[sl_a])
+        lo_v[sl_a] = np.where(same, np.minimum(lo_v[sl_a], vb), lo_v[sl_a])
+        hi_v[sl_a] = np.where(same, np.maximum(hi_v[sl_a], vb), hi_v[sl_a])
+    u0 = np.floor(np.where(ok, lo_u, 0)).astype(np.intp).ravel()
+    v0 = np.floor(np.where(ok, lo_v, 0)).astype(np.intp).ravel()
+    nx = np.clip(np.floor(np.where(ok, hi_u, 0)).astype(np.intp).ravel() - u0 + 1, 2, SPAN)
+    ny = np.clip(np.floor(np.where(ok, hi_v, 0)).astype(np.intp).ravel() - v0 + 1, 2, SPAN)
+    del lo_u, hi_u, lo_v, hi_v
+    okf, zcf = ok.ravel(), zc.ravel()
+    for dy in range(SPAN):
+        rows = okf & (ny > dy)
+        if not rows.any():
+            break
+        for dx in range(SPAN):
+            sel = rows & (nx > dx)
+            if not sel.any():
+                break
+            uu, vv = u0[sel] + dx, v0[sel] + dy
+            inside = (uu >= 0) & (uu < w) & (vv >= 0) & (vv < h)
+            np.minimum.at(zbuf, vv[inside] * w + uu[inside], zcf[sel][inside])
+    del u, v, u0, v0, ok, zc, okf, zcf, nx, ny
     zbuf = zbuf.reshape(h, w)
     seen = np.isfinite(zbuf)
     # each pixel looks back into the photo
     ty, tx = np.nonzero(seen)
     zt = zbuf[ty, tx]
-    pxn = (tx.astype(np.float32) - cx) / f * zt
-    pyn = (ty.astype(np.float32) - cy) / f * zt
+    pxn = (tx.astype(np.float32) - tcx) / f * zt
+    pyn = (ty.astype(np.float32) - tcy) / f * zt
     wx = R32[0, 0] * pxn + R32[1, 0] * pyn + R32[2, 0] * zt + c[0]
     wy = R32[0, 1] * pxn + R32[1, 1] * pyn + R32[2, 1] * zt + c[1]
     wz = R32[0, 2] * pxn + R32[1, 2] * pyn + R32[2, 2] * zt + c[2]
@@ -379,6 +520,7 @@ def render(scene: Scene, view: View, grow: int | None = None) -> Rendered:
     good[ty[agree], tx[agree]] = True
     out = np.zeros(img.shape, dtype=np.float32)
     out[ty[agree], tx[agree]] = _bilinear(img, us[agree], vs[agree])
+    del ty, tx, zt, pxn, pyn, wx, wy, wz, us, vs, within, zi, agree
     hole = ~good
     # cracks one pixel wide in a smooth surface aren't holes: closed from either side
     for a, b in (((slice(None), slice(0, -2)), (slice(None), slice(2, None))),
@@ -390,7 +532,13 @@ def render(scene: Scene, view: View, grow: int | None = None) -> Rendered:
             out[mid][crack] = (out[a][crack] + out[b][crack]) / 2
             hole[mid][crack] = False
             good[mid][crack] = True
-    share = float(hole.mean())
+    box = (0, 0, w, h)
+    if crop:
+        box = crop_box(_beyond(R, c, (tcx, tcy), f, scene.pivot, w, h), w / h)
+    x0, y0, x1, y1 = box
+    inbox = np.zeros((h, w), bool)
+    inbox[y0:y1, x0:x1] = True
+    share = float(hole[inbox].mean()) if inbox.any() else 1.0
     zr = np.where(hole, np.inf, zbuf).astype(np.float32)
     behind = _farthest(zr, max(4, round(max(h, w) / 60)))
     g = grow if grow is not None else max(2, round(max(h, w) / 500))
@@ -402,45 +550,102 @@ def render(scene: Scene, view: View, grow: int | None = None) -> Rendered:
     out[hole] = 0
     if img.dtype == np.uint8:
         out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
-    return Rendered(out, hole, share, zr, behind)
+    return Rendered(out, hole & inbox, share, zr, behind, box)
+
+
+def _beyond(R: np.ndarray, c: np.ndarray, centre: tuple[float, float], f: float, pivot: float, w: int,
+            h: int) -> np.ndarray:
+    """Which pixels of the new picture look at something past the photo's edges — each pixel's line of sight
+    followed to the nearest distance, the subject's and the farthest, and taken back into the photo: past the
+    edges at any of them counts (exact for a turn alone; a step uncovers the far wall by more than the subject —
+    checked at the subject's distance only, a strip above a lowered camera's subject was filled with her hair).
+    Worked on a grid about 512 px across."""
+    k = max(1, max(h, w) // 512)
+    gx = ((np.arange(0, w, k, dtype=np.float64) + k / 2 - 0.5 - centre[0]) / f)[None, :]
+    gy = ((np.arange(0, h, k, dtype=np.float64) + k / 2 - 0.5 - centre[1]) / f)[:, None]
+    dx = R[0, 0] * gx + R[1, 0] * gy + R[2, 0]
+    dy = R[0, 1] * gx + R[1, 1] * gy + R[2, 1]
+    dz = R[0, 2] * gx + R[1, 2] * gy + R[2, 2]
+    out = dz <= 1e-6
+    for depth in (1.0, pivot, FAR):
+        s = (depth - c[2]) / np.where(dz > 1e-6, dz, 1e-6)
+        us = f * (c[0] + dx * s) / depth + (w - 1) / 2.0
+        vs = f * (c[1] + dy * s) / depth + (h - 1) / 2.0
+        out |= (s <= 0) | (us < -0.5) | (us > w - 0.5) | (vs < -0.5) | (vs > h - 0.5)
+    return np.repeat(np.repeat(out, k, 0), k, 1)[:h, :w]
 
 
 def fill(r: Rendered, pivot: float, progress: Callable[[float], None] | None = None,
          cancelled: Callable[[], bool] | None = None) -> np.ndarray:
     """The holes — and only the holes — filled from the picture itself (PatchMatch, inpaint.py). A hole is what
     was behind something, so it's filled from what's as far away as its surroundings' far side: a hole
-    uncovered behind the subject never takes the subject's own texture (a cat's fur in the sky beside it)."""
+    uncovered behind the subject never takes the subject's own texture (a cat's fur in the sky beside it).
+
+    An 8-bit picture or a deep one (a 10/12-bit HDR photo's 16-bit values, as floats) — the fill works on it at
+    0…255 and puts the result back at the picture's own depth, never rounded to 8 bits."""
     import inpaint
     out = r.rgb.copy()
     if not r.hole.any():
         return out
+    deep = out.dtype != np.uint8
+    scale = 257.0 if deep else 1.0
+    work = out.astype(np.float32) / scale
     split = pivot * 1.25                           # behind the subject, by this much, is "the background"
     behind = r.behind if r.behind is not None else np.full(r.hole.shape, np.inf, np.float32)
     far = r.hole & (behind >= split)
     near = r.hole & ~far
     zr = r.z if r.z is not None else np.full(r.hole.shape, np.inf, np.float32)
-    nearer = np.isfinite(zr) & (zr < split / EDGE ** 2)
-    parts = [(m, a) for m, a in ((far, nearer | near), (near, None)) if m.any()]   # never copied from a hole not yet filled
+    # nearer things: nearer than the subject's far side, or than the background right beside them — a hand or a
+    # soft outline is given a distance between the person and the wall, and taken for background it smeared skin
+    # into the wall behind her
+    nearer = np.isfinite(zr) & ((zr < split / EDGE ** 2) | (zr < behind / BEHIND))
+    if r.box is not None:                          # what the crop leaves out is never copied from either
+        x0, y0, x1, y1 = r.box
+        cut = np.ones(r.hole.shape, bool)
+        cut[y0:y1, x0:x1] = False
+        nearer = nearer | cut
+    else:
+        cut = None
+    # never copied from a hole not yet filled; a background hole never from nearer things or their soft outline
+    parts = [(m, a, o) for m, a, o in ((far, nearer | near, True), (near, cut, False)) if m.any()]
     pending = r.hole.copy()
-    for i, (mask, avoid) in enumerate(parts):
+    for i, (mask, avoid, outline) in enumerate(parts):
         if cancelled is not None and cancelled():
             break
         step = (lambda f, i=i: progress((i + f) / len(parts))) if progress is not None else None
-        got = inpaint.filled_region(out, mask, step, cancelled, avoid)
+        got = inpaint.filled_region(work, mask, step, cancelled, avoid, as_float=True)
         if got is None:
             continue
         y0, x0, patch = got
         ph, pw = patch.shape[:2]
-        region = out[y0:y0 + ph, x0:x0 + pw]
+        region = work[y0:y0 + ph, x0:x0 + pw]
         keep = mask[y0:y0 + ph, x0:x0 + pw]
         unknown = pending if avoid is None else pending | avoid
-        lifted = _matched(region, patch, keep, unknown[y0:y0 + ph, x0:x0 + pw], avoid is not None,
+        lifted = _matched(region, patch, keep, unknown[y0:y0 + ph, x0:x0 + pw], outline,
                           max(3, round(max(out.shape[:2]) / 120)))
-        region[keep] = lifted[keep]                # whatever the fill did elsewhere is not taken
+        region[keep] = lifted[keep]
         pending &= ~mask
+    put = r.hole & ~pending
+    known = ~r.hole                                # a fill's colour match never goes past the picture's own range
+    if known.any():
+        lo = work[known].min(axis=0)
+        hi = work[known].max(axis=0)
+        work[put] = np.clip(work[put], lo, hi)
+    if deep:
+        out[put] = np.clip(work[put] * scale, 0, 65535)
+    else:
+        out[put] = np.clip(np.rint(work[put]), 0, 255).astype(np.uint8)
     if not np.array_equal(out[~r.hole], r.rgb[~r.hole]):       # only the holes may change — checked, not assumed
         raise RuntimeError("the fill changed pixels outside the holes")
     return out
+
+
+def _sized_f(a: np.ndarray, w: int, h: int, how) -> np.ndarray:
+    """A float picture (h, w[, c]) resized channel by channel."""
+    from PIL import Image
+    if a.ndim == 2:
+        return np.asarray(Image.fromarray(a.astype(np.float32), "F").resize((w, h), how), dtype=np.float32)
+    return np.stack([_sized_f(a[..., i], w, h, how) for i in range(a.shape[2])], -1)
 
 
 def _matched(region: np.ndarray, patch: np.ndarray, hole: np.ndarray, unknown: np.ndarray, outline: bool,
@@ -448,35 +653,51 @@ def _matched(region: np.ndarray, patch: np.ndarray, hole: np.ndarray, unknown: n
     """The fill's light and colour brought to what's right round each hole: the copied texture is kept, but
     its local average is moved to that of a smooth fill from the hole's own edge — read only from what isn't
     `unknown` (holes not filled yet, and the nearer things a background hole mustn't take after; with `outline`,
-    their soft edge too) — so a patch copied from paler sky further off doesn't glow beside the subject."""
+    their soft edge too) — so a patch copied from paler sky further off doesn't glow beside the subject.
+    Floats in, floats out (0…255)."""
     import retouch
     from PIL import Image
     h, w = hole.shape
     unknown = hole | (retouch._grow(unknown, max(2, r // 3)) if outline else unknown)
     k = max(1, max(h, w) // 600)                     # it's smooth: worked small, brought back up
+    base = region.astype(np.float32)
     if k > 1:
         sh, sw = max(2, h // k), max(2, w // k)
-        small = np.asarray(Image.fromarray(region).resize((sw, sh), Image.BOX), dtype=np.float32)
+        small = _sized_f(base, sw, sh, Image.BOX)
         u = np.asarray(Image.fromarray(unknown.astype(np.uint8) * 255).resize((sw, sh), Image.BOX)) > 0
-        sm = retouch._membrane(small, u)
-        smooth = np.stack([np.asarray(Image.fromarray(sm[..., c]).resize((w, h), Image.BILINEAR), dtype=np.float32)
-                           for c in range(sm.shape[2])], -1)
+        smooth = _sized_f(retouch._membrane(small, u), w, h, Image.BILINEAR)
     else:
-        smooth = retouch._membrane(region.astype(np.float32), unknown)
+        smooth = retouch._membrane(base, unknown)
     f = patch.astype(np.float32)
     d = np.where(hole[..., None], smooth - f, 0.0).astype(np.float32)
-    w = hole.astype(np.float32)[..., None]
-    corr = retouch._box_blur(d, r) / np.maximum(retouch._box_blur(w, r), 1e-3)
-    return np.clip(np.rint(f + corr), 0, 255).astype(np.uint8)
+    wt = hole.astype(np.float32)[..., None]
+    corr = retouch._box_blur(d, r) / np.maximum(retouch._box_blur(wt, r), 1e-3)
+    return f + corr
 
 
-def gain_through(scene_z: np.ndarray, f_full: float, full_long: int, pivot: float, view: View):
-    """The function `batch_crop.encode_like(gain=…)` wants: the HDR gain map seen from the same new camera,
-    its holes taken from the nearest kept values."""
+def gain_through(scene_z: np.ndarray, f_full: float, full_long: int, pivot: float, view: View,
+                 box: tuple[float, float, float, float] | None = None):
+    """The function `batch_crop.encode_like(gain=…)` wants: the HDR gain map seen from the same new camera and
+    cut to the same `box` (fractions: x, y, width, height), its holes taken from the nearest kept values."""
     def through(g: np.ndarray) -> np.ndarray:
         import gainmap
         plane = np.asarray(g, dtype=np.float32)
         sc = Scene.of(plane, scene_z, f_full, full_long, pivot)
-        r = render(sc, view, grow=0)
-        return gainmap.filled(r.rgb, r.hole)
+        r = render(sc, view, grow=0, crop=False)
+        out = gainmap.filled(r.rgb, r.hole)
+        return gainmap.cropped(out, box) if box is not None else out
     return through
+
+
+def deep_picture(path: str) -> tuple[np.ndarray, str, int] | None:
+    """A 10- or 12-bit HEIC's pixels at their own depth — (h, w, 3) float32 of its 16-bit values, its mode, its
+    bits — or None for any other photo (it's reframed from the 8-bit picture)."""
+    import batch_crop
+    bits = batch_crop.deep_bits(path)
+    if not bits:
+        return None
+    import pillow_heif
+    hf = pillow_heif.open_heif(path, convert_hdr_to_8bit=False)
+    if hf.mode != "RGB;16":
+        return None
+    return np.asarray(hf).astype(np.float32), hf.mode, bits

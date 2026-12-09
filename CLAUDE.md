@@ -25,6 +25,11 @@ Guidance for AI assistants working in this repository.
 > **The Mac prototype is built** (`mac/reframe.py`, `mac/reframe_window.py`, Edit ▸ Reframe…; `docs/feature-notes.md`
 > §6cb): moves are measured by on-screen slide, the move stops at `BUDGET` (8 %) made up, holes are filled with
 > PatchMatch that never copies from nearer things (`inpaint`'s `avoid`) and only the holes are replaced. iPhone: later.
+> **Camera Angle / Level** (§6cb-2) is the tool for people shot from above: a turn to level (the iPhone's tilt read
+> from its maker note, `reframe.gravity` / `looked_down`) gives a standing person their true proportions with nothing
+> made up — the edges it opens are cropped (`crop_box`); up/down is a camera height with a shift, not an orbit.
+> Deep HDR HEICs are reframed at their own depth (`batch_crop.encode_deep_like`); a gain map moves with the picture
+> but is only written where `gainmap_helper.swift` is built — otherwise Save asks before standard range.
 
 > **Video editor (`PhotoBrowser/VideoEditor/`, all `VE*` types):** the CapCut-style
 > non-destructive editor that keeps every byte under `<DriveRoot>/VideoEditor/`.

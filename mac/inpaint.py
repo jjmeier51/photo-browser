@@ -432,16 +432,18 @@ def remove_region(rgb: np.ndarray, mask: np.ndarray, progress: Callable[[float],
 
 def filled_region(rgb: np.ndarray, mask: np.ndarray, progress: Callable[[float], None] | None = None,
                   cancelled: Callable[[], bool] | None = None, avoid: np.ndarray | None = None,
-                  seed: int = _RNG_SEED) -> tuple[int, int, np.ndarray] | None:
+                  seed: int = _RNG_SEED, as_float: bool = False) -> tuple[int, int, np.ndarray] | None:
     """What `mask` covers made up from the rest, exactly there: (y0, x0, the region, uint8), with no blend into
     what's around and no growing — for a hole with nothing in it (Reframe's uncovered areas), where a blend
-    would mix in the placeholder. `avoid`: as `remove_region`'s. None when the mask is empty or it was stopped."""
+    would mix in the placeholder. `avoid`: as `remove_region`'s. `as_float`: the region as float32, not rounded
+    (Reframe's deep HDR pictures are filled at 0…255 and put back at 16 bits). None when the mask is empty or it
+    was stopped."""
     got = _solve(rgb, mask, progress, cancelled, 0, seed, avoid)
     if got is None:
         return None
     if progress is not None:
         progress(1.0)
-    f = np.clip(np.rint(got["filled"]), 0, 255).astype(np.uint8)
+    f = got["filled"].astype(np.float32) if as_float else np.clip(np.rint(got["filled"]), 0, 255).astype(np.uint8)
     return got["y0"], got["x0"], f[..., 0] if np.asarray(rgb).ndim == 2 else f
 
 

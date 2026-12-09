@@ -7783,6 +7783,54 @@ Reframe…, or the viewer's ⋯ (`Pane.reframe`, `Hooks.reframe`). `mac/reframe.
   fur edges (the remaining soft band at the subject's outline); no Astria Flux / Seedream fill (Phase 2); no grain
   laid over fills (PatchMatch copies the photo's own); the move isn't written into the file's metadata.
 
+#### 6cb-2. Camera angle and height — people photographed from above (Dec 9, later)
+
+The use case: a photo taken from above, looking down at someone, makes them look shorter — their head nearer the
+camera than their feet, their legs foreshortened. **Most of that is the camera's tilt, not its height**: a camera
+turned back to level sees a standing person (near enough a vertical plane) at one scale from head to feet,
+wherever it stands. So the main tool is a turn, which needs no depth and invents nothing:
+
+- **Camera Angle** slider + **Level** (`View.tilt`, degrees turned up). Level uses the iPhone's own reading:
+  `reframe.gravity` reads Apple's maker note tag 0x0008 (`"Apple iOS\0"`, 00 01, byte order, then an IFD whose
+  offsets count from the note's start; three signed rationals) — gravity in the phone's axes, x right, y top, z out
+  of the screen (ExifTool names the axes reversed and calls it acceleration: the same numbers). `looked_down` =
+  asin(−z/|g|): the back camera looks along −z. **Checked on a real iPhone 13 Pro photo** (the MIT-licensed sample
+  in the `heic` crate): 6.2° *up*, and its horizon does sit below the middle. Roll is read but not applied — its
+  sign has no real photo to check it against. Without the reading, the slider is set by eye.
+- **Up/down is now a camera height** (`_camera`): the camera keeps its angle, steps down, and the picture's centre
+  is shifted so the subject stays put (a shift lens). Left/right still orbit. Drag up = lower the camera.
+- **Crop the Edges** (default on, `reframe/crop`): what the new camera sees past the photo's edges is cropped, not
+  made up — `crop_box`: the largest box of the photo's shape clear of `_beyond` (each pixel's line of sight taken
+  back into the photo at the nearest, subject and farthest distances — checked at the subject's alone, a lowered
+  camera's top strip was filled with her hair). Only holes inside the box count towards `BUDGET` and are filled;
+  the window dims the rest. Off, the wedges are filled and only a small turn fits.
+- **Measured** on a ray-traced scene with exact geometry (a 1.7 m board of ten 17 cm bands on a checkered floor
+  before a wall, shot from 1.7 m looking down 25°, 26 mm-equivalent): as taken the top band was 1.85× the bottom
+  one and height/width 3.14 (true 3.40); levelled 25° every band is 101–102 px (a level camera's are 102) and
+  height/width 3.41, 77 % of the picture kept, 0.1 % made up; levelled + lowered, 3.41–3.42. Through the window
+  with an iPhone-style maker note (looking down 25°): Level read 25°, the saved photo's bands 99–101 px — with the
+  depth model's estimate, not the true depth (a turn doesn't need it).
+- **Fixed on the way**, by a real photo of a standing woman (pakutaso.com, free stock, shot at chest height):
+  `pivot_of` took the 35th percentile of the middle — the wall behind a slim figure — so every step moved her ten
+  times too far; now the 10th. A lowered camera magnifies the floor near it, which the 2 × 2 splat cracked into
+  streaks: each point now covers the patch out to its same-surface neighbours (up to `SPAN` 12 px) — a mesh's
+  coverage, still cut at depth edges. A hand or a soft outline gets a distance between her and the wall and was
+  copied into the wall as a skin-coloured ghost: "nearer" is now also anything `BEHIND` (1.15×) nearer than the
+  background beside it. Still visible at the larger moves: a faint pale trace along a leg, a fleck at fingertips.
+
+**HDR** (asked for, Dec 9):
+- **Gain-map photos** (iPhones since the 12): the map goes through the same camera and crop
+  (`gain_through(…, box)`); measured on the iPhone 13 Pro sample, the moved map lines up with the moved picture's
+  brightness r = 0.77–0.81 (the original pair: 0.76; a map only cropped, not moved: 0.73). Writing it back needs
+  `gainmap_helper.swift`, **still never compiled** — so on a Mac without it (and here) `hdr == "lost"` and Save
+  asks before saving in standard range ("The original keeps its HDR either way").
+- **10/12-bit HEICs (PQ / HLG)**: moved and filled at their own depth — `reframe.deep_picture` (16-bit values as
+  floats), `fill` works at 0…255 floats (`inpaint.filled_region(as_float=True)`) and puts them back unrounded,
+  clamped to the picture's own range (an overshoot had made the brightest pixel brighter than the original's), and
+  `batch_crop.encode_deep_like` (split out of `_render_deep`, which now shares `_encode_deep`) writes them with the
+  photo's colour description. Measured on a 10-bit PQ HEIC made here: saved 10-bit, transfer 16 (PQ) kept, 659
+  distinct green levels (the original 562 — more than 8 bits hold).
+
 ### 13.2b Kept in step by themselves (Dec 7; never compiled or run)
 
 - **When**: the app coming to the front with the drive open (`PhotoBrowserApp`, 5 s later — which is also

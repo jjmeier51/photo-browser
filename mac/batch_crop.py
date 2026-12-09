@@ -356,40 +356,63 @@ def _render_deep(spec: CropSpec, path: str) -> bytes | None:
         if box != (0, 0, w, h):
             box = on_colour_grid(box, True, True)
         a = np.ascontiguousarray(a[box[1]:box[3], box[0]:box[2]])
-        nh, nw = a.shape[:2]
-        out = pillow_heif.from_bytes(mode=mode, size=(nw, nh), data=a.tobytes())
-        info = hf.info
-        params: dict = {"quality": 92}
-        nclx = info.get("nclx_profile") or {}
-        for key in ("color_primaries", "transfer_characteristics", "matrix_coefficients", "full_range_flag"):
-            if key in nclx:
-                params[key] = nclx[key]
-        if info.get("icc_profile"):
-            params["icc_profile"] = info["icc_profile"]
-        if info.get("exif"):
-            ex = Image.Exif()
-            ex.load(info["exif"])
-            if _ORIENTATION in ex:
-                ex[_ORIENTATION] = 1
-            sub = ex.get_ifd(_EXIF_IFD)
-            if _PIXEL_X in sub:
-                sub[_PIXEL_X] = nw
-            if _PIXEL_Y in sub:
-                sub[_PIXEL_Y] = nh
-            params["exif"] = ex.tobytes()
-        if info.get("xmp"):
-            params["xmp"] = _fixed_xmp(info["xmp"], nw, nh)
-        buf = io.BytesIO()
-        out.save(buf, **params)
-        data = buf.getvalue()
-        check = pillow_heif.open_heif(io.BytesIO(data), convert_hdr_to_8bit=False)
-        if check.size != (nw, nh) or int(check.info.get("bit_depth") or 8) != bits:
-            raise CropError("the saved photo came out the wrong size or depth")
-        return data
+        return _encode_deep(hf, a, mode, bits)
     except CropError:
         raise
     except Exception as e:  # noqa: BLE001
         raise CropError(f"it's a {bits}-bit HDR photo and couldn't be saved at that depth ({e}) — left as it was") from e
+
+
+def encode_deep_like(path: str, a, mode: str = "RGB;16") -> bytes:
+    """New 16-bit pixels (`a`, (h, w, 3) uint16, upright) for a 10- or 12-bit HEIC, saved **at its own depth** with
+    its colour description (primaries, PQ / HLG, matrix), profile, EXIF and XMP, and checked by decoding them
+    again — Reframe's save for a deep HDR photo. Raises CropError."""
+    bits = deep_bits(path)
+    if not bits:
+        raise CropError("it isn't a 10- or 12-bit photo")
+    try:
+        hf = pillow_heif.open_heif(path, convert_hdr_to_8bit=False)
+        return _encode_deep(hf, a, mode, bits)
+    except CropError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise CropError(f"it's a {bits}-bit HDR photo and couldn't be saved at that depth ({e})") from e
+
+
+def _encode_deep(hf, a, mode: str, bits: int) -> bytes:
+    """`a` written as `hf` was: its depth, colour description, profile, EXIF and XMP; checked by decoding."""
+    import numpy as np
+    a = np.ascontiguousarray(a)
+    nh, nw = a.shape[:2]
+    out = pillow_heif.from_bytes(mode=mode, size=(nw, nh), data=a.tobytes())
+    info = hf.info
+    params: dict = {"quality": 92}
+    nclx = info.get("nclx_profile") or {}
+    for key in ("color_primaries", "transfer_characteristics", "matrix_coefficients", "full_range_flag"):
+        if key in nclx:
+            params[key] = nclx[key]
+    if info.get("icc_profile"):
+        params["icc_profile"] = info["icc_profile"]
+    if info.get("exif"):
+        ex = Image.Exif()
+        ex.load(info["exif"])
+        if _ORIENTATION in ex:
+            ex[_ORIENTATION] = 1
+        sub = ex.get_ifd(_EXIF_IFD)
+        if _PIXEL_X in sub:
+            sub[_PIXEL_X] = nw
+        if _PIXEL_Y in sub:
+            sub[_PIXEL_Y] = nh
+        params["exif"] = ex.tobytes()
+    if info.get("xmp"):
+        params["xmp"] = _fixed_xmp(info["xmp"], nw, nh)
+    buf = io.BytesIO()
+    out.save(buf, **params)
+    data = buf.getvalue()
+    check = pillow_heif.open_heif(io.BytesIO(data), convert_hdr_to_8bit=False)
+    if check.size != (nw, nh) or int(check.info.get("bit_depth") or 8) != bits:
+        raise CropError("the saved photo came out the wrong size or depth")
+    return data
 
 
 def _with_gain(src: Source, im: "Image.Image", gain) -> bytes | None:

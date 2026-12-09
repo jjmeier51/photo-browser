@@ -2,9 +2,14 @@
 rebuilt on the Mac; the work is `reframe.py`, the plan `docs/reframe-plan.md`). Right-click a photo ▸ Edit ▸
 Reframe…, or Photos ▸ Retouch ▸ Reframe….
 
-- **Drag the photo** and the point of view moves: what's near the subject stays, what's behind it slides with your
-  hand, as if you'd stood a little to one side. **Scroll** (or pinch) to step closer or back. Arrow keys nudge
-  (⇧ for bigger steps).
+- **Camera Angle** turns the camera up or down. A photo of someone taken from above, looking down, makes them
+  look shorter — the head nearer the camera than the feet. **Level** turns the camera to level (an iPhone photo
+  says how far it looked down — its motion sensor's reading in the maker note — else set it by eye): a standing
+  person gets their true proportions back, and nothing is made up — the edges the turn opens are cropped off
+  (**Crop the Edges**, on by default; off, they're filled in, and only a small turn fits the limit).
+- **Drag the photo** and the point of view moves: left and right walk round the subject; **up and down raise or
+  lower the camera** (drag up to lower it — the horizon comes down, the floor flattens) while it keeps its angle.
+  **Scroll** (or pinch) to step closer or back. Arrow keys nudge (⇧ for bigger steps).
 - While moving, what the camera never saw shows as a **checkerboard**; let go and, a moment later, it's filled in
   from the photo itself (the preview — the saved photo is filled again at full size). **Show Holes** (H) keeps
   the checkerboard; **Compare** (hold Space or the button) shows the original.
@@ -12,7 +17,9 @@ Reframe…, or Photos ▸ Retouch ▸ Reframe….
   inventing too much of the picture.
 - **Save as New** puts "name (reframed).ext" beside the photo: filled at full size (up to `reframe.SAVE_MOST`
   pixels), the original's format, metadata, dates and tags (batch_crop's saving), HDR gain map moved with the
-  picture, tagged "reframed" (the Pane's `on_done`). The original is never changed.
+  picture, tagged "reframed" (the Pane's `on_done`). The original is never changed. A 10- or 12-bit HDR HEIC is
+  moved and filled at its own depth (`reframe.deep_picture`, `batch_crop.encode_deep_like`); an HDR photo whose
+  gain map this Mac can't write back is saved in standard range only after asking.
 
 The depth model (99 MB) is downloaded on first use, after asking. Every bit of work is on worker threads; the
 window only draws.
@@ -27,7 +34,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, QSettings, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
-                               QVBoxLayout, QWidget)
+                               QSlider, QVBoxLayout, QWidget)
 
 import batch_crop
 import reframe as rf
@@ -40,6 +47,8 @@ MOST_Z = 0.35
 NUDGE, NUDGE_BIG = 0.002, 0.01
 SETTLE = 0.5                   # s still before the preview is filled in
 DEPTH_KEY = "reframe/own_depth"
+CROP_KEY = "reframe/crop"
+TILT_MOST = 40.0               # degrees the camera can be turned up (or down) at most
 
 
 def qimage_rgb(arr: np.ndarray) -> QImage:
@@ -148,6 +157,7 @@ class _Worker(threading.Thread):
         self.cond = threading.Condition()
         self.want: tuple | None = None      # (gen, view, base, quick)
         self.stop = False
+        self.crop = True
         self.quick_scene: rf.Scene | None = None
         self.scene: rf.Scene | None = None
 
@@ -165,14 +175,15 @@ class _Worker(threading.Thread):
         return self.stop or self.want is not None
 
     def _within(self, scene: rf.Scene, view: rf.View, base: rf.View) -> tuple[rf.View, rf.Rendered, bool]:
-        r = rf.render(scene, view)
+        crop = self.crop
+        r = rf.render(scene, view, crop=crop)
         if r.share <= rf.BUDGET:
             return view, r, False
         lo, hi = base, view
-        best = (base, rf.render(scene, base))
+        best = (base, rf.render(scene, base, crop=crop))
         for _ in range(4):                                   # as near the asked move as the budget allows
-            mid = rf.View((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2)
-            m = rf.render(scene, mid)
+            mid = rf.View((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2, (lo.tilt + hi.tilt) / 2)
+            m = rf.render(scene, mid, crop=crop)
             if m.share <= rf.BUDGET:
                 lo, best = mid, (mid, m)
             else:
@@ -234,6 +245,7 @@ class ReframeWindow(QDialog):
         self.original_rgb: np.ndarray | None = None
         self.comparing = False
         self._dragging = False
+        self._setting_tilt = False
         self.running = False                 # the depth being worked out, or the model downloading
         self.saving = False
         self._stop = threading.Event()
@@ -254,8 +266,8 @@ class ReframeWindow(QDialog):
         lay.setSpacing(8)
 
         top = QHBoxLayout()
-        self.hint = QLabel("Drag the photo to move the point of view · scroll to step closer or back · arrow keys "
-                           "nudge", objectName="SheetSub")
+        self.hint = QLabel("Drag to move the point of view — up lowers the camera · scroll to step closer or back",
+                           objectName="SheetSub")
         top.addWidget(self.hint, 1)
         self.own_box = QCheckBox("Use the photo's own depth")
         self.own_box.setToolTip("This photo carries a depth map of its own (an iPhone Portrait photo) — use it "
@@ -279,6 +291,35 @@ class ReframeWindow(QDialog):
         self.reset_btn.clicked.connect(self.reset)
         top.addWidget(self.reset_btn)
         lay.addLayout(top)
+
+        angle = QHBoxLayout()
+        angle.addWidget(QLabel("Camera Angle"))
+        self.tilt = QSlider(Qt.Orientation.Horizontal)
+        self.tilt.setRange(int(-TILT_MOST * 2), int(TILT_MOST * 2))       # half degrees
+        self.tilt.setFixedWidth(260)
+        self.tilt.setToolTip("Turn the camera up (right) or down (left). A photo taken looking down at someone is level "
+                             "when it's turned up as far as it looked down")
+        self.tilt.valueChanged.connect(self._tilted)
+        angle.addWidget(self.tilt)
+        self.tilt_label = QLabel("As taken")
+        self.tilt_label.setMinimumWidth(150)
+        angle.addWidget(self.tilt_label)
+        self.level_btn = QPushButton("Level")
+        self.level_btn.setAutoDefault(False)
+        self.level_btn.setToolTip("Turn the camera to level — a standing person's true proportions (L)")
+        self.level_btn.clicked.connect(self.level)
+        angle.addWidget(self.level_btn)
+        self.sensor = QLabel("", objectName="SheetSub")
+        angle.addWidget(self.sensor, 1)
+        self.crop_box = QCheckBox("Crop the Edges")
+        self.crop_box.setToolTip("Crop off what the new camera sees past the photo's edges, rather than make it up")
+        self.crop_box.setChecked(str(self.settings.value(CROP_KEY, "true")) == "true")
+        self.crop_box.toggled.connect(self._crop_changed)
+        angle.addWidget(self.crop_box)
+        lay.addLayout(angle)
+        self.worker.crop = self.crop_box.isChecked()
+        self.looked: float | None = None
+        self.hdr = ""                       # "": not HDR; else what kind, and whether it can be kept here
 
         self.canvas = _Canvas()
         self.canvas.dragged.connect(self._dragged)
@@ -317,6 +358,7 @@ class ReframeWindow(QDialog):
                            ("Shift+Left", lambda: self._nudge(1, 0, True)), ("Shift+Right", lambda: self._nudge(-1, 0, True)),
                            ("Shift+Up", lambda: self._nudge(0, 1, True)), ("Shift+Down", lambda: self._nudge(0, -1, True)),
                            ("H", self.holes_box.toggle), ("Ctrl+0", self.reset), ("Ctrl+S", self.save),
+                           ("L", self.level),
                            ("Escape", self.close)):
             QShortcut(QKeySequence(keys), self).activated.connect(slot)
         self._refresh()
@@ -338,6 +380,10 @@ class ReframeWindow(QDialog):
                 if h * w > rf.SAVE_MOST:
                     full = _sized(full, int(max(h, w) * (rf.SAVE_MOST / (h * w)) ** 0.5))
                 own = rf.own_depth(path, (w, h))
+                import gainmap
+                kind = gainmap.sniff(path)
+                hdr = ("deep" if batch_crop.deep_bits(path) else
+                       ("kept" if gainmap.can_keep(path) else "lost") if kind else "")
                 if not rf.runtime_ok():
                     sig.loaded.emit(None, "Reframe needs onnxruntime. Quit Photo Browser for Mac and open "
                                           "“Photo Browser for Mac.command” again — it installs it.")
@@ -347,7 +393,8 @@ class ReframeWindow(QDialog):
                     return
                 sig.status.emit("Working out how far away everything is…")
                 inv = rf.estimate(full)
-                sig.loaded.emit({"src": src, "full": full, "inv": inv, "own": own,
+                sig.loaded.emit({"src": src, "full": full, "inv": inv, "own": own, "hdr": hdr,
+                                 "looked": rf.looked_down(src.exif),
                                  "f": rf.focal_px(src.exif, max(h, w)), "long": max(h, w)}, "")
             except Exception as e:  # noqa: BLE001 — shown, never a crash
                 sig.loaded.emit(None, str(e))
@@ -373,6 +420,12 @@ class ReframeWindow(QDialog):
             return
         self.src, self.full = got["src"], got["full"]
         self.inv, self.own, self.f_full, self.full_long = got["inv"], got["own"], got["f"], got["long"]
+        self.looked, self.hdr = got["looked"], got["hdr"]
+        if self.looked is not None:
+            way = "down" if self.looked >= 0 else "up"
+            self.sensor.setText(f"Taken looking {way} {abs(self.looked):.0f}° (the iPhone's motion sensor)")
+        else:
+            self.sensor.setText("No motion sensor reading — level it by eye")
         if self.own is not None:
             self.own_box.blockSignals(True)
             self.own_box.setChecked(str(self.settings.value(DEPTH_KEY, "false")) == "true")
@@ -417,7 +470,7 @@ class ReframeWindow(QDialog):
             self._dragging = True
             self.drag_from = self.view
         v = self.drag_from
-        want = rf.View(v.x - dx * SLIDE, v.y - dy * SLIDE * self._tall(), v.z)
+        want = rf.View(v.x - dx * SLIDE, v.y - dy * SLIDE * self._tall(), v.z, v.tilt)
         self._ask(want, self.view, not done)
         if done:
             self._dragging = False
@@ -431,23 +484,50 @@ class ReframeWindow(QDialog):
             return
         v = self.view
         z = max(-MOST_Z, min(MOST_Z, v.z + steps * STEP_Z))
-        self._ask(rf.View(v.x, v.y, z), v, False)
+        self._ask(rf.View(v.x, v.y, z, v.tilt), v, False)
 
     def _nudge(self, sx: int, sy: int, big: bool) -> None:
         if not self.ready:
             return
         d = NUDGE_BIG if big else NUDGE
         v = self.view
-        self._ask(rf.View(v.x + sx * d, v.y + sy * d, v.z), v, False)
+        self._ask(rf.View(v.x + sx * d, v.y + sy * d, v.z, v.tilt), v, False)
 
     def reset(self) -> None:
         if not self.ready:
             return
         self._ask(rf.View(), rf.View(), False)
 
+    def _tilted(self, value: int) -> None:
+        t = value / 2.0
+        self.tilt_label.setText("As taken" if abs(t) < 0.01 else f"Turned {'up' if t > 0 else 'down'} {abs(t):.1f}°"
+                                + (" — level" if self.looked is not None and abs(t - self.looked) < 0.3 else ""))
+        if not self.ready or self._setting_tilt:
+            return
+        v = self.view
+        if abs(v.tilt - t) > 0.01:
+            self._ask(rf.View(v.x, v.y, v.z, t), v, self.tilt.isSliderDown())
+
+    def level(self) -> None:
+        """The camera turned to level — by the iPhone's own reading; without one, nothing to go by."""
+        if not self.ready or self.looked is None:
+            return
+        t = max(-TILT_MOST, min(TILT_MOST, self.looked))
+        v = self.view
+        self._ask(rf.View(v.x, v.y, v.z, t), v, False)
+
+    def _crop_changed(self, on: bool) -> None:
+        self.settings.setValue(CROP_KEY, "true" if on else "false")
+        self.worker.crop = on
+        if self.ready:
+            self._ask(self.view, self.view if on else rf.View(), False)   # filling the edges may not fit the limit
+
     def _rendered(self, got) -> None:
         gen, view, r, limited, quick = got
         self.view, self.last = view, r
+        self._setting_tilt = True
+        self.tilt.setValue(int(round(view.tilt * 2)))
+        self._setting_tilt = False
         self.meter.setValue(min(100, int(r.share / rf.BUDGET * 100)))
         self.canvas.glow = 1.0 if limited else 0.0
         if limited:
@@ -473,7 +553,7 @@ class ReframeWindow(QDialog):
         if r is None:
             return
         if self.filled is not None and not self.holes_box.isChecked():
-            self.canvas.show_rgb(self.filled)
+            self.canvas.show_rgb(r.shown(False, self.filled))
         else:
             self.canvas.show_rgb(r.shown(True))
 
@@ -494,21 +574,40 @@ class ReframeWindow(QDialog):
         super().keyReleaseEvent(e)
 
     def _status(self, text: str) -> None:
-        self.note.setText(text or ("Drag to move the point of view." if not self.view.moved else
-                                   f"{self.last.share * 100:.1f}% of the picture to be made up."
-                                   if self.last is not None else ""))
+        if text or self.last is None or not self.view.moved:
+            self.note.setText(text or "Drag to move the point of view, or turn the camera.")
+            return
+        made = f"{self.last.share * 100:.1f}% of the picture to be made up"
+        box, (h, w) = self.last.box, self.last.hole.shape
+        if box is not None and box != (0, 0, w, h):
+            made += f" · {((box[2] - box[0]) * (box[3] - box[1])) / (w * h) * 100:.0f}% of it kept"
+        self.note.setText(made + ".")
 
     def _refresh(self) -> None:
         busy = self.running or self.saving or self.full is None
         self.save_btn.setEnabled(not busy and self.view.moved)
-        for b in (self.reset_btn, self.compare_btn, self.holes_box, self.own_box):
+        for b in (self.reset_btn, self.compare_btn, self.holes_box, self.own_box, self.tilt, self.crop_box):
             b.setEnabled(not busy)
+        self.level_btn.setEnabled(not busy and self.looked is not None)
         self.close_btn.setText("Stop" if self.saving else "Cancel")
 
     # ------------------------------------------------------------------ saving
     def save(self) -> None:
         if not self.ready or not self.view.moved:
             return
+        if self.hdr == "lost":
+            import gainmap
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("Reframe")
+            box.setText("This is an HDR photo, and its HDR can't be written on this Mac.")
+            box.setInformativeText((gainmap.problem + " " if gainmap.problem else "") + "Save the reframed photo in "
+                                   "standard range? The original keeps its HDR either way.")
+            ok = box.addButton("Save in Standard Range", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is not ok:
+                return
         self.saving = True
         self._stop.clear()
         self.bar.setValue(0)
@@ -517,21 +616,34 @@ class ReframeWindow(QDialog):
         self._refresh()
         src, path, sig, stop = self.src, self.path, self._sig, self._stop
         full, z_small, f, long_, pivot, view = self.full, self.z_small, self.f_full, self.full_long, self.pivot, self.view
+        crop, deep_hdr = self.crop_box.isChecked(), self.hdr == "deep"
 
         def work() -> None:
             try:
                 from PIL import Image
-                scene = rf.Scene.of(full, z_small, f, long_, pivot)
-                r = rf.render(scene, view)
-                del scene
+                picture = full
+                deep = rf.deep_picture(path) if deep_hdr else None
+                if deep is not None:                      # a 10/12-bit HDR photo: moved and filled at its own depth
+                    picture = deep[0]
+                    if picture.shape[:2] != full.shape[:2]:
+                        picture = rf._sized_f(picture, full.shape[1], full.shape[0], Image.LANCZOS)
+                scene = rf.Scene.of(picture, z_small, f, long_, pivot)
+                r = rf.render(scene, view, crop=crop)
+                del scene, picture
                 sig.status.emit("Filling in what the camera never saw…")
-                out = rf.fill(r, pivot, lambda p: sig.progress.emit(p), stop.is_set)
+                out = r.cropped(rf.fill(r, pivot, lambda p: sig.progress.emit(p), stop.is_set))
                 if stop.is_set():
                     sig.saved.emit("", "stopped")
                     return
                 sig.status.emit("Saving…")
-                im = Image.fromarray(out, "RGB")
-                data = batch_crop.encode_like(src, im, gain=rf.gain_through(z_small, f, long_, pivot, view))
+                if deep is not None:
+                    data = batch_crop.encode_deep_like(path, np.clip(np.rint(out), 0, 65535).astype(np.uint16), deep[1])
+                else:
+                    h, w = r.hole.shape
+                    x0, y0, x1, y1 = r.box or (0, 0, w, h)
+                    frac = (x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h)
+                    data = batch_crop.encode_like(src, Image.fromarray(out, "RGB"),
+                                                  gain=rf.gain_through(z_small, f, long_, pivot, view, frac))
                 sig.saved.emit(batch_crop.write_beside(path, data, rf.NEW_LABEL), "")
             except Exception as e:  # noqa: BLE001 — shown, never a crash
                 sig.saved.emit("", str(e))
