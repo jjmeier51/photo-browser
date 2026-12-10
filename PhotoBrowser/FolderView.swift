@@ -2525,6 +2525,9 @@ struct FolderView: View {
             Text(bubbleLabel(entry))
                 .font(.caption2).lineLimit(1).frame(maxWidth: diameter + 4)
         }
+        // The ring is only a stroke and a moving (GIF) cover takes no touches: the whole bubble, ring and
+        // name, is where a tap lands — never only the line of the ring.
+        .contentShape(Rectangle())
     }
 
     private func bubbleLabel(_ entry: Entry) -> String {

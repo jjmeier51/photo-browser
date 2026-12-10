@@ -244,6 +244,11 @@ struct AnimatedCover: View {
                 Color(white: 0.10)
             }
         }
+        // The moving picture is a UIKit view that takes no touches (it mustn't swallow the tile's own), so
+        // while it plays nothing in the middle of a bubble or tile counted as tappable — a tap there went
+        // nowhere, but only when the cover had a slot to move in ("sometimes nothing happens"). The whole
+        // cover is the shape a tap lands on, whichever of the three is showing.
+        .contentShape(Rectangle())
         .task(id: url) { await load() }
         .onDisappear { release() }
     }
