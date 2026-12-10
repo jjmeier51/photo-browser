@@ -248,7 +248,8 @@ actions the app makes no network calls.
   `folder_covers.set_gif`; tiles play through `photo_browser.CoverMovies` — ≤14 on screen, View ▸ Animate GIF
   Covers); iPhone — viewer ⋯ / a video's long-press (`GIFCover.swift`: `makeCover`, `GIFCoverEditor`,
   `Library.setCover(gif:for:)`; `AnimatedCover` in `ThumbCell` / `BubbleCover`, frames at tile size, ≤10 moving —
-  `AnimatedCoverSlots`). Keep cover GIFs small: both apps load a cover whole. **A cover GIF is a square of the
+  `AnimatedCoverSlots`). Keep cover GIFs small: both apps load a cover whole. **A moving cover takes no touches, so
+  whatever holds it needs a `.contentShape`** (`AnimatedCover`, `bubble`) — without it a playing GIF bubble ignored taps. **A cover GIF is a square of the
   frame** (§6bi): `Framing(cx, cy, zoom)` — the same arithmetic in `gif_cover.py` and `GIFCover.swift` — chosen in
   the editor (Mac: drag the lit square, zoom by slider / wheel / pinch, "As a thumbnail" and "As a highlight
   bubble" previews cut from the playing frame; iPhone: pinch and drag inside the square, Tile / Bubble switch) and

@@ -2375,6 +2375,13 @@ than 3 s gives all of itself).
 animation in a scrolling grid and memory with many GIF covers all want a look on the iPhone. The Mac side ran
 offscreen (GIF made by ffmpeg and by the frame fallback, set as a cover, played on a tile, turned off).
 
+**Taps on a moving cover (Dec 10).** "Sometimes I tap a highlight folder and nothing happens": the moving GIF is a
+UIKit view that takes no touches (`allowsHitTesting(false)`, so it can't swallow the tile's own), and while it plays
+it *replaces* the still — so nothing in the middle of a bubble (whose ring is only a stroke) or a tile counted as
+tappable; only the ring's line or the name did. It happened only to covers holding one of the ten animation slots,
+hence "sometimes". `AnimatedCover` now has `.contentShape(Rectangle())` and the bubble its whole area — a new view
+over a cover that takes no touches needs the same.
+
 ## 6bg. Mac: filter chips, Back/Forward history menus, Recent Folders (Nov 30, 2026)
 
 **Asked for:** "Do research on what can be improved with the UI/UX, look & feel, and usability of the Mac app,
