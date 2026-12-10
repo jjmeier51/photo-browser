@@ -802,6 +802,29 @@ def open_simpcity(folder: str, parent: QWidget | None = None, scores_only: bool 
     win.show()
 
 
+_LINK_WINDOWS: list = []
+
+
+def open_link_download(folder: str, parent: QWidget | None = None) -> None:
+    """Download ▸ "Download from a Link…": any link — bunkr, gofile, pixeldrain, cyberdrop, filester, fileditch,
+    turbo, goonbox, pixhost, a file, any page — looked at, its files listed and the ticked ones downloaded into
+    `folder` under their own names, byte for byte, optionally dated (link_download_window.py)."""
+    if not folder or not os.path.isdir(folder):
+        return
+    try:
+        import link_download_window
+    except ModuleNotFoundError:
+        QMessageBox.information(parent, "Download from a Link", "The downloader needs Qt WebEngine (part of PySide6).\n"
+                                "Run mac/run.sh once to set it up, then try again.")
+        return
+    win = link_download_window.LinkWindow(folder, tags=tag_store())
+    win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    win.finished.connect(lambda _folder, files: files and tags_changed())
+    win.destroyed.connect(lambda _=None, w=win: _LINK_WINDOWS.remove(w) if w in _LINK_WINDOWS else None)
+    _LINK_WINDOWS.append(win)
+    win.show()
+
+
 _SOCIAL_WINDOWS: list = []
 _PASSES_WINDOWS: list = []
 _FANFIX_WINDOWS: list = []
@@ -10203,6 +10226,8 @@ class Pane(QWidget):
         menu.addAction("Remove Leading Spaces from Names Here…" if here else "Remove Leading Spaces from Names…",
                        lambda: self.remove_leading_spaces(folder))
         dl = menu.addMenu("Download")
+        dl.addAction("Download from a Link…", lambda: open_link_download(folder, self.window()))
+        dl.addSeparator()
         dl.addAction("Download from SimpCity…", lambda: open_simpcity(folder, self.window()))
         if (scored := simpcity_scores_folder(folder)) is not None:
             dl.addAction("Get Reaction Scores", lambda: open_simpcity(scored, self.window(), scores_only=True))

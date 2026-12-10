@@ -579,6 +579,13 @@ Python. **Paced from each request's start** (`tiktok.Resolver.pace`, SimpCity `_
 written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
   `mac/simpcity_downloader.py`; `docs/feature-notes.md` §7.4d)
+- **Download from a Link (Mac)** — right-click a folder ▸ Download ▸ Download from a Link… (`mac/link_download.py`,
+  `mac/link_download_window.py`, §7.4m): any address — a file-host file/folder, turbo, goonbox, pixhost, a file, any
+  page — looked at, **every** file behind it listed (`filehosts.expand(…, every=True)`; the default stays videos and
+  zips for SimpCity), the ticked ones downloaded into that folder **byte for byte under their original names**
+  (`original_name`; the folder's `.link-downloads.json` + same name and size = "already here", else "name 2.ext"), optionally dated first (only files with no
+  date of their own, or every file — `write_date`). `LinkWindow` subclasses `SimpCityWindow` without its `__init__`
+  and reuses its browser/download methods — **a change there reaches this window too**.
 - **Instagram / Facebook profiles in Photo Browser for Mac too** — right-click a folder ▸ Download Instagram/Facebook
   Profile… (`mac/social_downloader.py`, `mac/instagram.py`, `mac/facebook.py`, `mac/social.py` — ports of
   `InstagramService`/`FacebookService` reading the sites through `fetch()` from a hidden page in a logged-in

@@ -103,8 +103,9 @@ def safe_id(s: str, limit: int = 80) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "", s or "")[:limit]
 
 
-def classify(url: str) -> Link | None:
-    """The host link a post's address is, or None when it isn't one."""
+def classify(url: str, every: bool = False) -> Link | None:
+    """The host link a post's address is, or None when it isn't one. `every`: a fileditch file that isn't a video
+    counts too (Download from a Link takes every kind of file — link_download.py)."""
     u = (url or "").strip()
     if m := _PIXELDRAIN.match(u):
         return Link("pixeldrain", "folder" if m.group(1).lower() == "l" else "file", m.group(2),
@@ -127,7 +128,7 @@ def classify(url: str) -> Link | None:
         parts = urlsplit(u)
         path = (parse_qs(parts.query).get("f") or [""])[0] or parts.path
         name = path.rstrip("/").rsplit("/", 1)[-1]
-        if not name or name.lower() in ("file.php", "index.php", "upload.php") or _NOT_VIDEO.search(name):
+        if not name or name.lower() in ("file.php", "index.php", "upload.php") or (not every and _NOT_VIDEO.search(name)):
             return None
         return Link("fileditch", "file", path.strip("/"), u)
     return None
@@ -184,17 +185,18 @@ def maybe_video(name: str) -> bool:
     return not _NOT_VIDEO.search(name or "")
 
 
-def expand(link: Link, ua: str) -> list[Remote]:
+def expand(link: Link, ua: str, every: bool = False) -> list[Remote]:
     """The videos behind `link` (on a worker thread). Raises `Gone` for a dead link, `NeedsBrowser` when
-    the host must be read in the browser (`from_page`), `HostError` for anything else."""
+    the host must be read in the browser (`from_page`), `HostError` for anything else. `every`: every file
+    behind it — photos, videos, zips, anything — not only the videos and zips (Download from a Link)."""
     if link.host == "pixeldrain":
-        return _pixeldrain(link, ua)
+        return _pixeldrain(link, ua, every)
     if link.host == "gofile":
         raise NeedsBrowser("gofile is read through its own site")
     if link.host == "cyberdrop":
-        return _cyberdrop(link, ua)
+        return _cyberdrop(link, ua, every)
     if link.host == "bunkr":
-        return _bunkr(link, ua)
+        return _bunkr(link, ua, every)
     if link.host == "filester":
         if link.kind == "file":
             return [Remote("filester", safe_id(link.ident), page=link.url, referer=link.url)]
@@ -202,7 +204,8 @@ def expand(link: Link, ua: str) -> list[Remote]:
     if link.host == "fileditch":
         name = link.ident.rsplit("/", 1)[-1]
         fid = safe_id(name.rsplit(".", 1)[0]) or safe_id(link.ident)
-        direct = urlsplit(link.url).path.lower().endswith(tuple("." + e for e in VIDEO_EXTS))
+        direct = urlsplit(link.url).path.lower().endswith(tuple("." + e for e in VIDEO_EXTS)) or \
+            (every and "." in name and "/file.php" not in link.url.lower())
         return [Remote("fileditch", fid, name=name, url=link.url if direct else "",
                        page="" if direct else link.url, referer=link.url if not direct else "")]
     raise HostError(f"{link.host} isn't a host the downloader reads")
@@ -306,12 +309,12 @@ def _quiet(fn, a):
 # ----------------------------------------------------------------------------- pixeldrain
 
 
-def _pixeldrain_remote(f: dict) -> Remote | None:
+def _pixeldrain_remote(f: dict, every: bool = False) -> Remote | None:
     fid = safe_id(str(f.get("id") or ""))
     name = str(f.get("name") or fid)
     mime = str(f.get("mime_type") or "")
     zipped = is_archive(name, mime)
-    if not fid or not (mime.startswith("video/") or is_video_name(name) or zipped):
+    if not fid or not (every or mime.startswith("video/") or is_video_name(name) or zipped):
         return None
     locked = str(f.get("availability") or "")
     extra = {"locked": locked} if locked else {}
@@ -322,19 +325,19 @@ def _pixeldrain_remote(f: dict) -> Remote | None:
                   referer=f"https://pixeldrain.com/u/{fid}", extra=extra)
 
 
-def _pixeldrain(link: Link, ua: str) -> list[Remote]:
+def _pixeldrain(link: Link, ua: str, every: bool = False) -> list[Remote]:
     if link.kind == "folder":
         j = _json(f"https://pixeldrain.com/api/list/{link.ident}", ua)
-        return [r for f in j.get("files") or [] if isinstance(f, dict) and (r := _pixeldrain_remote(f))]
+        return [r for f in j.get("files") or [] if isinstance(f, dict) and (r := _pixeldrain_remote(f, every))]
     j = _json(f"https://pixeldrain.com/api/file/{link.ident}/info", ua)
-    r = _pixeldrain_remote({**j, "id": j.get("id") or link.ident})
+    r = _pixeldrain_remote({**j, "id": j.get("id") or link.ident}, every)
     return [r] if r else []
 
 
 # ----------------------------------------------------------------------------- cyberdrop
 
 
-def _cyberdrop(link: Link, ua: str) -> list[Remote]:
+def _cyberdrop(link: Link, ua: str, every: bool = False) -> list[Remote]:
     host = urlsplit(link.url).hostname or "cyberdrop.cr"
     api = f"https://api.{host}"
     if link.kind == "folder":
@@ -350,7 +353,8 @@ def _cyberdrop(link: Link, ua: str) -> list[Remote]:
         name = str(j.get("name") or j.get("filename") or fid)
         kind = str(j.get("type") or "")
         zipped = is_archive(name, kind)
-        if not (kind.startswith("video/") or is_video_name(name) or zipped or (link.kind == "file" and maybe_video(name))):
+        if not (every or kind.startswith("video/") or is_video_name(name) or zipped
+                or (link.kind == "file" and maybe_video(name))):
             return None
         return Remote("cyberdrop", safe_id(fid), name=name, size=int(j.get("size") or 0), page=f"https://{host}/f/{fid}",
                       referer=f"https://{host}/", extra={"auth": str(j.get("auth_url") or f"{api}/api/file/auth/{fid}"),
@@ -441,7 +445,7 @@ def bunkr_file_url(fid: str, hub: str, ua: str) -> str:
     return url
 
 
-def _bunkr(link: Link, ua: str) -> list[Remote]:
+def _bunkr(link: Link, ua: str, every: bool = False) -> list[Remote]:
     host = urlsplit(link.url).hostname or "bunkr.cr"
     origin, hub = f"https://{host}", BUNKR_HUB
 
@@ -455,7 +459,7 @@ def _bunkr(link: Link, ua: str) -> list[Remote]:
         fid = re.search(r'data-file-id="(\d+)"', html) or re.search(r'"id"\s*:\s*"?(\d{4,})', html)
         h1 = re.search(r"<h1[^>]*>\s*([^<]+?)\s*</h1>", html)
         name = _unescape(h1.group(1)) if h1 else slug
-        if not (maybe_video(name) or is_archive_name(name)):
+        if not (every or maybe_video(name) or is_archive_name(name)):
             return None
         return remote(fid.group(1) if fid else "", slug, name, 0)
 
@@ -470,7 +474,7 @@ def _bunkr(link: Link, ua: str) -> list[Remote]:
     files = bunkr_album_files(html)
     if files:
         return [remote(f["id"], f["slug"], f["name"] or f["slug"] or f["id"], f["size"]) for f in files
-                if f["type"].startswith("video/") or is_video_name(f["name"]) or is_archive(f["name"], f["type"])]
+                if every or f["type"].startswith("video/") or is_video_name(f["name"]) or is_archive(f["name"], f["type"])]
     slugs = list(dict.fromkeys(re.findall(r'href="(?:https?://[^"/]+)?/[fv]/([A-Za-z0-9_-]{4,})"', html)))
     if not slugs:
         raise NeedsBrowser("no file list on the album page")

@@ -642,6 +642,10 @@ def install(win, sf) -> None:
     act(ai, "AI Models…", lambda: pane().open_ai_models(), None, None, "The models made so far, and pictures from them")
 
     dl = submenu(t, "Download")
+    act(dl, "Download from a Link…", lambda: sf.open_link_download(folder_target(), win), None, folder_target,
+        "Any link — bunkr, gofile, pixeldrain, cyberdrop, filester, fileditch, turbo, goonbox, pixhost, a file or a "
+        "page: every file behind it listed, the ticked ones downloaded here with their own names and dates")
+    dl.addSeparator()
     act(dl, "Download from SimpCity…", lambda: sf.open_simpcity(folder_target(), win), None, folder_target)
     act(dl, "Get Reaction Scores", lambda: sf.open_simpcity(sf.simpcity_scores_folder(folder_target()), win,
                                                             scores_only=True), None,

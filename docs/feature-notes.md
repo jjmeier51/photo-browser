@@ -7123,6 +7123,55 @@ file in an app; with `.pbgallery` the app is the only choice). `canPerform(withI
 AirDrop off/unavailable → exit 2 → Finder fallback. The custom UTI must stay listed under
 `CFBundleDocumentTypes`, not only exported — iOS ignores an exported-only declaration for opening.
 
+### 7.4m Download from a Link (Mac) — `mac/link_download.py`, `mac/link_download_window.py` (Dec 10, 2026)
+
+"For all of the site downloaders that are built into the simpcity downloader for Mac (bunkr, gofile, etc.) create
+an all-in-one downloader that allows the user to manually enter in any URL, it analyzes that, and downloads to the
+current folder. Downloads should keep the original file names, and any and all EXIF/date data. Optionally … give
+the user the option to set the date before downloading."
+
+Right-click a folder ▸ Download ▸ **Download from a Link…** (also the menu bar's Download menu). Paste one link or
+several, press **Look**, untick what isn't wanted, optionally **Set the date**, press **Download**.
+
+- **What a link is** (`link_download.what`): a SimpCity thread (pointed at Download from SimpCity — that reads a whole
+  thread into a person's folder), a goonbox / turbo / pixhost link, a pixhost gallery, a pixeldrain / gofile /
+  cyberdrop / bunkr / filester / fileditch file or folder (`filehosts.classify(…, every=True)`), a file's own address
+  (by its extension), else **any page** — read in the window's browser (`ALL_FILES_JS`: what it plays, pictures shown
+  large, links to files or marked as downloads) with the host / goonbox / turbo / pixhost links on it listed in turn
+  (one level deep; other pages aren't followed).
+- **Every kind of file**: the SimpCity downloader lists only a link's videos and zips; `filehosts.expand(…,
+  every=True)` (and `classify`, `_pixeldrain_remote`, `_cyberdrop`, `_bunkr`) takes photos and anything else too. The
+  default stays as it was, so SimpCity runs are unchanged. gofile's folder is read from the listing its own site
+  fetches (`CAPTURE_JS`), every file in it with its name and size — still only through its own site, never a
+  request signed here.
+- **The machinery is SimpCity's**: `LinkWindow` subclasses `SimpCityWindow` but runs only `QMainWindow.__init__`,
+  then sets what the inherited methods use (`handle`, `_poll`, `_host_url`, `_host_file`, `_resolve`, `_download`,
+  `_browser_download`, `_take`, `_ask_person` …). Same browser profile (a check answered or a login made in either
+  window counts in both), four hidden lanes, a plain request first and Chromium's own download when a server turns
+  that away, a locked pixeldrain file shown to the person. Overridden: `_checker` (any file but a web page — no
+  video-only rule, no duplicate-video check), `_take` (notes the server's name for the download), and goonbox, whose
+  API's `original_filename` is kept (`_goonbox_named`). **A change to those SimpCity methods reaches this window too.**
+- **Kept as it came**: no WebP → JPEG, no upscale, no WebM → MP4, zips not unpacked, nothing re-encoded — so EXIF,
+  QuickTime dates, GPS and everything else inside is the host's. Not recorded in any `.simpcity.json`.
+- **Names** (`original_name`): the host's listed name (pixeldrain, cyberdrop, bunkr's `original`, gofile, goonbox's
+  `original_filename`), else the name the server gave the browser download, else the address's last part, else the
+  id; `net_fetch.safe_name`; an extension added from the first bytes (`sniff_ext`) only when there's none. The same
+  name and size already in the folder = **Already here** (unticked when known up front); another file of the same
+  name = "name 2.ext". Never written over. **What came from where** is kept in the folder's hidden `.link-downloads.json` (`Record`: the link's
+  key → the file it became; `net_fetch.load_json`, backed up and merged before each save), so the same link looked
+  at again lists its files as Already here — even one whose date was written in since (its bytes no longer match
+  the server's: without the record it came down again as "name 2"). Select All leaves those unticked.
+- **Dates** (`settle`, `write_date`): without a chosen date, a file's created/modified dates follow the capture date
+  inside it (ExifTool), else they're the download's. With **Set the date**: *only on files without a date of their
+  own* (default — their own wins) or *on every file* — EXIF `DateTimeOriginal` / `CreateDate` / `ModifyDate` (+ XMP
+  `DateCreated` when replacing), or a video's QuickTime dates (MP4 / MOV / M4V / 3GP), with ExifTool in the Mac's temp
+  folder before the file reaches the drive; created + modified set together (`clone_drive.set_dates`). Files
+  ExifTool can't write (zips, PDFs, GIF, WebM, MKV) and every file without ExifTool get the file dates only.
+- **Tags**: "Tag with the site's name" (on by default) tags each file with the host ("bunkr", "gofile") or the page's
+  site. Settings in `app_identity.settings()` under `link_download/`.
+- **Never run against any of these sites from here** — the readers are SimpCity's, proven there; the any-page reader
+  (`ALL_FILES_JS`) and the every-file listings are new and untried on real pages.
+
 ---
 
 ## 8. Cross-cutting concurrency & sessions
