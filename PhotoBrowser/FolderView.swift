@@ -1479,7 +1479,13 @@ struct FolderView: View {
             .localSyncPrompt($localSyncPlan)
             // A sync that started by itself and would take something off the drive: it is shown, not done.
             // (Every folder screen in the stack hears this; the first to take it clears it for the rest.)
-            .onChange(of: library.localSyncPending?.pair.id) { _, _ in
+            .onChange(of: library.localSyncPending?.id) { _, _ in
+                if let waiting = library.localSyncPending, localSyncPlan == nil {
+                    library.localSyncPending = nil
+                    localSyncPlan = waiting
+                }
+            }
+            .onAppear {         // a screen that came up after the plan was put out (Sync reopened the drive)
                 if let waiting = library.localSyncPending, localSyncPlan == nil {
                     library.localSyncPending = nil
                     localSyncPlan = waiting
@@ -3042,6 +3048,16 @@ struct FolderView: View {
 
     // MARK: - Toolbar
 
+    /// The folders kept on this iPhone that this screen is part of — what its Sync button brings into step: on the
+    /// drive, the kept folder this is (or is inside); in the iPhone's Local Folders, the same — or, at their top,
+    /// every one.
+    private var syncPairs: [LocalSync.Pair] {
+        guard !library.localPairs.isEmpty, !library.pureTransferMode, let root = library.rootURL,
+              let rel = FolderLinks.relative(url, root: root) else { return [] }
+        if rel.isEmpty { return library.isLocalRoot ? library.localPairs : [] }
+        return library.localPairs.filter { rel == $0.relative || rel.hasPrefix($0.relative + "/") }
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -3064,6 +3080,10 @@ struct FolderView: View {
                 }
                 if !isRoot {
                     Button { library.goHome() } label: { Image(systemName: "house") }
+                }
+                if !syncPairs.isEmpty {
+                    Button { library.syncLocalNow(syncPairs) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                        .accessibilityLabel("Sync with the Drive")
                 }
                 if !labelMode {
                     filterMenu

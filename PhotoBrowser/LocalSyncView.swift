@@ -20,6 +20,53 @@ extension Library {
     }
 }
 
+extension Library {
+    /// **The Sync button** (a kept folder's toolbar, Local Folders ▸ Sync All Now): the folders in `pairs` brought
+    /// into step both ways, now. From the iPhone's own copies the drive is reopened first (it must be plugged in).
+    /// One folder: its plan is shown as ever (a yes for copies, the review for anything leaving the drive).
+    /// Several: those that take nothing off the drive are done at once — Sync was pressed — and the first that
+    /// would is put up for review (the others say so, and wait for the next press). Plans go out through
+    /// `localSyncPending`, which every folder screen picks up — the screen that pressed Sync may be gone once the
+    /// drive has been reopened.
+    func syncLocalNow(_ pairs: [LocalSync.Pair]) {
+        Task {
+            if isLocalRoot {
+                guard reopenDrive() else { return }
+                for _ in 0..<40 where rootURL == nil || isLocalRoot || waitingForDrive {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+            }
+            guard let root = rootURL, !isLocalRoot, !waitingForDrive else {
+                postNotice("Sync", "The drive isn't connected. Plug it in, then press Sync again.")
+                return
+            }
+            let driveName = root.lastPathComponent
+            let mine = pairs.filter { $0.driveName == driveName }
+            guard !mine.isEmpty else {
+                postNotice("Sync", "None of these folders is kept from “\(driveName)”. Open that drive, then press Sync again.")
+                return
+            }
+            var toReview = 0
+            for pair in mine {
+                let folder = root.appendingPathComponent(pair.relative, isDirectory: true)
+                guard let plan = await prepareLocalSync(of: folder, mode: .both) else { continue }
+                let leaves = !(plan.removals.isEmpty && plan.driveTrash.isEmpty && plan.driveReplaces.isEmpty)
+                if mine.count == 1, plan.hasFileChanges {
+                    localSyncPending = plan                         // the usual question, or the review
+                } else if leaves {
+                    if toReview == 0 { localSyncPending = plan }
+                    toReview += 1
+                } else {
+                    await performLocalSync(plan, removing: [])
+                }
+            }
+            if toReview > 1 {
+                showToast("\(toReview - 1) more kept folder\(toReview == 2 ? " has" : "s have") something to review — press Sync again after this one.")
+            }
+        }
+    }
+}
+
 /// Says what a sync is about to do — in files and sizes — and does it on a yes. **A run that would take
 /// anything off the drive never gets the short question**: it gets `LocalSyncReview`, which lists every such
 /// item with the reason and removes only the ones left ticked.
@@ -216,7 +263,7 @@ struct LocalFoldersView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var plan: LocalSync.Plan?
     @State private var removing: LocalSync.Pair?
-    @State private var keepInStep = true
+    @State private var keepInStep = false
 
     private var driveIsOpen: Bool { library.rootURL != nil && !library.isLocalRoot && !library.waitingForDrive }
 
@@ -224,14 +271,21 @@ struct LocalFoldersView: View {
         NavigationStack {
             List {
                 Section {
-                    Toggle("Keep in Step Automatically", isOn: $keepInStep)
+                    Button {
+                        library.syncLocalNow(library.localPairs)
+                        dismiss()
+                    } label: {
+                        Label("Sync All Now", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(library.localPairs.isEmpty)
+                    Toggle("Also Sync by Itself", isOn: $keepInStep)
                         .onAppear { keepInStep = library.localAutoSyncOn }
                         .onChange(of: keepInStep) { _, on in
                             library.localAutoSyncOn = on
                             if on { library.scheduleLocalAutoSync(after: 2, evenIfRecent: true) }
                         }
                 } footer: {
-                    Text("With the drive plugged in, changes made on the iPhone's copy go to the drive when the app opens, and changes made on the drive go to the iPhone's copy as they happen. Nothing is ever removed from the drive without being shown to you first.")
+                    Text("Sync brings every folder kept here into step with the drive, both ways: new folders and files, moves, edits, tags and the rest. It runs when you press Sync — here, or the Sync button at the top of a kept folder. Nothing is ever removed from the drive without being shown to you first.")
                 }
                 Section {
                     if library.isLocalRoot {

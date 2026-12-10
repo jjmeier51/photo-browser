@@ -7918,6 +7918,29 @@ now works the way compositing does:
 - Local Folders ▸ **Keep in Step Automatically** (`localAutoSyncOn`, on by default) turns it off. Pure File
   Transfer mode and Local Folders being the open root also stand it down.
 
+### 13.2c Moves, and Sync as a button (Dec 10; never compiled or run)
+
+The owner: "the local sync isn't picking up new subfolders… make it run manually — add a sync button."
+
+- **Why new subfolders didn't reach the SSD.** The plan does list a new local folder (`driveFolders`), but the
+  usual way one comes about — make a subfolder, move photos into it — read as *the photos deleted from their old
+  place* plus *new photos in the new one*. Anything that leaves the drive waits for the review, and a run by itself
+  with anything to review isn't run at all (§13.2b): the whole run — new folders included — waited for a review
+  that, unanswered, never came.
+- **Moves are moves now** (`LocalSync.matchMoves`, `Plan.driveMoves` / `localMoves`, `LocalSync.move`): a file gone
+  from one place (deleted here, or inside a folder deleted here) and a new one elsewhere with the same size and
+  time — the only such pair on both sides, else matched by name too — is moved the same way on the other side, its
+  tags with it (`itemMoved`). Done first in a run (step 1b), so a folder everything moved out of is empty before it
+  is ever offered for removal (its review line says so); nothing leaves the drive for a move, so no review. The same
+  the other way in a Sync: moved on the drive → moved here, not copied again.
+- **Sync is the person's to start.** `localAutoSyncOn` is off by default under a new key (`localAutoSyncChosen` —
+  everyone starts off, whatever the old switch said; "Also Sync by Itself" in Local Folders turns it back on). The
+  **Sync button** (⟳ in the toolbar of a kept folder or anything inside it, and at the top of Local Folders for all
+  of them; Local Folders ▸ Sync All Now): `Library.syncLocalNow` — from the iPhone's own copies it reopens the drive
+  first; one folder's plan is shown as ever, several are done at once when nothing would leave the drive and the
+  first with removals is put up for review. Plans go out through `localSyncPending` (the screen that pressed Sync
+  may be gone once the drive is reopened), picked up by `onChange(of: …id)` and now `onAppear` too.
+
 ### 13.3a Nothing leaves the drive without being shown first (Dec 6, later the same day)
 
 **Asked for:** "before EVER deleting something from the SSD when sync'ing, confirm with the user first. Show them
