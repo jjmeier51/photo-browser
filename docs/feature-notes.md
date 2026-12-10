@@ -4248,6 +4248,19 @@ compared the two lists value by value: 70 looks, same groups, order, colours, ac
   and iOS (iPhone by PostScript name, regular + bold face; a name iOS doesn't know falls back to the system font as
   the existing families do).
 
+#### Fourteen more Christmas looks (Dec 10, 2026)
+
+"Add more Christmas themes to the app." Both apps, appended to the Christmas set in the same order (a script compared
+the two lists by name, value by value: 84 looks, no differences apart from "Photo Browser", which the iPhone keeps as
+`AppTheme.standard` outside `groups`). Red Velvet, Frosted Pine (light), Golden Ornaments (ornaments), Peppermint
+(light), Tartan, Silent Night (stars, Savoye), Reindeer Games, Frosty (light, blue snowflakes), Christmas Morning
+(light, presents), Ice Palace (snowflakes), Elf, Sleigh Ride (Santa), Yule Log (holly), Sugar Cookie (light,
+gingerbread). **Every accent is one `derive` leaves alone** (accent text = the accent itself), so the iPhone — which
+tints with the raw accent — shows what the Mac shows: four accents were moved to the value `derive` would have
+lifted them to, and Elf lost its candy canes (white stripes over a mid green pushed every light accent to plain
+white) for a gold accent. No new wallpapers or typefaces; Follow the Seasons and Surprise Me take them up by
+themselves. Untried on a device or screen — nothing here renders Qt or SwiftUI.
+
 Tested on the Mac (offscreen): every pattern drawn alone and tiled (seams checked), the window in Santa Claus, Let It
 Snow, Candy Cane Lane and Christmas Tree Farm, the chooser (swatches with their wallpapers, Custom ▸ Wallpaper, My
 Themes keeping it, 27 typefaces), the earlier theme tests. **The iPhone side isn't compiled** (no Xcode here):
