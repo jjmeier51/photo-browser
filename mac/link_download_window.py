@@ -23,6 +23,7 @@ other pages it links to aren't followed).
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -202,6 +203,10 @@ class LinkWindow(sd.SimpCityWindow):
         self.log.setMaximumBlockCount(5000)
         back = QPushButton("Back")
         back.clicked.connect(self.view.back)
+        copy_log = QPushButton("Copy Log")
+        copy_log.setToolTip("Copies everything the log says — paste it into a message when a link doesn't work")
+        copy_log.clicked.connect(lambda: (QApplication.clipboard().setPlainText(self.log.toPlainText()),
+                                          self._say("The log is copied.")))
 
         upper = QWidget()
         ul = QVBoxLayout(upper)
@@ -220,6 +225,7 @@ class LinkWindow(sd.SimpCityWindow):
         browser_row = QHBoxLayout()
         browser_row.addWidget(QLabel("Browser (sites that check whether you're human are answered here):"), 1)
         browser_row.addWidget(back)
+        browser_row.addWidget(copy_log)
         ll.addLayout(browser_row)
         ll.addWidget(self.view, 3)
         ll.addWidget(self.log, 1)
@@ -248,12 +254,12 @@ class LinkWindow(sd.SimpCityWindow):
         if e.key in self.rows:
             return
         self.entries.append(e)
-        row = QTreeWidgetItem([e.name or e.item.link, human(e.size), e.source, ""])
+        row = QTreeWidgetItem([(f"{e.subdir}/" if e.subdir else "") + (e.name or e.item.link), human(e.size), e.source, ""])
         row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         row.setToolTip(COL_NAME, e.item.link if not e.found_on or e.found_on == e.item.link
                        else f"{e.item.link}\nfound on {e.found_on}")
         here = self.folder / had if (had := self.record.have(e.key)) else \
-            (ld.already_here(self.folder, e.name, e.size) if e.name and e.size else None)
+            (ld.already_here(self.folder / e.subdir, e.name, e.size) if e.name and e.size else None)
         if here is not None:
             e.state, e.note = "here", f"already here as “{here.name}”"
             row.setText(COL_STATE, "Already here")
@@ -274,7 +280,7 @@ class LinkWindow(sd.SimpCityWindow):
         row.setText(COL_STATE, state)
         row.setToolTip(COL_STATE, tip or state)
         if e.name:
-            row.setText(COL_NAME, e.name)
+            row.setText(COL_NAME, (f"{e.subdir}/" if e.subdir else "") + e.name)
         if e.size:
             row.setText(COL_SIZE, human(e.size))
         self.tree.blockSignals(False)
@@ -345,7 +351,9 @@ class LinkWindow(sd.SimpCityWindow):
 
     def handle(self, req: tuple, cb) -> None:
         if req[0] == "allpage":
-            self._all_page(req[1], req[2], req[3], cb)
+            self._all_page(req[1], req[2], req[3], cb, *req[4:])
+        elif req[0] == "bunkrapi":
+            self._bunkr_api(req[1], req[2], cb)
         elif req[0] == "goonbox":
             self._goonbox_named(req[1], req[2], cb)
         else:
@@ -415,6 +423,8 @@ class LinkWindow(sd.SimpCityWindow):
                 self._add(e)
             if links:
                 self._log(f"{url}: {len(files):,} file(s) on the page, and {len(links):,} link(s) to look into.")
+            elif not files:
+                self._log(f"{url}: no files on the page, and no links to a file host, goonbox, turbo or pixhost.")
             for u in links:
                 if self.stopping:
                     break
@@ -439,35 +449,68 @@ class LinkWindow(sd.SimpCityWindow):
             return
         if not isinstance(res, fh.NeedsBrowser):
             self._log(f"{lk.url}: {res} — reading its page instead.")
-        shown = yield ("allpage", page, lk.url, True)
+        else:
+            self._log(f"{lk.url}: {res} — reading its page in the browser.")
+        # A bunkr album's page lists every file (with its id and original name) only in its "advanced" view.
+        address = lk.url + ("?advanced=1" if lk.host == "bunkr" else "")
+        yield from self._look_folder(page, lk, address, url, "", 0)
+
+    def _look_folder(self, page: QWebEnginePage, lk: fh.Link, address: str, url: str, subdir: str, depth: int):
+        """A host's folder read in the browser — and, on gofile, the folders inside it, rebuilt under this one."""
+        shown = yield ("allpage", page, address, True)
         if shown and fh.api_trouble(shown) == "rate":
             self._log(f"{lk.host} is limiting requests — waiting a minute, then trying once more.")
             yield ("sleep", 60)
-            shown = yield ("allpage", page, lk.url, True)
+            shown = yield ("allpage", page, address, True)
+        said = " ".join(str(a.get("api") or "") for a in (shown or {}).get("api") or [])
+        if "password" in said.lower():
+            self._log(f"{address}: this {lk.host} folder has a password — that isn't something this window can enter.")
+            return
         trouble = fh.api_trouble(shown)
         if trouble:
-            self._log(f"{lk.url}: {lk.host} turned its own site's request down ({trouble}) — open the link in the "
+            self._log(f"{address}: {lk.host} turned its own site's request down ({trouble}) — open the link in the "
                       "browser below to see why.")
             return
         if not shown:
-            self._log(f"{lk.url}: its page didn't load (or kept asking whether you're human).")
+            self._log(f"{address}: its page didn't load (or kept asking whether you're human).")
             return
         if shown.get("gone"):
-            self._log(f"{lk.url}: the page says it's gone.")
+            self._log(f"{address}: the page says it's gone.")
             return
         files, _links = ld.read_page(shown, lk, url)
         for e in files:
+            e.subdir = subdir
             self._add(e)
+        if lk.host == "gofile" and not files and not shown.get("folders"):
+            calls = [f"{a.get('status')} {a.get('api')}".strip() for a in shown.get("api") or []]
+            self._log(f"{address}: gofile's page listed nothing" + (f" (its own requests answered: {', '.join(calls)})"
+                                                                      if calls else " (it made no request for the folder's list)")
+                      + " — open the link in the browser below to see what it shows.")
+        for sub in shown.get("folders") or []:
+            if self.stopping:
+                break
+            code = fh.safe_id(str(sub.get("code") or ""))
+            if not code or depth >= 8 or len(self.entries) > 20000:
+                continue
+            name = ld.net_safe(str(sub.get("name") or code))
+            inner = f"{subdir}/{name}" if subdir else name
+            self._say(f"Looking in {inner}…")
+            yield from self._look_folder(page, lk, f"https://gofile.io/d/{code}", url, inner, depth + 1)
 
-    def _all_page(self, page: QWebEnginePage, url: str, strict: bool, cb) -> None:
+    def _all_page(self, page: QWebEnginePage, url: str, strict: bool, cb, mark: str = "") -> None:
         """A page read for its files (`ALL_FILES_JS`) once its script has had time to list them. `strict`: only an
-        answer from that very page counts (a host's folder); any other page may have moved on (a redirect)."""
+        answer from that very page counts (a host's folder); any other page may have moved on (a redirect).
+        `mark`: an answer counts once its address holds this (a file's id — its page may be redirected)."""
         page.load(QUrl(url))
         t0 = time.monotonic()
         path = QUrl(url).path().rstrip("/")
 
         def accept(r: dict) -> bool:
-            if strict and QUrl(str(r.get("href") or "")).path().rstrip("/") != path:
+            href = str(r.get("href") or "")
+            if mark:
+                if mark.lower() not in href.lower():
+                    return False
+            elif strict and QUrl(href).path().rstrip("/") != path:
                 return False
             listed = bool(r.get("files") or r.get("gone")) or any(
                 c.get("api") for c in r.get("api") or [])
@@ -551,8 +594,8 @@ class LinkWindow(sd.SimpCityWindow):
                 continue
             server = self.server_names.pop(os.path.basename(path), "")
             name = ld.original_name(known or (r.name if r else ""), server, url, e, path)
-            res = yield ("thread", lambda p=path, n=name, s=e.size: ld.settle(
-                p, self.folder, n, s, self.date_when, self.date_every, self.exif), f"{name} (into the folder)")
+            res = yield ("thread", lambda p=path, n=name, s=e.size, d=self.folder / e.subdir: ld.settle(
+                p, d, n, s, self.date_when, self.date_every, self.exif), f"{name} (into the folder)")
             if isinstance(res, Exception):
                 self._fail(e, f"couldn't put it in the folder: {res}")
                 continue
@@ -621,6 +664,144 @@ class LinkWindow(sd.SimpCityWindow):
             self.written = []
 
     # ------------------------------------------------------------------ inherited parts, adjusted
+    def _host_url(self, page: QWebEnginePage, item: sc.Item):
+        """A host's file's address: its API (bunkr's asked here, else from bunkr's own download page), else what
+        its page holds — any kind of file, not only a video (SimpCity's rule)."""
+        r = item.remote
+        if r.host == "bunkr":
+            return (yield from self._bunkr_url(page, item))
+        res = yield ("thread", lambda: fh.direct_url(r, self.ua), f"{item.stem} (asking {item.kind} for the file)")
+        if isinstance(res, str) and res:
+            return res
+        if isinstance(res, Exception) and not isinstance(res, fh.NeedsBrowser):
+            self._log(f"{r.name or item.stem}: {item.kind} didn't give the file ({res})"
+                      + (" — trying its page." if r.page else "."))
+        if not r.page:
+            return None
+        got = yield ("hostfile", page, item)
+        if not got:
+            self._log(f"{r.name or item.stem}: nothing to download on {r.page}")
+            return None
+        url, name = got
+        if name and not r.name:
+            r.name = name
+        if not r.referer:
+            r.referer = r.page
+        return url
+
+    def _bunkr_url(self, page: QWebEnginePage, item: sc.Item):
+        """bunkr: the file's numeric id (from the album's list, else its page's `data-file-id`) → bunkr's download
+        API, asked here — and when that's turned away, asked by bunkr's own download page in the lane, as its
+        Download button does — else whatever the file's page itself shows."""
+        r = item.remote
+        fid = str(r.extra.get("id") or "")
+        shown = None
+        if not fid and r.page:
+            got = yield ("allpage", page, r.page, False, r.fid[:10])
+            if got and got.get("gone"):
+                self._log(f"{r.page}: bunkr says it's gone.")
+                return None
+            if got:
+                fid = str(got.get("fileId") or "")
+                if not r.name and (n := str(got.get("name") or "")) and "." in n:
+                    r.name = n
+                shown = ld.best_on_page(got)
+        if fid.isdigit():
+            r.extra.update({"id": fid, "hub": fh.BUNKR_HUB})
+            r.referer = f"{fh.BUNKR_HUB}/file/{fid}"
+            res = yield ("thread", lambda: fh.bunkr_file_url(fid, fh.BUNKR_HUB, self.ua), f"{item.stem} (asking bunkr)")
+            if isinstance(res, str) and res:
+                return res
+            if self.direct_noted < 3:
+                self.direct_noted += 1
+                self._log(f"{r.name or item.stem}: bunkr's API turned a plain request away ({res}) — asking from its own "
+                          "download page.")
+            res = yield ("bunkrapi", page, fid)
+            if isinstance(res, str) and res:
+                return res
+            self._log(f"{r.name or item.stem}: bunkr's download page didn't give the file either ({res}).")
+        elif r.page and shown is None:
+            self._log(f"{r.name or item.stem}: no file id on {r.page}.")
+        if shown:
+            url, name = shown
+            if name and not r.name:
+                r.name = name
+            r.referer = r.referer or r.page
+            return url
+        return None
+
+    def _bunkr_api(self, page: QWebEnginePage, fid: str, cb) -> None:
+        """bunkr's download API asked by bunkr's own download page (`get.bunkrr.su/file/<id>`), which is where its
+        Download button asks it from → the file's address, or why not (a string that isn't an address)."""
+        hub = f"{fh.BUNKR_HUB}/file/{fid}"
+        start = ("(() => { window.__pbBunkr = null; fetch(%s, {method: 'POST', headers: {'Content-Type': 'application/json'}, "
+                 "body: JSON.stringify({id: %s})}).then((r) => r.text().then((t) => { window.__pbBunkr = {status: r.status, text: t}; }))"
+                 ".catch((e) => { window.__pbBunkr = {status: 0, text: String(e)}; }); return {started: true}; })()"
+                 % (json.dumps(fh.BUNKR_API), json.dumps(fid)))
+        read = "(() => window.__pbBunkr ? {done: true, status: window.__pbBunkr.status, text: window.__pbBunkr.text} : {waiting: true})()"
+
+        def answered(r) -> None:
+            if not r:
+                cb("no answer")
+                return
+            try:
+                cb(fh.bunkr_answer(json.loads(str(r.get("text") or ""))))
+            except ValueError:
+                cb(f"HTTP {r.get('status')}, not its usual answer")
+            except fh.HostError as err:
+                cb(str(err))
+
+        def ask(ready) -> None:
+            if not ready:
+                cb("its download page didn't load")
+                return
+            page.runJavaScript(sc.json_call(start), 0,
+                               lambda _r: self._poll(page, read, lambda x: bool(x.get("done")), answered, 25, every=150))
+
+        page.load(QUrl(hub))
+        self._poll(page, ld.READY_JS,
+                   lambda x: x.get("ready") == "complete" and "bunkr" in str(x.get("href") or ""),
+                   ask, 30, on_challenge=lambda: self._show_check(hub))
+
+    def _host_file(self, page: QWebEnginePage, item: sc.Item, cb) -> None:
+        """The file a host's file page plays, links or shows (→ (address, name)) — any kind; when it shows none,
+        its download button pressed (`CLICK_DOWNLOAD_JS`) and what that starts or shows taken."""
+        r = item.remote
+        page.load(QUrl(r.page))
+        t0 = [time.monotonic()]
+        state = {"clicked": False, "done": False}
+        mark = r.fid.lower()[:8]
+
+        def finish(got) -> None:
+            if state["done"]:
+                return
+            state["done"] = True
+            self.click_wait.pop(id(page), None)
+            cb(got)
+
+        def accept(x: dict) -> bool:
+            if not state["clicked"] and mark not in str(x.get("href") or "").lower():
+                return False
+            return bool(ld.best_on_page(x)) or bool(x.get("gone")) or \
+                (x.get("ready") == "complete" and time.monotonic() - t0[0] > (8 if not state["clicked"] else 15))
+
+        def shown(x) -> None:
+            if state["done"]:
+                return
+            best = ld.best_on_page(x or {})
+            if best:
+                finish((best[0], best[1] or ""))
+            elif x and not x.get("gone") and not state["clicked"]:
+                state["clicked"] = True
+                t0[0] = time.monotonic()
+                self.click_wait[id(page)] = lambda url, name: finish((url, name))
+                page.runJavaScript(sc.json_call(fh.CLICK_DOWNLOAD_JS), 0,
+                                   lambda raw: self._poll(page, ld.ALL_FILES_JS, accept, shown, 30)
+                                   if sc.parse_result(raw).get("clicked") else finish(None))
+            else:
+                finish(None)
+        self._poll(page, ld.ALL_FILES_JS, accept, shown, 45, on_challenge=lambda: self._show_check(r.page))
+
     def _checker(self, item: sc.Item):
         """Every kind of file is wanted here: only a web page where a file belongs is turned away (no video-only
         rule, no duplicate-video check)."""

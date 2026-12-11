@@ -93,7 +93,8 @@ _ID = r"([A-Za-z0-9_-]{4,})"
 _PIXELDRAIN = re.compile(r"^https?://(?:www\.)?pixeldra(?:in)?\.[a-z]+/(u|l|api/file)/([A-Za-z0-9]{4,})", re.I)
 _GOFILE = re.compile(r"^https?://(?:www\.)?gofile\.io/(?:d|w)/([A-Za-z0-9-]{4,})", re.I)
 _CYBERDROP = re.compile(r"^https?://(?:www\.)?(cyberdrop\.[a-z]+)/(a|f|e)/" + _ID, re.I)
-_BUNKR = re.compile(r"^https?://(?:www\.)?((?:[a-z0-9-]+\.)?bunkrr?\.[a-z]+)/(a|f|v|i|d)/" + _ID, re.I)
+# A bunkr slug can carry the file's extension ("/f/Beach-Day-AbCd1234.jpg"): the dots are part of the address.
+_BUNKR = re.compile(r"^https?://(?:www\.)?((?:[a-z0-9-]+\.)?bunkrr?\.[a-z]+)/(a|f|v|i|d)/([A-Za-z0-9_-][A-Za-z0-9_.-]{3,})", re.I)
 _FILESTER = re.compile(r"^https?://(?:www\.)?(filester\.[a-z]+)/(d|f)/" + _ID, re.I)
 _FILEDITCH = re.compile(r"^https?://(?:[a-z0-9-]+\.)?(fileditch[a-z]*\.[a-z]+)(/[^#]*)$", re.I)
 
@@ -120,7 +121,8 @@ def classify(url: str, every: bool = False) -> Link | None:
         host, kind = m.group(1).lower(), m.group(2).lower()
         if host.split(".")[0] not in ("bunkr", "bunkrr"):          # a CDN or the download hub, not a page
             return None
-        return Link("bunkr", "folder" if kind == "a" else "file", m.group(3), f"https://{host}/{kind}/{m.group(3)}")
+        slug = m.group(3).rstrip(".")                              # (a sentence's full stop isn't the slug's)
+        return Link("bunkr", "folder" if kind == "a" else "file", slug, f"https://{host}/{kind}/{slug}")
     if m := _FILESTER.match(u):
         host, kind = m.group(1).lower(), m.group(2).lower()
         return Link("filester", "folder" if kind == "f" else "file", m.group(3), f"https://{host}/{kind}/{m.group(3)}")
@@ -435,6 +437,11 @@ def bunkr_file_url(fid: str, hub: str, ua: str) -> str:
     """The file's CDN address from bunkr's download API (armed for a short while — asked just before)."""
     j = _json(BUNKR_API, ua, method="POST", body=json.dumps({"id": fid}).encode(),
               headers={"Content-Type": "application/json", "Referer": f"{hub}/file/{fid}", "Origin": hub})
+    return bunkr_answer(j)
+
+
+def bunkr_answer(j: dict) -> str:
+    """The file's address in an answer of bunkr's download API (asked here, or by its own download page)."""
     url = str(j.get("url") or "")
     if j.get("encrypted") and url:
         url = bunkr_decrypt(url, int(j.get("timestamp") or 0))

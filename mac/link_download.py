@@ -118,6 +118,7 @@ class Entry:
     state: str = ""                   # "" waiting · "here" · "saved" · "failed" · "skipped"
     note: str = ""
     saved_as: str = ""
+    subdir: str = ""                  # a folder inside a folder (gofile's): rebuilt under the destination
     extra: dict = field(default_factory=dict)
 
     @property
@@ -178,6 +179,17 @@ ALL_FILES_JS = r"""
     seen.add(u);
     files.push({ url: u, name: clean(name), how: how, size: size || 0 });
   };
+  // bunkr: an album's own list of its files (id, original name, size) — what its page is built from.
+  let album = null;
+  try { album = (typeof albumFiles !== 'undefined') ? albumFiles : window.albumFiles; } catch (e) {}
+  if (Array.isArray(album)) album.forEach((f) => {
+    if (!f || !f.slug) return;
+    const u = abs('/f/' + f.slug);
+    if (seen.has(u)) return;
+    seen.add(u);
+    files.push({ url: u, name: clean(f.original || f.name || ''), how: 'bunkr', size: Number(f.size) || 0,
+                 id: String(f.id || ''), slug: String(f.slug), type: String(f.type || '') });
+  });
   try { document.querySelectorAll('video').forEach((v) => { if (v.paused && v.play) { v.muted = true; v.play().catch(() => {}); } }); } catch (e) {}
   document.querySelectorAll('video').forEach((v) => add(v.currentSrc || v.getAttribute('src'), '', 'video'));
   document.querySelectorAll('video source[src]').forEach((s) => add(s.getAttribute('src'), '', 'video'));
@@ -192,8 +204,12 @@ ALL_FILES_JS = r"""
   });
   document.querySelectorAll('meta[property="og:video"], meta[property="og:video:url"], meta[property="og:video:secure_url"]')
     .forEach((m) => add(m.getAttribute('content'), '', 'video'));
-  // gofile: its own listing, as its site fetched it (every file in the folder, with its name and size).
+  const idEl = document.querySelector('[data-file-id]');
+  const fileId = idEl ? String(idEl.getAttribute('data-file-id') || '') : '';
+  // gofile: its own listing, as its site fetched it (every file in the folder, with its name and size), and
+  // the folders inside it (each read in turn).
   const api = [];
+  const folders = [];
   (window.__pbCaptured || []).forEach((c) => {
     const j = (c && c.json) || {};
     api.push({ status: c.status || 0, api: j.status || '' });
@@ -201,6 +217,10 @@ ALL_FILES_JS = r"""
     if (!d || d.canAccess === false) return;
     const kids = d.type === 'file' ? [d] : Object.values(d.children || {});
     kids.forEach((k) => {
+      if (k && k.type === 'folder' && k.code) {
+        if (!folders.some((x) => x.code === k.code)) folders.push({ code: String(k.code), name: clean(k.name) });
+        return;
+      }
       if (!k || k.type === 'folder' || !k.link || seen.has(k.link)) return;
       seen.add(k.link);
       files.push({ url: k.link, name: clean(k.name), how: 'listing', size: k.size || 0, id: k.id || '' });
@@ -218,9 +238,18 @@ ALL_FILES_JS = r"""
   const og = document.querySelector('meta[property="og:title"]');
   const name = clean((h1 && h1.textContent) || (og && og.getAttribute('content')) || title);
   const gone = files.length === 0 && /not found|404|removed|deleted|does ?n[o']t exist|no longer available|expired/i.test(title + ' ' + text.slice(0, 600));
-  return { challenge: checking && files.length === 0, files: files.slice(0, 2000), links: links.slice(0, 3000), name: name,
-           title: title, gone: gone, api: api, ready: document.readyState, href: location.href };
+  return { challenge: checking && files.length === 0, files: files.slice(0, 5000), links: links.slice(0, 3000), name: name,
+           title: title, gone: gone, api: api, folders: folders.slice(0, 500), fileId: fileId,
+           ready: document.readyState, href: location.href };
 })()
+"""
+
+
+# Whether a page has loaded, where it is, and whether it's asking if a person is there.
+READY_JS = r"""
+(() => ({ ready: document.readyState, href: location.href,
+          challenge: /Just a moment|DDoS-Guard|Checking your browser|Attention Required|Verify you are human/i.test(document.title || '')
+            || !!document.querySelector('#challenge-form, #cf-challenge-running, .cf-turnstile, [data-ddg-origin]') }))()
 """
 
 
@@ -240,6 +269,10 @@ def read_page(page: dict, link: fh.Link | None, address: str) -> tuple[list[Entr
             r = fh.Remote("gofile", fh.safe_id(str(f.get("id") or "")) or fh.file_id_from_url("gofile", url),
                           name=str(f.get("name") or ""), size=int(f.get("size") or 0), url=url, page=here, referer=here)
             e = entry_for_remote(r, address)
+        elif f.get("how") == "bunkr":
+            e = entry_for_remote(bunkr_remote(f, url), address)
+        elif link is not None and link.host == "bunkr":
+            continue                                         # an album page's thumbnails and decorations
         else:
             if what(url)[0] in ("host", "media", "gallery"):
                 continue                                     # listed through its own host below
@@ -260,6 +293,33 @@ def read_page(page: dict, link: fh.Link | None, address: str) -> tuple[list[Entr
         if link is None and u not in links:
             links.append(u)
     return list(files.values()), links
+
+
+def net_safe(name: str) -> str:
+    """A folder's name fit for the drive."""
+    import net_fetch
+    return net_fetch.safe_name(name.replace("/", "-").strip()) or "Folder"
+
+
+def bunkr_remote(f: dict, page: str) -> fh.Remote:
+    """A file from a bunkr album's own list (`albumFiles`, read in the browser): its numeric id is what bunkr's
+    download API is asked with (`filehosts.bunkr_file_url`), its page the fallback."""
+    fid, slug = str(f.get("id") or ""), str(f.get("slug") or "")
+    return fh.Remote("bunkr", fh.safe_id(slug or fid), name=str(f.get("name") or ""), size=int(f.get("size") or 0),
+                     page=page, referer=f"{fh.BUNKR_HUB}/file/{fid}" if fid else page,
+                     extra={"id": fid, "hub": fh.BUNKR_HUB} if fid.isdigit() else {})
+
+
+def best_on_page(page: dict) -> tuple[str, str] | None:
+    """The one file a file's own page holds (`ALL_FILES_JS`): what it plays, else a download link, else the picture
+    it shows — (address, name)."""
+    files = [f for f in page.get("files") or [] if str(f.get("url") or "").startswith("http")
+             and f.get("how") in ("video", "link", "picture", "listing")]
+    for how in ("listing", "video", "link", "picture"):
+        for f in files:
+            if f.get("how") == how and what(str(f["url"]))[0] not in ("host", "media", "gallery"):
+                return str(f["url"]), str(f.get("name") or "")
+    return None
 
 
 # ----------------------------------------------------------------------------- names
@@ -389,7 +449,13 @@ class Record:
         return name if name and (self.folder / name).is_file() else None
 
     def add(self, key: str, file: str, link: str) -> None:
-        self.items[key] = {"file": os.path.basename(file), "url": link, "at": int(time.time())}
+        try:
+            rel = os.path.relpath(file, self.folder)
+        except ValueError:
+            rel = os.path.basename(file)
+        if rel.startswith(".."):
+            rel = os.path.basename(file)
+        self.items[key] = {"file": rel, "url": link, "at": int(time.time())}
 
     def save(self) -> None:
         """Raises OSError when the drive can't be written."""
@@ -464,7 +530,7 @@ def settle(tmp: str, folder: str | Path, name: str, size_known: int, when: datet
     except OSError:
         pass
     size = os.path.getsize(tmp)
-    same = already_here(folder, name, size)
+    same = already_here(folder, name, size) if os.path.isdir(folder) else None
     if same is not None:
         try:
             os.remove(tmp)
@@ -475,6 +541,9 @@ def settle(tmp: str, folder: str | Path, name: str, size_known: int, when: datet
         date, how = write_date(tmp, when, every, tool)
     else:
         date, how = own_date(tmp, tool), "own"
+    if not os.path.isdir(folder):
+        import spare_folders
+        spare_folders.make_dirs(str(folder))           # a folder inside the link's (gofile's), made like any other
     dest = free_name(folder, name)
     net_fetch.put(tmp, dest, sc._on_exfat(str(folder)))
     try:

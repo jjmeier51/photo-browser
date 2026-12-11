@@ -6306,7 +6306,8 @@ store (2500×1406, camera capture time and caption), the Daily Iowan (1500×1000
 times and captions), Fieldhouse Files (the uploaded 1000-px originals), the Gazette (1763-px previews). Both windows
 opened offscreen: Nebraska's unchanged (413 galleries, 7,736 photos named), Clark's five groups. **Not run as a whole**;
 Hawk Central and IndyStar galleries go through the window's browser (they refuse the engine's request) and that path
-was not exercised against them. 2024–25 IndyStar coverage is what its search returns — some games may have no gallery
+was not exercised against them. **Dec 11:** they refuse with **HTTP 402**, which `REFUSED` didn't list — so every
+IndyStar gallery failed "couldn't be read — HTTP 402" instead of going to the browser; 402 is in it now. 2024–25 IndyStar coverage is what its search returns — some games may have no gallery
 listed.
 
 ### 7.4l Threads profiles in Photo Browser for Mac — `mac/threads.py`, `mac/threads_downloader.py` (Dec 4, 2026)
@@ -7219,6 +7220,30 @@ several, press **Look**, untick what isn't wanted, optionally **Set the date**, 
   site. Settings in `app_identity.settings()` under `link_download/`.
 - **Never run against any of these sites from here** — the readers are SimpCity's, proven there; the any-page reader
   (`ALL_FILES_JS`) and the every-file listings are new and untried on real pages.
+
+**Dec 11 — "bunkr and gofile don't work" (§7.4m-2).** Tested against pretend bunkr and gofile servers on this
+machine (TLS, the hosts mapped to 127.0.0.1 in Chromium and Python), with plain requests refused the way the real
+sites refuse them. What was wrong, and what's done now:
+
+- **A bunkr slug with a dot was cut at it** (`/f/Beach-Day-AbCd1234.jpg` → `/f/Beach-Day-AbCd1234`, a 404): every
+  file page asked for was the wrong one. `filehosts._BUNKR` (and `SimpCityHosts.swift`) take the dots now; a trailing
+  full stop is dropped. (It hit the SimpCity downloaders on both apps too.)
+- **The browser fallback looked only for videos** (SimpCity's `HOST_PAGE_JS`), so a bunkr photo could never be found
+  once bunkr turned plain requests away. The window has its own `_host_url` / `_host_file`: any file a page plays,
+  links or shows (`best_on_page`).
+- **bunkr in the browser**: an album is read in its `?advanced=1` view and its own list (`albumFiles` — id, original
+  name, size) is taken first (`bunkr_remote`); a file page gives its `data-file-id`. With the id, bunkr's download API
+  is asked plainly (`bunkr_file_url`), and when that's refused, **by bunkr's own download page** loaded in the lane
+  (`get.bunkrr.su/file/<id>`, `_bunkr_api` — the request its Download button makes, answered by `bunkr_answer`).
+- **gofile folders inside the folder** were skipped (only files were taken from its listing): they're read in turn
+  (`ALL_FILES_JS` → `folders`, `_look_folder`, up to 8 deep) and rebuilt under the destination (`Entry.subdir`,
+  `settle` makes the folder with `spare_folders.make_dirs`; the record keeps the path inside the folder). A folder
+  with a password is said to be one; a listing that comes back empty says what gofile's own requests answered.
+- **Copy Log** puts the whole log on the clipboard; a page with nothing on it now says so.
+
+Still untried on the real sites: bunkr's current page layout (`albumFiles`, `data-file-id`, the API at
+`apidl.bunkr.ru/api/_001_v2`) and gofile's current listing (`/contents/`, `children[].link`, `code`) are as the code
+already assumed — if either has changed, the log (Copy Log) shows which step came back empty.
 
 ---
 

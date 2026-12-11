@@ -829,7 +829,9 @@ class Browser:
         return None, "no browser"
 
 
-REFUSED = re.compile(r"HTTP (401|403|405|406|409|410|429|5\d\d)|sent a page|page instead", re.I)
+# A plain request turned away — read in the window's browser instead (402: how the Gannett papers, IndyStar and Hawk
+# Central, answer one).
+REFUSED = re.compile(r"HTTP (401|402|403|405|406|409|410|429|5\d\d)|sent a page|page instead", re.I)
 
 
 class Run:

@@ -589,7 +589,9 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   zips for SimpCity), the ticked ones downloaded into that folder **byte for byte under their original names**
   (`original_name`; the folder's `.link-downloads.json` + same name and size = "already here", else "name 2.ext"), optionally dated first (only files with no
   date of their own, or every file — `write_date`). `LinkWindow` subclasses `SimpCityWindow` without its `__init__`
-  and reuses its browser/download methods — **a change there reaches this window too**.
+  and reuses its browser/download methods — **a change there reaches this window too**. It has its own `_host_url` / `_host_file`
+  (any kind of file, not SimpCity's videos only), bunkr's API asked from bunkr's own download page when refused
+  (`_bunkr_api`), and gofile's subfolders rebuilt (`Entry.subdir`) — §7.4m-2.
 - **Instagram / Facebook profiles in Photo Browser for Mac too** — right-click a folder ▸ Download Instagram/Facebook
   Profile… (`mac/social_downloader.py`, `mac/instagram.py`, `mac/facebook.py`, `mac/social.py` — ports of
   `InstagramService`/`FacebookService` reading the sites through `fetch()` from a hidden page in a logged-in

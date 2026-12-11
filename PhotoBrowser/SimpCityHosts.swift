@@ -112,11 +112,14 @@ nonisolated enum SimpCityHosts {
             let host = m[0].lowercased(), album = m[1].lowercased() == "a"
             return Link(host: "cyberdrop", kind: album ? "folder" : "file", ident: m[2], url: "https://\(host)/\(album ? "a" : "f")/\(m[2])")
         }
-        if let m = groups(u, #"^https?://(?:www\.)?((?:[a-z0-9-]+\.)?bunkrr?\.[a-z]+)/(a|f|v|i|d)/([A-Za-z0-9_-]{4,})"#) {
+        // A bunkr slug can carry the file's extension ("/f/Beach-Day-AbCd1234.jpg"): the dots are part of the address.
+        if let m = groups(u, #"^https?://(?:www\.)?((?:[a-z0-9-]+\.)?bunkrr?\.[a-z]+)/(a|f|v|i|d)/([A-Za-z0-9_-][A-Za-z0-9_.-]{3,})"#) {
             let host = m[0].lowercased(), kind = m[1].lowercased()
             // A CDN or the download hub, not a page.
             guard let first = host.split(separator: ".").first, ["bunkr", "bunkrr"].contains(String(first)) else { return nil }
-            return Link(host: "bunkr", kind: kind == "a" ? "folder" : "file", ident: m[2], url: "https://\(host)/\(kind)/\(m[2])")
+            var slug = m[2]
+            while slug.hasSuffix(".") { slug.removeLast() }             // (a sentence's full stop isn't the slug's)
+            return Link(host: "bunkr", kind: kind == "a" ? "folder" : "file", ident: slug, url: "https://\(host)/\(kind)/\(slug)")
         }
         if let m = groups(u, #"^https?://(?:www\.)?(filester\.[a-z]+)/(d|f)/([A-Za-z0-9_-]{4,})"#) {
             let host = m[0].lowercased(), kind = m[1].lowercased()
