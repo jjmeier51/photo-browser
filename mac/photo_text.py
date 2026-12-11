@@ -15,6 +15,13 @@ keep their colours: an emoji layer is a sticker. Qt, because the fonts are the M
 `sticker` key (and `effects`, on or off) is laid out as that picture — `size` × `PICTURE_SPAN` of the photo's
 short side wide — and moved, sized, turned, ordered, duplicated and deleted exactly like text. Its text styling
 doesn't apply; its `text` is only its name in the list of layers.
+
+**A Snapchat caption is a layer too** (`snap: True`, made by `caption_layer`): Snapchat's classic caption — white
+words, centred, in Public Sans (the open face that stands in for Snapchat's own; bundled in PhotoBrowser/Fonts, as on
+the iPhone), on a see-through black bar right across the photo. Everything about it is sized by the photo's
+**width**, as Snapchat's is by the screen's (`SNAP_TEXT`, `SNAP_PAD`, `SNAP_MARGIN`, `SNAP_BAR`): long words wrap
+and the bar grows a line at a time. It only moves up and down — never sized, turned or styled — and the iPhone
+draws it with the same numbers (`PhotoEditorText.swift`, `SnapCaption`): keep the two in step.
 """
 from __future__ import annotations
 
@@ -110,6 +117,63 @@ def family_for(name: str) -> str:
     return sans[0] if sans else QFont().defaultFamily()
 
 
+# Snapchat's classic caption, as parts of the photo's width (a phone screen's width on Snapchat): words about 18 pt
+# on a 390-pt screen, the bar a line of them plus 8 pt above and below, black at 60 %.
+SNAP_TEXT = 0.046        # the words' size
+SNAP_PAD = 0.021         # bar above and below the words
+SNAP_MARGIN = 0.035      # space kept at each side before a line wraps
+SNAP_BAR = 0.6           # the bar's black, how solid
+SNAP_FONT = "Public Sans"
+_snap_family: str | None = None
+
+
+def snap_family() -> str:
+    """Public Sans, loaded from the bundled fonts the first time (Helvetica Neue if it can't be had)."""
+    global _snap_family
+    if _snap_family is None:
+        _snap_family = "Helvetica Neue"
+        try:
+            import sticker_pack
+            base = sticker_pack.fonts_dir()
+            face = base / "PublicSans-Regular.ttf" if base else None
+            if face is not None and face.is_file():
+                got = QFontDatabase.addApplicationFont(str(face))
+                fams = QFontDatabase.applicationFontFamilies(got) if got >= 0 else []
+                if fams:
+                    _snap_family = fams[0]
+        except Exception:  # noqa: BLE001 — a caption in Helvetica is better than none
+            pass
+    return _snap_family
+
+
+def caption_layer(text: str = "", y: float = 0.5) -> dict:
+    """A new Snapchat caption, its bar's middle `y` of the way down the photo."""
+    return new_layer(text=text, snap=True, x=0.5, y=y, angle=0.0, font=SNAP_FONT, bold=False, colour="#ffffff")
+
+
+def _snap_lines(text: str, fm: QFontMetricsF, room: float) -> list[str]:
+    """The caption's words broken into lines no wider than `room` (a word too long for a line on its own is
+    broken where it must be); the person's own line breaks are kept."""
+    out: list[str] = []
+    for para in (text or "").split("\n"):
+        words, line = para.split(" "), ""
+        for word in words:
+            trial = f"{line} {word}" if line else word
+            if fm.horizontalAdvance(trial) <= room or not line:
+                line = trial
+            else:
+                out.append(line)
+                line = word
+            while fm.horizontalAdvance(line) > room and len(line) > 1:      # one word wider than the line
+                cut = len(line)
+                while cut > 1 and fm.horizontalAdvance(line[:cut]) > room:
+                    cut -= 1
+                out.append(line[:cut])
+                line = line[cut:]
+        out.append(line)
+    return out or [""]
+
+
 #: A picture sticker's width, in "sizes" (a layer's size is a part of the photo's short side: 0.01…0.8).
 PICTURE_SPAN = 3.0
 _pictures: dict[tuple[str, bool], QImage] = {}
@@ -167,6 +231,22 @@ class _Block:
     """A layer laid out for a w×h picture: its lines and the box they take, centred on the origin."""
 
     def __init__(self, layer: dict, w: float, h: float) -> None:
+        self.snap = bool(layer.get("snap"))
+        if self.snap:                           # Snapchat's caption: sized by the photo's width, the bar right across
+            self.px = max(2.0, SNAP_TEXT * w)
+            self.picture = None
+            self.font = QFont(snap_family())
+            self.font.setPixelSize(max(1, int(round(self.px))))
+            fm = QFontMetricsF(self.font)
+            self.lines = _snap_lines(str(layer.get("text") or ""), fm, max(10.0, w * (1 - 2 * SNAP_MARGIN)))
+            self.widths = [fm.horizontalAdvance(line) for line in self.lines]
+            self.ascent, self.height = fm.ascent(), fm.ascent() + fm.descent()
+            self.step = fm.lineSpacing()
+            self.w = float(w)
+            self.h = self.step * (len(self.lines) - 1) + self.height
+            self.pad_x, self.pad_y = 0.0, SNAP_PAD * w
+            self.align = "center"
+            return
         self.px = max(2.0, float(layer.get("size", 0.09)) * min(w, h))
         self.picture = picture(layer)
         if self.picture is not None:            # a picture sticker: its box is the picture's
@@ -209,6 +289,9 @@ class _Block:
 
 def _transform(layer: dict, w: float, h: float) -> QTransform:
     t = QTransform()
+    if layer.get("snap"):                       # a caption: always level and right across
+        t.translate(0.5 * w, float(layer.get("y", 0.5)) * h)
+        return t
     t.translate(float(layer.get("x", 0.5)) * w, float(layer.get("y", 0.5)) * h)
     t.rotate(float(layer.get("angle", 0.0)))
     return t
@@ -275,6 +358,20 @@ def paint(p: QPainter, layer: dict, w: float, h: float) -> None:
         p.restore()
         return
     if not any(line.strip() for line in b.lines):
+        return
+    if b.snap:
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        p.setTransform(_transform(layer, w, h), True)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, int(round(255 * SNAP_BAR))))
+        p.drawRect(b.box())
+        p.setPen(QColor(255, 255, 255))
+        p.setFont(b.font)
+        for i, line in enumerate(b.lines):
+            p.drawText(b.origin(i), line)
+        p.restore()
         return
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)

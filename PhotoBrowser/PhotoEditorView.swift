@@ -1588,13 +1588,22 @@ struct PhotoEditorView: View {
         var scale: CGFloat = 0.5               // width as a fraction of the base image width
         var rotation: Angle = .zero
         var image: UIImage?                    // cached render of the styled text
+        /// A Snapchat caption (`SnapCaption`): its bar right across the photo, white words in Public Sans. Only its
+        /// words change and it only moves up and down — `center.x` stays 0.5, `scale` 1, no turn.
+        var caption = false
     }
 
     private var textPanel: some View {
         let _ = TextRender.festiveReady                      // the festive fonts, registered before they're shown
         return VStack(spacing: 10) {
-            Button { addText() } label: {
-                Label("Add Text", systemImage: "plus.circle.fill").font(.subheadline.weight(.medium))
+            HStack(spacing: 18) {
+                Button { addText() } label: {
+                    Label("Add Text", systemImage: "plus.circle.fill").font(.subheadline.weight(.medium))
+                }
+                // Snapchat's classic caption: white words on a see-through black bar right across the photo.
+                Button { addCaption() } label: {
+                    Label("Snapchat Caption", systemImage: "text.below.photo").font(.subheadline.weight(.medium))
+                }
             }
             .tint(.white)
 
@@ -1616,7 +1625,21 @@ struct PhotoEditorView: View {
                 .padding(.horizontal)
             }
 
-            if let sel = texts.first(where: { $0.id == selectedText }) {
+            if let sel = texts.first(where: { $0.id == selectedText }), sel.caption {
+                // A caption looks only one way: its words, and where it sits (drag it up or down on the photo).
+                HStack(spacing: 10) {
+                    TextField("Type a caption", text: Binding(get: { sel.string },
+                                                              set: { v in updateText(sel.id) { $0.string = v } }),
+                              axis: .vertical)
+                        .lineLimit(1...4)
+                        .textFieldStyle(.roundedBorder)
+                    Button(role: .destructive) { deleteText(sel.id) } label: { Image(systemName: "trash") }
+                        .tint(.white)
+                }
+                .padding(.horizontal)
+                Text("Drag the caption up or down on the photo.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let sel = texts.first(where: { $0.id == selectedText }) {
                 TextField("Type text", text: Binding(get: { sel.string },
                                                      set: { v in updateText(sel.id) { $0.string = v } }))
                     .textFieldStyle(.roundedBorder).padding(.horizontal)
@@ -1689,8 +1712,22 @@ struct PhotoEditorView: View {
     }
 
     private func renderTextImage(_ t: TextOverlayItem) -> UIImage? {
-        TextRender.image(string: t.string, fontName: t.fontName, color: UIColor(t.color),
-                         bold: t.bold, italic: t.italic, effect: t.effect)
+        if t.caption {                                   // shown at a phone screen's width; saved at the photo's own
+            return SnapCaption.image(text: t.string, width: 1170)
+        }
+        return TextRender.image(string: t.string, fontName: t.fontName, color: UIColor(t.color),
+                                bold: t.bold, italic: t.italic, effect: t.effect)
+    }
+    private func addCaption() {
+        var t = TextOverlayItem()
+        t.caption = true
+        t.string = ""
+        t.fontName = "Public Sans"
+        t.scale = 1
+        t.center = CGPoint(x: 0.5, y: 0.5)
+        t.image = renderTextImage(t)
+        texts.append(t)
+        selectedText = t.id
     }
     private func addText() {
         var t = TextOverlayItem()
@@ -1722,6 +1759,11 @@ struct PhotoEditorView: View {
     /// Rendered text overlays as pipeline stickers (composited like image stickers on save).
     private func editTexts() -> [EditSticker] {
         texts.compactMap { t in
+            if t.caption {                                // drawn by the pipeline at the photo's own width
+                guard !t.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                return EditSticker(image: CIImage.empty(), center: CGPoint(x: 0.5, y: t.center.y), scale: 1,
+                                   rotation: 0, caption: t.string)
+            }
             guard let ui = t.image ?? renderTextImage(t), let ci = CIImage(image: ui) else { return nil }
             return EditSticker(image: ci, center: t.center, scale: Double(t.scale), rotation: t.rotation.radians)
         }
@@ -2794,6 +2836,9 @@ private struct TextOverlay: View {
             let pos = CGPoint(x: frame.minX + t.center.x * frame.width,
                               y: frame.minY + t.center.y * frame.height)
             let isSel = selected == t.id
+            if t.caption {
+                captionView(t, image: img, frame: frame, selected: isSel)
+            } else {
             Image(uiImage: img)
                 .resizable()
                 .frame(width: w, height: w / max(0.05, aspect))
@@ -2832,7 +2877,33 @@ private struct TextOverlay: View {
                         .onEnded { _ in baseRotation = nil }
                 )
                 .onTapGesture { selected = t.id }
+            }
         }
+    }
+
+    /// A Snapchat caption: its bar right across the photo, dragged up and down only (no pinch, no turn).
+    private func captionView(_ t: PhotoEditorView.TextOverlayItem, image img: UIImage, frame: CGRect,
+                             selected isSel: Bool) -> some View {
+        let h = frame.width * img.size.height / max(1, img.size.width)
+        return Image(uiImage: img)
+            .resizable()
+            .frame(width: frame.width, height: h)
+            .overlay { if isSel { Rectangle().stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
+            .contentShape(Rectangle())
+            .position(x: frame.midX, y: frame.minY + t.center.y * frame.height)
+            .gesture(
+                DragGesture()
+                    .onChanged { v in
+                        selected = t.id
+                        if dragStart == nil { dragStart = t.center }
+                        let start = dragStart ?? t.center
+                        guard frame.height > 0 else { return }
+                        update(t.id) { $0.center = CGPoint(x: 0.5,
+                                                           y: clamp01(start.y + v.translation.height / frame.height)) }
+                    }
+                    .onEnded { _ in dragStart = nil }
+            )
+            .onTapGesture { selected = t.id }
     }
 
     private func clamp01(_ v: CGFloat) -> CGFloat { min(max(v, 0), 1) }

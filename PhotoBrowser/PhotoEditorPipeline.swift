@@ -139,6 +139,17 @@ enum EditPipeline {
                 }
                 continue
             }
+            if let caption = s.caption {                  // a Snapchat caption: its bar drawn at this photo's width
+                guard !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      let ui = SnapCaption.image(text: caption, width: e.width), let cg = ui.cgImage else { continue }
+                let band = CIImage(cgImage: cg)
+                let midY = (1 - Double(s.center.y)) * Double(e.height) + Double(e.minY)   // top-left → bottom-left
+                let placed = band.transformed(by: CGAffineTransform(translationX: e.minX,
+                                                                    y: midY - Double(band.extent.height) / 2))
+                img = placed.applyingFilter("CISourceOverCompositing",
+                                            parameters: [kCIInputBackgroundImageKey: img]).cropped(to: e)
+                continue
+            }
             let se = s.image.extent
             guard se.width > 0, se.height > 0 else { continue }
             let scaleF = (s.scale * Double(e.width)) / Double(se.width)

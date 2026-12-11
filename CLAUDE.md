@@ -545,7 +545,11 @@ actions the app makes no network calls.
   iPhone `StickerMaker.swift` (`StickerRecipe`, `render` — Core Text outlines + path work + a Core Image edge; kept
   in Application Support/`myStickers.json`, the pickers' Mine part; never compiled); Mac `mac/sticker_pack.py`
   (packs, search, My Stickers — `saying_image` itself) and `mac/sticker_window.py` (picker + maker), a sticker being
-  a `photo_text` layer with a `sticker` key. The Mac build carries `PhotoBrowser/Stickers` and `Fonts`
+  a `photo_text` layer with a `sticker` key. **Snapchat captions** (both apps, `docs/photo-editor-capabilities.md` §14b): Text ▸ Snapchat
+  Caption — white words on a 60 % black bar right across the photo, in the bundled **Public Sans** (stand-in for
+  Snapchat's own face), moved up and down only; sized by the photo's width — iPhone `SnapCaption` (drawn at the saved
+  photo's own width in `stickerStage`, `EditSticker.caption`), Mac `photo_text` `SNAP_*` / `snap: True` — keep the
+  numbers in step. The Mac build carries `PhotoBrowser/Stickers` and `Fonts`
   (`--add-data … :stickers` / `:fonts`; `christmas_art.FONTS_AT` / `STICKERS_AT`). **Take both folders out before the app is ever
   given to anyone else; no other companies' characters or artwork go in.**
 - **Add from MEGA** — "Add from MEGA…" downloads the media inside a public

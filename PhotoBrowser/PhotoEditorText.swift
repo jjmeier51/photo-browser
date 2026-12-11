@@ -26,6 +26,54 @@ enum TextEffect: String, CaseIterable, Identifiable {
     static let festive: [TextEffect] = [.candyCane, .christmas, .holly, .snowy, .noel]
 }
 
+/// Snapchat's classic caption: white words, centred, in Public Sans (the open face that stands in for Snapchat's own
+/// caption font — bundled in `Fonts/`, registered with the festive fonts), on a see-through black bar right across the
+/// photo. Everything is a part of the photo's **width**, as Snapchat's is of the screen's: words about 18 pt on a
+/// 390-pt screen, the bar a line of them plus 8 pt above and below, black at 60 %. Long words wrap and the bar grows a
+/// line at a time. The same numbers draw it on the Mac (`mac/photo_text.py`, `SNAP_*`) — keep the two in step.
+enum SnapCaption {
+    static let textSize: CGFloat = 0.046     // the words' size
+    static let pad: CGFloat = 0.021          // bar above and below the words
+    static let margin: CGFloat = 0.035       // space kept at each side before a line wraps
+    static let bar: CGFloat = 0.6            // the bar's black, how solid
+    static let fontName = "PublicSans-Regular"
+
+    static func font(width: CGFloat) -> UIFont {
+        _ = TextRender.festiveReady                          // Public Sans is registered with the festive fonts
+        let size = max(2, textSize * width)
+        return UIFont(name: fontName, size: size) ?? UIFont(name: "HelveticaNeue", size: size)
+            ?? UIFont.systemFont(ofSize: size)
+    }
+
+    /// The caption's bar for a photo `width` pixels wide, `width` × its own height (nil for no width). An empty
+    /// caption is a bar one line high (so it shows while the words are being typed); the save leaves those out.
+    /// Standard range, like the pack stickers: on an HDR photo its white is ordinary white.
+    static func image(text: String, width: CGFloat) -> UIImage? {
+        guard width >= 10 else { return nil }
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        para.lineBreakMode = .byWordWrapping
+        let words = NSAttributedString(string: text.isEmpty ? " " : text,
+                                       attributes: [.font: font(width: width), .foregroundColor: UIColor.white,
+                                                    .paragraphStyle: para])
+        let room = width * (1 - 2 * margin)
+        let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        let textHeight = ceil(words.boundingRect(with: CGSize(width: room, height: .greatestFiniteMagnitude),
+                                                 options: options, context: nil).height)
+        let height = ceil(textHeight + 2 * pad * width)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        format.scale = 1
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { ctx in
+            UIColor.black.withAlphaComponent(bar).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            words.draw(with: CGRect(x: width * margin, y: pad * width, width: room, height: textHeight),
+                       options: options, context: nil)
+        }
+    }
+}
+
 enum TextRender {
     /// 50 fonts offered in the picker. `font(...)` falls back to the system font if a name is unavailable.
     static let fonts: [String] = [

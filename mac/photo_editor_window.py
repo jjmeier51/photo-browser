@@ -1363,6 +1363,10 @@ class EditorWindow(QDialog):
         add.setAutoDefault(False)
         add.clicked.connect(lambda: self.add_text())
         row.addWidget(add)
+        snap = _plain("Snapchat Caption", self.add_caption,
+                      "Snapchat's classic caption: white words on a see-through black bar right across the photo — "
+                      "drag it up or down")
+        row.addWidget(snap)
         self.sticker_btn = _plain("Sticker ▾", None, "Emoji as stickers — move, size and turn them like text")
         menu = QMenu(self.sticker_btn)
         holder = QWidget()
@@ -1580,6 +1584,15 @@ class EditorWindow(QDialog):
             self._sync_text(False)
             self.canvas.update()
 
+    def add_caption(self) -> None:
+        """A Snapchat caption (photo_text.caption_layer), its bar across the middle of the photo."""
+        self.begin()
+        self.edit.texts.append(photo_text.caption_layer("", y=0.5))
+        self.sel = len(self.edit.texts) - 1
+        self._sync_text()
+        self.canvas.update()
+        self.text_edit.setFocus()
+
     def _text_typed(self) -> None:
         layer = self._layer()
         if layer is None or self.text_edit.signalsBlocked():
@@ -1592,7 +1605,7 @@ class EditorWindow(QDialog):
         layer["text"] = self.text_edit.toPlainText()
         item = self.layer_list.item(self.sel)
         if item is not None:
-            item.setText(layer["text"].replace("\n", " ") or "(empty)")
+            item.setText(self._layer_name(layer))
         self.canvas.update()
         self._refresh()
 
@@ -1656,17 +1669,19 @@ class EditorWindow(QDialog):
             self.layer_list.blockSignals(True)
             self.layer_list.clear()
             for layer in self.edit.texts:
-                self.layer_list.addItem(str(layer.get("text") or "").replace("\n", " ") or "(empty)")
+                self.layer_list.addItem(self._layer_name(layer))
             self.layer_list.setCurrentRow(self.sel)
             self.layer_list.blockSignals(False)
         layer = self._layer()
         is_picture = layer is not None and bool(layer.get("sticker"))
+        is_caption = layer is not None and bool(layer.get("snap"))
         # A picture has no text styling — but it is sized, turned and faded like any layer, so those three
-        # sliders stay live and everything else in the box stands down.
+        # sliders stay live and everything else in the box stands down. A Snapchat caption looks only one way:
+        # just its words can be changed.
         self.text_box.setEnabled(layer is not None)
         live = {self.text_rows[k] for k in ("size", "angle", "opacity") if k in self.text_rows}
         for child in self.text_box.findChildren(QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly):
-            child.setEnabled(not is_picture or child in live)
+            child.setEnabled(child is self.text_edit if is_caption else (not is_picture or child in live))
         for b in self.text_actions:
             b.setEnabled(layer is not None)
         has_effects = False
@@ -1702,6 +1717,11 @@ class EditorWindow(QDialog):
         self.back_colour.show_current(layer.get("back_colour", ""))
         self.back_box.setCurrentIndex(max(0, self.back_box.findData(layer.get("back", ""))))
         self._refresh()
+
+    @staticmethod
+    def _layer_name(layer: dict) -> str:
+        words = str(layer.get("text") or "").replace("\n", " ")
+        return f"Caption: {words}" if layer.get("snap") else (words or "(empty)")
 
     def text_double_click(self, u: float, v: float) -> None:
         if not any(photo_text.hit(layer, 1000, 1000 * self._shown_ratio(), u * 1000, v * 1000 * self._shown_ratio())
@@ -2079,6 +2099,8 @@ class EditorWindow(QDialog):
 
     def _text_handle(self, layer: dict, c: Canvas) -> QPointF:
         t = c.target()
+        if layer.get("snap"):                  # a caption is never sized or turned: no handle anywhere near
+            return QPointF(-1e6, -1e6)
         return photo_text.outline(layer, t.width(), t.height())[2] + t.topLeft()
 
     def _text_at(self, pos: QPointF, c: Canvas) -> int:
@@ -2161,7 +2183,9 @@ class EditorWindow(QDialog):
                 self.begin()
                 d["begun"] = True
             t = c.target()
-            if kind == "text-move":
+            if kind == "text-move" and layer.get("snap"):       # a caption slides up and down, nothing else
+                layer["y"] = float(np.clip(v + d["dv"], 0.0, 1.0))
+            elif kind == "text-move":
                 layer["x"] = float(np.clip(u + d["du"], -0.2, 1.2))
                 layer["y"] = float(np.clip(v + d["dv"], -0.2, 1.2))
             else:
@@ -2291,9 +2315,10 @@ class EditorWindow(QDialog):
                 p.drawPolygon(poly)
                 p.setPen(QPen(QColor(255, 255, 255), 1.2, Qt.PenStyle.DashLine))
                 p.drawPolygon(poly)
-                p.setPen(QPen(QColor(0, 0, 0, 160), 1))
-                p.setBrush(ACCENT)
-                p.drawEllipse(poly[2], 7, 7)
+                if not layer.get("snap"):
+                    p.setPen(QPen(QColor(0, 0, 0, 160), 1))
+                    p.setBrush(ACCENT)
+                    p.drawEllipse(poly[2], 7, 7)
 
     # ------------------------------------------------------------------ loading
     def _load(self) -> None:

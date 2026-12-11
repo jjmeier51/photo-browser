@@ -16,6 +16,10 @@ struct EditSticker: Sendable {
     /// Set on the one "sticker" that is a Christmas frame: the pipeline draws that frame over the whole
     /// rendered photo, at the photo's own shape (`ChristmasArt.frameOverlay`), instead of placing `image`.
     var frameKey: String? = nil
+    /// Set on a Snapchat caption: its words. The pipeline draws the caption's bar at the rendered photo's own
+    /// width (`SnapCaption.image`), its middle `center.y` of the way down — sharp at any size, right across
+    /// even after a crop — instead of placing `image`.
+    var caption: String? = nil
 
     /// A Christmas frame as a pipeline sticker (it goes first, so placed stickers and text sit on top of it).
     static func frame(_ key: String) -> EditSticker {

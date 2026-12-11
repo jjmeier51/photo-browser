@@ -430,6 +430,30 @@ the HDR save path are detected on a clamped SDR copy so detection stays accurate
   (`TextRender.festiveTexts`) — and five new effects (20 in all): **Candy Cane** (striped letters),
   **Red & Green** (alternating letters), **Holly**, **Snowy**, **Noel** (gold in a deep‑red edge).
 
+### 14b. Snapchat captions (Dec 11, 2026)
+
+Text panel ▸ **Snapchat Caption** (both apps): Snapchat's classic caption — white words, centred, on a see‑through
+black bar right across the photo. Type the words (they wrap, and the bar grows a line at a time); drag the bar up or
+down. It is never sized, turned or styled: it looks only one way.
+
+- **Font**: Snapchat's caption face is its own and not licensable, so it is set in **Public Sans** — the open face
+  the font guides name as its stand‑in (SIL OFL 1.1; `Fonts/PublicSans-Regular.ttf`, licence appended to
+  `Fonts/FestiveFonts-Licenses.txt`). Registered with the festive fonts (`TextRender.festiveReady`); the Mac loads
+  it from the same folder (`photo_text.snap_family`). Helvetica Neue if it can't be had.
+- **Look, as parts of the photo's width** (Snapchat's are of the screen's: about 18 pt words on a 390‑pt screen, the
+  bar a line plus 8 pt above and below): words `0.046`, bar padding `0.021` above and below, `0.035` kept at each side
+  before a line wraps, black at **60 %**. iPhone `SnapCaption` (`PhotoEditorText.swift`), Mac `SNAP_*`
+  (`mac/photo_text.py`) — **keep the two in step**.
+- **iPhone**: a `TextOverlayItem` with `caption` — shown at a phone screen's width (1170 px) scaled to the preview,
+  dragged vertically only (`TextOverlay.captionView`); saved as an `EditSticker` with `caption` set, which the
+  pipeline's `stickerStage` draws **at the rendered photo's own width** (`SnapCaption.image`) — sharp at any size and
+  right across even after a crop. Standard range, like the pack stickers. An empty caption isn't saved.
+- **Mac**: a layer with `snap: True` (`photo_text.caption_layer`), laid out and painted by `_Block` / `paint` (the same
+  call for preview and save), level and centred whatever its `x` / `angle`; the window drags it up and down only, draws
+  no corner handle, and stands every style control down but the words (`add_caption`, `_layer_name` → "Caption: …").
+- Untried on an iPhone (nothing Swift is compiled here). The Mac's was drawn onto test pictures and saved through the
+  editor.
+
 ---
 
 ## 15. Save & export (`FR-SAVE-01`, partial `FR-SAVE-02`)
@@ -505,7 +529,7 @@ HDR retention, save‑time upscaling.
 | `MLInpainter.swift` | Optional CoreML (LaMa‑class) inpainting engine; no‑op unless a model is bundled |
 | `PhotoEditorCutout.swift` | subject mask (`VNGenerateForegroundInstanceMaskRequest`) |
 | `PhotoEditorSticker.swift` | `EditSticker`, HDR sticker decode + cutout |
-| `PhotoEditorText.swift` | `TextRender` (fonts incl. the bundled festive ones, 20 effects, Christmas greetings) |
+| `PhotoEditorText.swift` | `TextRender` (fonts incl. the bundled festive ones, 20 effects, Christmas greetings), `SnapCaption` (§14b) |
 | `ChristmasArt.swift` | **generated** (`mac/christmas_art.py --swift`): the Christmas stickers and frames, their drawing code and pickers |
 | `Fonts/` | the festive fonts and their licences |
 
