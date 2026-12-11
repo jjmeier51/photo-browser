@@ -57,6 +57,22 @@ QUIET_LIMIT = 45.0            # a browser read that isn't a check gives up after
 
 _PROFILE = None
 
+# Where tikwm.com's page is: loaded (its own page, not a check) and what its request answered (`_ASK_JS`).
+_STATE_JS = r"""JSON.stringify((() => {
+  const t = document.title || '', body = (document.body && document.body.innerText) || '';
+  const challenge = /Just a moment|security verification|Verify you are human|Attention Required|Checking your browser/i.test(t + ' ' + body.slice(0, 400))
+    || !!document.querySelector('#challenge-form, .cf-turnstile, #cf-chl-widget, [name="cf-turnstile-response"]');
+  return { ready: document.readyState === 'complete' && /(^|\.)tikwm\.com$/.test(location.hostname),
+           challenge: challenge, answer: window.__pbTikwm || null, text: body.slice(0, 300) };
+})())"""
+
+# The resolver's request asked by tikwm.com's own page, with the headers its pages send (same origin, its cookies).
+_ASK_JS = r"""(() => { window.__pbTikwm = null;
+  fetch(%s, { credentials: 'include', headers: { 'Accept': 'application/json, text/plain, */*', 'X-Requested-With': 'XMLHttpRequest' } })
+    .then((r) => r.text().then((b) => { window.__pbTikwm = { status: r.status, body: b }; }))
+    .catch((e) => { window.__pbTikwm = { status: 0, body: String(e) }; });
+  return true; })()"""
+
 
 def profile():
     """A lasting browser profile for tikwm.com, so its clearance survives restarts."""
@@ -183,9 +199,30 @@ class TikTokWindow(QMainWindow):
         return holder.get("json"), cookie, self.agent
 
     def _browse(self, url: str, holder: dict, done: threading.Event) -> None:
+        """The resolver's request made **from tikwm.com's own page**, as its site makes it: the page is opened (any
+        check is answered there by the person), then the same address is asked by the page's own `fetch` with the
+        headers tikwm's pages send. (Until Dec 11 the API address was opened as a page itself: a navigation can't
+        carry those headers, and after the check tikwm answered it with an empty 403 — "Access … was denied".)"""
         started = time.monotonic()
         holder["shown"] = False
-        self.view.load(QUrl(url))
+        holder["asked"] = False
+        here = self.view.page().url()
+        if not (here.host().endswith("tikwm.com") and here.path() in ("", "/")):
+            self.view.load(QUrl(tt.API_BASE + "/"))
+        parts = QUrl(url)
+        target = parts.path() + ("?" + parts.query() if parts.query() else "")
+
+        def show_check(waited: float) -> None:
+            if holder["shown"] or waited <= CHECK_AFTER:
+                return
+            holder["shown"] = True
+            self.resolver.waiting_for_person = True
+            self.view.setVisible(True)
+            self.resize(max(self.width(), 900), max(self.height(), 860))
+            self._say("tikwm.com — the service that lists a profile's videos — wants a quick check that "
+                      "a person is here. Answer it in the page below; the download then carries on by itself.")
+            self._log("   the resolver is asking for a check — answer it in the page below")
+            self.raise_()
 
         def poll() -> None:
             if done.is_set():
@@ -198,34 +235,41 @@ class TikTokWindow(QMainWindow):
                 self._browse_end(holder, done, None)
                 return
 
-            def got(text) -> None:
+            def got(raw) -> None:
                 if done.is_set():
                     return
-                obj = None
-                if isinstance(text, str) and text.lstrip().startswith("{"):
-                    try:
-                        obj = json.loads(text)
-                    except ValueError:
-                        obj = None
-                if isinstance(obj, dict):
-                    self._browse_end(holder, done, obj)
+                try:
+                    st = json.loads(raw) if isinstance(raw, str) else {}
+                except ValueError:
+                    st = {}
+                holder["text"] = str(st.get("text") or "")
+                answer = st.get("answer")
+                if isinstance(answer, dict):
+                    status, body = int(answer.get("status") or 0), str(answer.get("body") or "")
+                    obj = None
+                    if body.lstrip().startswith("{"):
+                        try:
+                            obj = json.loads(body)
+                        except ValueError:
+                            obj = None
+                    if isinstance(obj, dict):
+                        self._browse_end(holder, done, obj)
+                        return
+                    # tikwm refused even its own page's request: nothing in the browser will change that now.
+                    why = (f"tikwm.com turned the request down from its own page too (HTTP {status or '—'})"
+                           + (" — it may be limiting this connection for a while; try again later" if status in (403, 429)
+                              else ""))
+                    self.resolver.refused = why
+                    self._log("   " + why)
+                    self._browse_end(holder, done, None)
                     return
-                holder["text"] = text if isinstance(text, str) else ""
-                # Whatever the page is by now — Cloudflare's check ("Performing security verification", "Verify you
-                # are human", a box with no words), an error — it isn't the answer, so the person is shown it to
-                # answer themselves. (Only pages with certain words were shown before; Cloudflare's newer wording
-                # matched none, and the run gave up in silence after a minute — Nov 18.)
-                if not holder["shown"] and waited > CHECK_AFTER:
-                    holder["shown"] = True
-                    self.resolver.waiting_for_person = True
-                    self.view.setVisible(True)
-                    self.resize(max(self.width(), 900), max(self.height(), 860))
-                    self._say("tikwm.com — the service that lists a profile's videos — wants a quick check that "
-                              "a person is here. Answer it in the page below; the download then carries on by itself.")
-                    self._log("   the resolver is asking for a check — answer it in the page below")
-                    self.raise_()
+                if st.get("ready") and not st.get("challenge") and not holder["asked"]:
+                    holder["asked"] = True
+                    self.view.page().runJavaScript(_ASK_JS % json.dumps(target), 0)
+                elif st.get("challenge") or not st.get("ready"):
+                    show_check(waited)
                 QTimer.singleShot(700, poll)
-            self.view.page().runJavaScript("document.body ? document.body.innerText : ''", 0, got)
+            self.view.page().runJavaScript(_STATE_JS, 0, got)
         QTimer.singleShot(900, poll)
 
     def _browse_end(self, holder: dict, done: threading.Event, obj) -> None:

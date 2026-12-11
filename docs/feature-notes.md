@@ -7073,6 +7073,18 @@ Tested against a stand-in tikwm (80 posts: slideshows, SD-only posts, every 5th 
 that blocks plain requests until a browser has run its challenge): recognition by all three rules, the run,
 record and likes; the window offscreen incl. the browser fallback. Not run against the real tikwm from here.
 
+
+**Dec 11 — "Access to www.tikwm.com was denied … HTTP ERROR 403" after the check.** The browser fallback opened the
+API address itself as a page (`view.load(…/api/user/posts?…)`): a navigation can't carry the headers tikwm's own
+pages send with that request (`X-Requested-With`, its `Origin`), and after Cloudflare's check tikwm answered the
+bare navigation with an empty 403, which Chromium draws as that message. Now `_browse` opens **tikwm.com's own page**
+(the person answers any check there), then asks the same address **from that page** with its `fetch` and those
+headers (`_STATE_JS`, `_ASK_JS`) — the request the plain path makes, carried by the browser that passed the check.
+If tikwm refuses even that, it is said once ("turned the request down from its own page too … try again later",
+`Resolver.refused`) and the listing stops — nothing tries to get past it. Tested against a pretend tikwm only (one
+that 403s a navigation and answers the page's request; one that refuses both). The iPhone's
+`TikTokWebFetcher.swift` still opens the API address as a page.
+
 ### 7.4a MPEG-TS → MP4 — `TSRemuxer.swift`
 
 **iOS cannot play a `.ts` file.** AVFoundation has no file-level MPEG-2 transport-stream demuxer

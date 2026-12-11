@@ -443,6 +443,7 @@ class Resolver:
         self.agent = ""                 # …and the User-Agent it was issued to (they only work together)
         self.blocked_with_clearance = 0
         self.waiting_for_person = False
+        self.refused = ""               # set by the browser when tikwm refused even its own page's request
         self._last = 0.0                # when the last request went out (`pace`)
         self.clock = time.monotonic
 
@@ -511,6 +512,7 @@ class Resolver:
         else:
             blocked = True
         if blocked and self.browser is not None and not self.stop():
+            self.refused = ""
             obj, cookie, agent = self.browser(self.url(path, query, API_BASE))
             if cookie:
                 self.cookie, self.agent = cookie, agent or self.agent
@@ -518,6 +520,8 @@ class Resolver:
                 if _int(obj.get("code")) == 0 and isinstance(obj.get("data"), dict):
                     return obj["data"], None
                 reason = f"resolver busy ({obj.get('msg') or 'code ' + str(_int(obj.get('code')))})"
+            elif self.refused:
+                reason = self.refused
             elif self.waiting_for_person:
                 reason = "tikwm.com is asking for a quick check that a person is here"
         return None, reason
