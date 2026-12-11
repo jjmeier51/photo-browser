@@ -683,7 +683,8 @@ def install(win, sf) -> None:
         "into “Nebraska Volleyball” at the top of the drive, tagged “volleyball”")
     act(dl, "Download Caitlin Clark Photos…",
         lambda: sf.open_caitlin_clark(folder_target() or pane().location, win), None, None,
-        "Every Caitlin Clark gallery on the app's list — Iowa 2020–2024, the Fever, Team USA — each photo at its "
+        "Caitlin Clark galleries confirmed to hold high-res photos of her — Iowa 2020–2024, the Fever, Team USA, off "
+        "the court — each photo at its "
         "highest resolution into “Caitlin Clark” at the top of the drive, tagged “caitlin clark”")
 
     # -- Window

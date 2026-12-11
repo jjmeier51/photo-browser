@@ -6266,15 +6266,22 @@ the earlier window test passes unchanged. Not run against the real sites.
 **Asked for:** "Similar to the Nebraska Volleyball functionality, can you do deep research and locate high-res Iowa
 Hawkeyes and Indiana Fever photo galleries that feature Caitlin Clark?"
 
-**The list** — `mac/caitlin_clark_galleries.json`, 742 galleries, same format as Nebraska's, groups `iowa` (116, Iowa
-Athletics' own, Oct 2020 – Mar 9 2024), `opponent` (14), `media` (355: the Iowa papers in her four seasons, plus the
-jersey retirement and later Iowa events), `fever` (250, May 2024 – Oct 2026), `usa` (7, the 2026 FIBA World Cup).
-651 are `confirmed` — each page was fetched and read by the downloader's own reader and its photos counted (25,721
-photos in all) — 38 `without` (a Fever game she didn't play: ESPN's game log for her against the Fever's full
-schedule, a gallery on or the day after a game she sat out; a gallery whose own title is about her is kept), 40 `seen`
-(found by search; the site turns a plain look away — On3 answers 403, a few Daily Iowan pages hit Cloudflare), 11
-`index` (the page answers but builds its photos by script), 2 `dead`. Nine Fever pages about other players or things
-were left off by hand (`NOT_HERS` in the build script).
+**The list** — `mac/caitlin_clark_galleries.json`. **Only galleries with confirmed, high-res photos of her** (Dec 11,
+asked: "I only want the galleries if they have confirmed high-res photos of Caitlin Clark"; "also check for off the
+court photo galleries … but they must be high res"): 410 galleries, 14,548 photos. Each gallery was read photo by photo
+with its captions — Gannett's from the page's `ImageObject` data, Iowa's and the opponents' from the gallery store, the
+Daily Iowan's from its media library, the rest from the page — and kept only when **captions name her** (`clark`: how
+many; `"title"` for a captionless gallery whose own title names her — one gallery) **and her photos measure ≥ 1920 px on
+the long side** (`px`: the largest of two of her photos, measured from the start of each file as the downloader would
+fetch it). Groups: `iowa` 96 (median 2500 px), `media` 83 (Hawk Central, SI — 4212 px), `fever` 202 (IndyStar, Hawk
+Central, AJC, USA Today — 4908 px), `usa` 3, `off` 26 (off the court: media days, the food pantry event, John Deere and
+golf outings, the WNBA Draft, the backpack giveaway, the jersey retirement ceremony, the Gatorade shoot, the Dowling
+Catholic Hall of Fame, the Pacers guest-photographer night, the signature shoe and its pop-up shop, the Chiefs game with
+Taylor Swift — 5536 px). 37 Fever galleries of games she sat out are kept (`sat_out`) because their captions name her.
+**Left out**: 210 too small (all of The Gazette, ~1750 px, and the Daily Iowan, 1500 px; Fieldhouse Files' 1000-px
+uploads), 73 whose captions never name her (opponents' sites caption their own players), 70 unreadable (On3 refuses
+any plain look; a few pages failed), her high-school playing galleries and nine Fever pages about others. To loosen the
+size rule, change `HIGH` in the build and rerun it — the measurements are kept per gallery.
 
 **How it was found** (enumerated where a source publishes an index, searched where it doesn't):
 
@@ -6294,7 +6301,7 @@ feed are a collection's (Nebraska's own values unchanged — its settings keys s
 feed box only when it has feeds. Menus: File ▸ Download ▸ and a folder's Download ▸ **Download Caitlin Clark
 Photos…** (`open_caitlin_clark` → `open_gallery_collection`). Not Her updates the record of the collection the folder is in.
 
-**Tested.** The readers against every listed page (the counts above). Real photos through the engine: Iowa's gallery
+**Tested.** Every gallery's captions and two of her photos' real sizes (above). Real photos through the engine: Iowa's gallery
 store (2500×1406, camera capture time and caption), the Daily Iowan (1500×1000 Canon EOS R5 originals with capture
 times and captions), Fieldhouse Files (the uploaded 1000-px originals), the Gazette (1763-px previews). Both windows
 opened offscreen: Nebraska's unchanged (413 galleries, 7,736 photos named), Clark's five groups. **Not run as a whole**;

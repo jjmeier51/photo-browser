@@ -1135,8 +1135,9 @@ def open_nebraska_volleyball(near: str | None = None, parent: QWidget | None = N
 
 def open_caitlin_clark(near: str | None = None, parent: QWidget | None = None) -> None:
     """Download ▸ "Download Caitlin Clark Photos…": the same engine and window over caitlin_clark_galleries.json —
-    Iowa Athletics' galleries from her four seasons, opponents', the Iowa papers', the Indiana Fever's (2024 on) and
-    Team USA's — into `Caitlin Clark` at the top of the drive, tagged "caitlin clark"."""
+    only galleries whose captions name her and whose photos of her measure 1920 px or more: Iowa Athletics' from her
+    four seasons, Hawk Central's and SI's, the Indiana Fever's (2024 on), Team USA's and off-the-court events — into
+    `Caitlin Clark` at the top of the drive, tagged "caitlin clark"."""
     import nebraska_volleyball as nv
     open_gallery_collection(nv.CLARK, near, parent)
 

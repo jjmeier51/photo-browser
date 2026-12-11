@@ -97,9 +97,8 @@ NEBRASKA = Collection(
     "nebraska", feed_group="nebraska", feed_name="Nebraska's site")
 CLARK = Collection(
     "clark", "Caitlin Clark", "Caitlin Clark", "caitlin clark", ".caitlin-clark.json", "caitlin_clark_galleries.json",
-    (("iowa", "Iowa Athletics — hawkeyesports.com (Iowa, 2020–2024)"), ("opponent", "Opponents' official galleries"),
-     ("media", "Newspapers — Iowa years, jersey retirement, later Iowa events"), ("fever", "Indiana Fever (2024 on)"),
-     ("usa", "Team USA")),
+    (("iowa", "Iowa Athletics — hawkeyesports.com (Iowa, 2020–2024)"), ("media", "Newspapers — Iowa games"), ("fever", "Indiana Fever games (2024 on)"), ("usa", "Team USA"),
+     ("off", "Off the court — events, signings, appearances, media days")),
     "iowa")
 COLLECTIONS = {c.key: c for c in (NEBRASKA, CLARK)}
 
