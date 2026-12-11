@@ -681,6 +681,10 @@ def install(win, sf) -> None:
         lambda: sf.open_nebraska_volleyball(folder_target() or pane().location, win), None, None,
         "Every Nebraska volleyball gallery on the app's list, 2023–2026 — each photo at its highest resolution "
         "into “Nebraska Volleyball” at the top of the drive, tagged “volleyball”")
+    act(dl, "Download Caitlin Clark Photos…",
+        lambda: sf.open_caitlin_clark(folder_target() or pane().location, win), None, None,
+        "Every Caitlin Clark gallery on the app's list — Iowa 2020–2024, the Fever, Team USA — each photo at its "
+        "highest resolution into “Caitlin Clark” at the top of the drive, tagged “caitlin clark”")
 
     # -- Window
     w = each("Window")

@@ -31,6 +31,13 @@ never re-encoded.
 site carry both). Only where one is missing is it written (ExifTool): the date of the match from the list, else the
 gallery's own publishing date; the caption the gallery gave that photo. File dates follow the capture date.
 
+**Collections.** The same engine and window run any list of galleries (`Collection`): Nebraska Volleyball
+(`NEBRASKA`) and Caitlin Clark (`CLARK` — `caitlin_clark_galleries.json`: Iowa 2020–2024, the Fever, Team USA, into
+`Caitlin Clark`, tagged "caitlin clark"). A collection names its folder, tag, record, list file and groups; a list's
+`without` galleries (games she didn't play) are left out unless asked for. Student papers on SNO's WordPress
+(the Daily Iowan) show one slide of a slideshow and name the rest by media id (`media_ids`) — those come from the
+site's own media API (`wp_photos`: the uploaded original before WordPress's "-scaled" copy).
+
 **The record** is `.nebraska-volleyball.json` in the folder: which photo (by its original's address) is which file,
 and which galleries were read to the end — a second run fetches only what's new, and nothing is ever overwritten.
 """
@@ -59,21 +66,52 @@ import net_fetch
 import simpcity as sc
 import social
 
-FOLDER_NAME = "Nebraska Volleyball"
-TAG = "volleyball"
-RECORD = ".nebraska-volleyball.json"
+@dataclass(frozen=True)
+class Collection:
+    """One list of galleries and where it goes: its folder at the top of the drive, its tag, its record, its list
+    file and the groups the list is sorted into. The engine and the window are the same for every collection."""
+    key: str                  # settings and window names ("nebraska", "clark")
+    title: str                # "Nebraska Volleyball"
+    folder: str               # the folder's name at the top of the drive
+    tag: str
+    record: str               # the record file in that folder
+    list_file: str            # the gallery list, beside this file (and in the built app's Resources)
+    groups: tuple             # (key, name) in the window's order
+    open_group: str           # the group shown opened at first
+    feed_group: str = ""      # the group "Look for galleries newer than the list" adds to ("" — the list has no feeds)
+    feed_name: str = ""       # whose site that asks ("Nebraska's site")
+
+    def list_path(self) -> Path:
+        here = Path(__file__).resolve().parent
+        for base in (Path(getattr(sys, "_MEIPASS", here)), here):
+            if (base / self.list_file).is_file():
+                return base / self.list_file
+        return here / self.list_file
+
+
+NEBRASKA = Collection(
+    "nebraska", "Nebraska Volleyball", "Nebraska Volleyball", "volleyball", ".nebraska-volleyball.json",
+    "nebraska_volleyball_galleries.json",
+    (("nebraska", "Nebraska Athletics — huskers.com"), ("opponent", "Opponents' official galleries"),
+     ("archive", "University photo archive"), ("media", "Newspapers and other media")),
+    "nebraska", feed_group="nebraska", feed_name="Nebraska's site")
+CLARK = Collection(
+    "clark", "Caitlin Clark", "Caitlin Clark", "caitlin clark", ".caitlin-clark.json", "caitlin_clark_galleries.json",
+    (("iowa", "Iowa Athletics — hawkeyesports.com (Iowa, 2020–2024)"), ("opponent", "Opponents' official galleries"),
+     ("media", "Newspapers — Iowa years, jersey retirement, later Iowa events"), ("fever", "Indiana Fever (2024 on)"),
+     ("usa", "Team USA")),
+    "iowa")
+COLLECTIONS = {c.key: c for c in (NEBRASKA, CLARK)}
+
+# Nebraska's names, as they were before there were collections (other modules use them)
+FOLDER_NAME, TAG, RECORD, GROUPS = NEBRASKA.folder, NEBRASKA.tag, NEBRASKA.record, list(NEBRASKA.groups)
+
+
 def _list_file() -> Path:
-    """The gallery list: beside this file, or in the built app's Resources (`build_app.sh` adds it there)."""
-    here = Path(__file__).resolve().parent
-    for base in (Path(getattr(sys, "_MEIPASS", here)), here):
-        if (base / "nebraska_volleyball_galleries.json").is_file():
-            return base / "nebraska_volleyball_galleries.json"
-    return here / "nebraska_volleyball_galleries.json"
+    return NEBRASKA.list_path()
 
 
 LIST = _list_file()
-GROUPS = [("nebraska", "Nebraska Athletics — huskers.com"), ("opponent", "Opponents' official galleries"),
-          ("archive", "University photo archive"), ("media", "Newspapers and other media")]
 ARCHIVE = "ucommphotos.unl.edu"
 
 # Said plainly: who is asking. (A site that refuses this is read in the window's browser instead.)
@@ -86,7 +124,7 @@ BROWSERS = 3          # the window's browsers — one per gallery being read, fo
 SMALL = 420           # a picture whose long side is under this is a thumbnail, not a gallery photo
 LOW_DISK = 600 << 20
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".heic", ".tif", ".tiff")
-JUNK = re.compile(r"logo|icon|sprite|avatar|favicon|placeholder|spacer|blank\.|/ads?/|pixel|badge|sponsor|"
+JUNK = re.compile(r"logo|icon|sprite|avatar|favicon|placeholder|spacer|blank\.|/ads?/|pixel|badge|sponsor|post_preview|"
                   r"headshot|/flags?/|emoji|gravatar", re.I)
 SIZE_KEYS = {"resize", "width", "w", "height", "h", "fit", "crop", "quality", "q", "order", "auto", "format", "fm",
              "itok", "strip", "zoom", "dpr", "mode", "scale", "size", "type"}
@@ -119,7 +157,7 @@ class Gallery:
     def stem(self) -> str:
         """What its photos are called before their number: "2023-08-25 Utah State - Huskers"."""
         event = re.sub(r"\s+", " ", re.sub(r"[\\/:*?\"<>|]", " ", self.event)).strip(" .")[:60].strip()
-        parts = [self.date or "Undated", event or "Nebraska Volleyball"]
+        parts = [self.date or "Undated", event or "Photos"]
         return net_fetch.safe_name(f"{' '.join(parts)} - {self.outlet or self.host}", 180)
 
 
@@ -128,17 +166,19 @@ def host_of(url: str) -> str:
     return h[4:] if h.startswith("www.") else h
 
 
-def load_list(path: str | os.PathLike | None = None) -> tuple[list[Gallery], dict]:
-    with open(path or _list_file(), encoding="utf-8") as f:
+def load_list(path: str | os.PathLike | None = None, coll: Collection = None) -> tuple[list[Gallery], dict]:
+    with open(path or (coll or NEBRASKA).list_path(), encoding="utf-8") as f:
         doc = json.load(f)
     keep = Gallery.__dataclass_fields__
     return [Gallery(**{k: v for k, v in g.items() if k in keep}) for g in doc.get("galleries", [])], doc
 
 
-def home(near: str | None = None, remembered: str = "", volumes: str = "/Volumes") -> str:
-    """The Nebraska Volleyball folder: the one `near` is (or is inside), else `Nebraska Volleyball` at the top of
-    the drive `near` is on, else a plugged-in drive's, else the last one used. "" when there's nothing to go by."""
+def home(near: str | None = None, remembered: str = "", volumes: str = "/Volumes", name: str = FOLDER_NAME) -> str:
+    """A collection's folder (`name`, Nebraska Volleyball's by default): the one `near` is (or is inside), else `name`
+    at the top of the drive `near` is on, else a plugged-in drive's, else the last one used. "" when there's
+    nothing to go by."""
     import spare_folders
+    FOLDER_NAME = name                                          # noqa: N806 — the name below is this collection's
     here = ""
     if near:
         p = Path(near)
@@ -194,6 +234,9 @@ def bare(url: str) -> str:
     src = imgproxy_source(url)
     if src:
         return src
+    m = re.search(r"/image/fetch/(?:[^/]*/)*?(https?(?::|%3A)(?:/|%2F).+)$", url, re.I)
+    if m and re.match(r"https?://\S+$", unquote(m.group(1))):     # a fetching resizer (Substack's, Cloudinary's
+        return unquote(m.group(1))                                  # "fetch"): the original it names, encoded last
     p = urlsplit(url)
     path = p.path
     if "/image/upload/" in path:                                   # …/image/upload/<transform>/<transform>/<file>
@@ -300,6 +343,7 @@ class Found:
     photos: list[Photo] = field(default_factory=list)
     published: float = 0.0
     slugs: list[str] = field(default_factory=list)     # galleries the page names on its own site (read next)
+    media_ids: list[str] = field(default_factory=list) # a WordPress slideshow's photos, by media id (read next)
     how: str = ""
 
 
@@ -534,6 +578,36 @@ def answer_photos(answers: list[dict]) -> list[Photo]:
     return out
 
 
+def media_ids(page: str) -> list[str]:
+    """The photos of a slideshow on a student paper's WordPress site (SNO: `data-photo-ids='174569,174570,…'`), by
+    their media ids, in order. The page shows the first slide only; the site's own media API names every one's file."""
+    out: list[str] = []
+    for ids in re.findall(r"""data-photo-ids\s*=\s*['"]([\d,\s]+)['"]""", page):
+        for i in re.findall(r"\d+", ids):
+            if i not in out:
+                out.append(i)
+    return out
+
+
+def wp_photos(rows: list) -> list[Photo]:
+    """WordPress media records (`/wp-json/wp/v2/media`) as photos: the original upload first — WordPress keeps a
+    large upload's own file beside its "-scaled" copy (`media_details.original_image`) — with its caption."""
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        src = r.get("source_url") if isinstance(r, dict) else None
+        if not isinstance(src, str) or not src.startswith("http"):
+            continue
+        caption = text_of(str((r.get("caption") or {}).get("rendered") or "")) or clean_caption(r.get("alt_text"))
+        details = r.get("media_details") if isinstance(r.get("media_details"), dict) else {}
+        original = details.get("original_image")
+        tries = [src]
+        if isinstance(original, str) and original and "/" not in original:
+            tries.insert(0, src.rsplit("/", 1)[0] + "/" + original)
+        out.append(Photo(key=identity(src), tries=list(dict.fromkeys(tries)), caption=caption,
+                         listed=int(details.get("width") or 0)))
+    return out
+
+
 def read_page(url: str, page: str, answers: list[dict] | None = None) -> Found:
     """What a gallery page holds, by the first way that finds something (module notes)."""
     found = Found(published=published_of(page))
@@ -541,6 +615,11 @@ def read_page(url: str, page: str, answers: list[dict] | None = None) -> Found:
     if found.slugs:
         found.how = "the site's gallery"
         return found
+    found.media_ids = media_ids(page)
+    if len(found.media_ids) >= 3:
+        found.how = "the paper's photo library"
+        return found
+    found.media_ids = []
     root = nuxt_root(page)
     ways = (("the article's own photos", lambda: embedded_photos(root) if root is not None else []),
             ("the page's gallery data", lambda: ld_photos(page)),
@@ -606,9 +685,9 @@ def shoot_day(title: str) -> str:
 class Record:
     """`.nebraska-volleyball.json` in the folder: photo → file, and the galleries read to the end."""
 
-    def __init__(self, folder: str | os.PathLike) -> None:
+    def __init__(self, folder: str | os.PathLike, name: str = RECORD) -> None:
         self.folder = Path(folder)
-        self.path = self.folder / RECORD
+        self.path = self.folder / name
         doc, _how = net_fetch.load_json(self.path)
         self.doc = doc if isinstance(doc, dict) else {}
         self.doc.setdefault("photos", {})
@@ -722,6 +801,7 @@ def measure(path: str) -> tuple[int, int, str]:
 class Options:
     groups: set = field(default_factory=lambda: {k for k, _ in GROUPS})
     dead: bool = False        # also try the links the list calls dead
+    without: bool = False     # also the galleries the list marks "without" (games the person didn't play)
     again: bool = False       # go through galleries already read to the end
 
 
@@ -759,14 +839,15 @@ class Run:
 
     def __init__(self, folder: str, opts: Options, browser: Browser | None = None,
                  on: Callable[..., None] | None = None, stop: Callable[[], bool] | None = None,
-                 list_doc: dict | None = None) -> None:
+                 list_doc: dict | None = None, coll: Collection = NEBRASKA) -> None:
         self.folder = Path(folder)
+        self.coll = coll
         self.opts = opts
         self.browser = browser
         self.on = on or (lambda what, **facts: None)
         self.stop = stop or (lambda: False)
         self.list_doc = list_doc or {}
-        self.record = Record(folder)
+        self.record = Record(folder, coll.record)
         self.walled: set[str] = set()          # sites that refused a plain request: straight to the browser
         self.last: dict[str, float] = {}
         self.lock = threading.Lock()
@@ -777,7 +858,7 @@ class Run:
         # one ExifTool per gallery at work: dates and captions are written for every photo, and a single session
         # would make three galleries take turns there
         self.tool = sc.ExifPool(path, size=self.parallel) if path else None
-        self.tmp = tempfile.mkdtemp(prefix="nebraska-volleyball-")
+        self.tmp = tempfile.mkdtemp(prefix=f"{coll.key}-galleries-")
         self.saved_at = time.monotonic()
 
     def close(self) -> None:
@@ -822,6 +903,11 @@ class Run:
         return page, answers, ("" if page else bwhy or why or "the page didn't load"), True
 
     def _json(self, url: str, referer: str) -> tuple[dict | None, str]:
+        doc, why = self._data(url, referer)
+        return (doc, "") if isinstance(doc, dict) else (None, why or "the site's answer wasn't data")
+
+    def _data(self, url: str, referer: str):
+        """Any JSON answer (an object or a list), or (None, why)."""
         body, why = (None, "") if host_of(url) in self.walled else self._plain(url, referer)
         if body is None and self.browser and (host_of(url) in self.walled or REFUSED.search(why)):
             self.walled.add(host_of(url))
@@ -833,7 +919,7 @@ class Run:
             doc = json.loads(body.decode("utf-8", "replace"))
         except ValueError:
             return None, "the site's answer wasn't data"
-        return (doc, "") if isinstance(doc, dict) else (None, "the site's answer wasn't data")
+        return (doc, "") if isinstance(doc, (dict, list)) else (None, "the site's answer wasn't data")
 
     # -- reading
 
@@ -845,7 +931,7 @@ class Run:
         if not page:
             return [], 0.0, "", why
         found = read_page(g.url, page, answers)
-        if not found.photos and not found.slugs and not shown and self.browser:
+        if not found.photos and not found.slugs and not found.media_ids and not shown and self.browser:
             page2, answers2, _why2, _ = self._page(g.url, shown=True)      # built by script: look at it as shown
             if page2:
                 later = read_page(g.url, page2, answers2)
@@ -864,6 +950,19 @@ class Run:
                 meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
                 last = int(meta.get("last_page") or 1)
                 n += 1
+        if found.media_ids:
+            parts = urlsplit(g.url)
+            for i in range(0, len(found.media_ids), 100):
+                if self.stop():
+                    break
+                chunk = ",".join(found.media_ids[i:i + 100])
+                rows, why = self._data(f"{parts.scheme}://{parts.netloc}/wp-json/wp/v2/media?include={chunk}"
+                                       f"&orderby=include&per_page=100", g.url)
+                if rows is None:
+                    if not photos:
+                        return [], found.published, found.how, why
+                    break
+                photos += [p for p in wp_photos(rows) if p.key not in {q.key for q in photos}]
         if not photos:
             return [], found.published, found.how, "no photos were found on its page"
         return photos, found.published, found.how, ""
@@ -1061,7 +1160,8 @@ def _unlink(path: str) -> None:
 
 
 def chosen(galleries: list[Gallery], opts: Options) -> list[Gallery]:
-    return [g for g in galleries if g.group in opts.groups and (opts.dead or g.status != "dead")]
+    return [g for g in galleries if g.group in opts.groups and (opts.dead or g.status != "dead")
+            and (opts.without or g.status != "without")]
 
 
 # ----------------------------------------------------------------------------- galleries newer than the list

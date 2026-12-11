@@ -887,6 +887,13 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCitySe
   been seen. §7.4k. **Three galleries at once** (`GALLERIES`, `Run.run`'s pool; pacing stays per host across all of
   them — never per worker), an `ExifPool` (one session per worker), `Record.saving`; the window's **up to three
   browsers** are `_Slot`s fed from one queue (`_dispatch`), downloads matched to the slot by their page — §7.4k-2.
+- **Caitlin Clark photos (Mac, §7.4k-3)** — File ▸ Download ▸ / a folder's Download ▸ **Download Caitlin Clark
+  Photos…**: the Nebraska engine and window run as **collections** (`nebraska_volleyball.Collection`: `NEBRASKA`,
+  `CLARK` — folder, tag, record, list file, groups; Nebraska's values and settings keys unchanged) over
+  `mac/caitlin_clark_galleries.json` (742 galleries: Iowa 2020–24, opponents, the Iowa papers, the Fever 2024–26, Team
+  USA; `without` = a Fever game she didn't play, skipped unless asked) into `Caitlin Clark`, tagged "caitlin clark".
+  SNO WordPress slideshows are read by media id through the site's media API (`media_ids`, `wp_photos`); Substack's
+  resizer is unwrapped by `bare`. Hawk Central / IndyStar refuse plain requests — read in the window's browser.
 - **WeAreHairy in Photo Browser for Mac** (Mac only) — right-click a folder ▸ Download ▸ Download from WeAreHairy…
   (`mac/wearehairy_downloader.py`, `mac/wearehairy.py`): a model's photo sets and movies from the person's own
   membership. **A browser they sign in to themselves; every file by that browser's own download** (the Fanfix rules:

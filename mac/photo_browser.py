@@ -1121,7 +1121,7 @@ def open_wearehairy(folder: str, parent: QWidget | None = None) -> None:
     win.show()
 
 
-_NEBRASKA_WINDOWS: list = []
+_GALLERY_WINDOWS: dict[str, list] = {}           # a gallery collection's key → its window (one at a time)
 
 
 def open_nebraska_volleyball(near: str | None = None, parent: QWidget | None = None) -> None:
@@ -1129,32 +1129,45 @@ def open_nebraska_volleyball(near: str | None = None, parent: QWidget | None = N
     (nebraska_volleyball_galleries.json — Nebraska Athletics' own, opponents', the university archive, media
     albums) gone through, and each photo put at its highest resolution into the one `Nebraska Volleyball` folder —
     at the top of the drive `near` is on — tagged "volleyball" (nebraska_volleyball_window.py)."""
+    import nebraska_volleyball as nv
+    open_gallery_collection(nv.NEBRASKA, near, parent)
+
+
+def open_caitlin_clark(near: str | None = None, parent: QWidget | None = None) -> None:
+    """Download ▸ "Download Caitlin Clark Photos…": the same engine and window over caitlin_clark_galleries.json —
+    Iowa Athletics' galleries from her four seasons, opponents', the Iowa papers', the Indiana Fever's (2024 on) and
+    Team USA's — into `Caitlin Clark` at the top of the drive, tagged "caitlin clark"."""
+    import nebraska_volleyball as nv
+    open_gallery_collection(nv.CLARK, near, parent)
+
+
+def open_gallery_collection(coll, near: str | None, parent: QWidget | None) -> None:
     try:
-        _open_nebraska_volleyball(near, parent)
+        _open_gallery_collection(coll, near, parent)
     except Exception as e:  # noqa: BLE001 — a menu command that fails must say so, not do nothing
-        QMessageBox.warning(parent, "Nebraska Volleyball Photos",
-                            f"The window couldn't be opened: {type(e).__name__}: {e}")
+        QMessageBox.warning(parent, f"{coll.title} Photos", f"The window couldn't be opened: {type(e).__name__}: {e}")
 
 
-def _open_nebraska_volleyball(near: str | None, parent: QWidget | None) -> None:
+def _open_gallery_collection(coll, near: str | None, parent: QWidget | None) -> None:
     import nebraska_volleyball as nv
     import nebraska_volleyball_window
-    for w in _NEBRASKA_WINDOWS:
+    windows = _GALLERY_WINDOWS.setdefault(coll.key, [])
+    for w in windows:
         w.raise_()
         w.activateWindow()
         return
     settings = app_identity.settings()
-    folder = nv.home(near, str(settings.value("nebraska/folder") or ""))
+    folder = nv.home(near, str(settings.value(f"{coll.key}/folder") or ""), name=coll.folder)
     if not folder:
-        QMessageBox.information(parent, "Nebraska Volleyball Photos",
+        QMessageBox.information(parent, f"{coll.title} Photos",
                                 "Open the drive (or a folder) the photos should go to first — they're kept in "
-                                f"“{nv.FOLDER_NAME}” at the top of it.")
+                                f"“{coll.folder}” at the top of it.")
         return
-    win = nebraska_volleyball_window.NebraskaVolleyballWindow(folder, tags=tag_store())
+    win = nebraska_volleyball_window.NebraskaVolleyballWindow(folder, tags=tag_store(), coll=coll)
     win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     win.finished.connect(lambda _dest, files: files and (tags_changed(), sizer().clear()))
-    win.destroyed.connect(lambda _=None, w=win: _NEBRASKA_WINDOWS.remove(w) if w in _NEBRASKA_WINDOWS else None)
-    _NEBRASKA_WINDOWS.append(win)
+    win.destroyed.connect(lambda _=None, w=win: windows.remove(w) if w in windows else None)
+    windows.append(win)
     win.show()
 
 
@@ -8458,9 +8471,11 @@ class Pane(QWidget):
         record, keys = None, []
         try:                                               # the downloader: taken out on purpose, not to be fetched again
             import nebraska_volleyball as nv
-            home = nv.home(person.folder)
-            if home and os.path.isfile(os.path.join(home, nv.RECORD)):
-                record = nv.Record(home)
+            coll = next((c for c in nv.COLLECTIONS.values()                 # the collection her folder is in
+                         if c.folder in Path(person.folder).parts), nv.NEBRASKA)
+            home = nv.home(person.folder, name=coll.folder)
+            if home and os.path.isfile(os.path.join(home, coll.record)):
+                record = nv.Record(home, coll.record)
                 keys = record.keys_named({os.path.basename(q) for q in going if q.startswith(home.rstrip(os.sep) + os.sep)})
                 if record.set_removed(keys):
                     record.save()
@@ -10243,6 +10258,8 @@ class Pane(QWidget):
         dl.addAction("Browse taylorpictures.net…", lambda: self.open_taylor(folder))   # (→ the drive's Taylor Swift)
         dl.addAction("Download Nebraska Volleyball Photos…",                           # (→ its Nebraska Volleyball)
                      lambda: open_nebraska_volleyball(folder, self.window()))
+        dl.addAction("Download Caitlin Clark Photos…",                                 # (→ its Caitlin Clark)
+                     lambda: open_caitlin_clark(folder, self.window()))
         ai = menu.addMenu("AI")
         ai.addAction("Create with AI…", lambda: self.ai_create(folder))
         ai.addAction("Astria.ai Browser…", lambda: self.astria_browser(folder))

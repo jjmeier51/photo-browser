@@ -233,13 +233,14 @@ class _Slot:
 class NebraskaVolleyballWindow(QMainWindow):
     finished = Signal(str, list)              # (the folder, the files written) after each run
 
-    def __init__(self, folder: str, tags=None, parent=None) -> None:
+    def __init__(self, folder: str, tags=None, parent=None, coll: nv.Collection = nv.NEBRASKA) -> None:
         super().__init__(parent)
+        self.coll = coll
         self.folder = folder
         self.tags = tags
         self.running = self.stopping = self.closed = False
         self.settings = app_identity.settings()
-        self.galleries, self.list_doc = nv.load_list()
+        self.galleries, self.list_doc = nv.load_list(coll=coll)
         self.rows: dict[str, QTreeWidgetItem] = {}
         self.group_rows: dict[str, QTreeWidgetItem] = {}
         self.results: dict[str, nv.Outcome] = {}
@@ -251,8 +252,8 @@ class NebraskaVolleyballWindow(QMainWindow):
         self.bridge.ask.connect(self._asked)
         self.asks: collections.deque[_Ask] = collections.deque()
         self.reading: set[str] = set()                    # galleries being read now (up to nv.GALLERIES at once)
-        self.tmp = tempfile.mkdtemp(prefix="photo-browser-nebraska-")
-        self.setWindowTitle("Nebraska Volleyball Photos")
+        self.tmp = tempfile.mkdtemp(prefix=f"photo-browser-{coll.key}-")
+        self.setWindowTitle(f"{coll.title} Photos")
         self.resize(1180, 800)
         self._build()
         self._fill()
@@ -307,14 +308,19 @@ class NebraskaVolleyballWindow(QMainWindow):
 
         opts = QHBoxLayout()
         self.newer_box = QCheckBox("Look for galleries newer than the list")
-        self.newer_box.setToolTip("Asks Nebraska's site for volleyball galleries published since the list was made "
-                                  f"({self.list_doc.get('read', '')}) — the NCAA Tournament, next season")
-        self.newer_box.setChecked(self.settings.value("nebraska/newer", True, type=bool))
+        self.newer_box.setToolTip(f"Asks {self.coll.feed_name or 'the site'} for galleries published since the list "
+                                  f"was made ({self.list_doc.get('read', '')})")
+        self.newer_box.setChecked(self.settings.value(f"{self.coll.key}/newer", True, type=bool))
+        self.newer_box.setVisible(bool(self.coll.feed_group and self.list_doc.get("feeds")))
         self.again_box = QCheckBox("Check finished galleries again")
         self.again_box.setToolTip("Go through galleries already read to the end, in case photos were added")
         self.dead_box = QCheckBox("Try links the list calls dead")
         self.dead_box.toggled.connect(lambda _on: self._sum_up())
-        for b in (self.newer_box, self.again_box, self.dead_box):
+        self.without_box = QCheckBox("Also games she didn't play")
+        self.without_box.setToolTip("Galleries of games the list says she sat out (injured) — left out unless ticked")
+        self.without_box.toggled.connect(lambda _on: self._sum_up())
+        self.without_box.setVisible(any(g.status == "without" for g in self.galleries))
+        for b in (self.newer_box, self.again_box, self.dead_box, self.without_box):
             opts.addWidget(b)
         opts.addStretch(1)
         outer.addLayout(opts)
@@ -356,9 +362,9 @@ class NebraskaVolleyballWindow(QMainWindow):
 
     def _fill(self) -> None:
         self.tree.blockSignals(True)
-        on = self.settings.value("nebraska/groups", "") or ",".join(k for k, _ in nv.GROUPS)
+        on = self.settings.value(f"{self.coll.key}/groups", "") or ",".join(k for k, _ in self.coll.groups)
         on = set(str(on).split(","))
-        for key, name in nv.GROUPS:
+        for key, name in self.coll.groups:
             top = QTreeWidgetItem([name])
             top.setFlags(top.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             top.setCheckState(0, Qt.CheckState.Checked if key in on else Qt.CheckState.Unchecked)
@@ -369,7 +375,7 @@ class NebraskaVolleyballWindow(QMainWindow):
             self._add_row(g)
         for key, top in self.group_rows.items():
             top.setText(3, str(top.childCount()))
-            top.setExpanded(key == "nebraska")
+            top.setExpanded(key == self.coll.open_group)
         self.tree.blockSignals(False)
         for c, w in enumerate((430, 90, 130, 60)):
             self.tree.setColumnWidth(c, w)
@@ -377,7 +383,9 @@ class NebraskaVolleyballWindow(QMainWindow):
 
     def _add_row(self, g: nv.Gallery) -> QTreeWidgetItem:
         item = QTreeWidgetItem([g.event or g.url, g.date or "—", g.outlet, str(g.count) if g.count else "",
-                                {"dead": "the list calls this link dead", "new": "newer than the list"}.get(g.status, "")])
+                                {"dead": "the list calls this link dead", "new": "newer than the list",
+                                 "without": "she didn't play", "seen": "not checked — the site turns away a plain look",
+                                 }.get(g.status, "")])
         item.setData(0, Qt.ItemDataRole.UserRole, g.url)
         item.setToolTip(0, g.url)
         self.group_rows[g.group].addChild(item)
@@ -392,22 +400,24 @@ class NebraskaVolleyballWindow(QMainWindow):
         if self.running:
             return
         start = self.folder if os.path.isdir(self.folder) else os.path.dirname(self.folder)
-        picked = QFileDialog.getExistingDirectory(self, "Download Nebraska Volleyball photos into", start)
+        picked = QFileDialog.getExistingDirectory(self, f"Download {self.coll.title} photos into", start)
         if not picked:
             return
-        self.folder = picked if os.path.basename(picked) == nv.FOLDER_NAME else os.path.join(picked, nv.FOLDER_NAME)
-        self.settings.setValue("nebraska/folder", self.folder)
+        name = self.coll.folder
+        self.folder = picked if os.path.basename(picked) == name else os.path.join(picked, name)
+        self.settings.setValue(f"{self.coll.key}/folder", self.folder)
         self._show_folder()
 
     # -- what's chosen
 
     def options(self) -> nv.Options:
         groups = {k for k, top in self.group_rows.items() if top.checkState(0) == Qt.CheckState.Checked}
-        return nv.Options(groups=groups, dead=self.dead_box.isChecked(), again=self.again_box.isChecked())
+        return nv.Options(groups=groups, dead=self.dead_box.isChecked(), again=self.again_box.isChecked(),
+                          without=self.without_box.isChecked())
 
     def _ticked(self, item: QTreeWidgetItem, _column: int) -> None:
         if item.parent() is None:
-            self.settings.setValue("nebraska/groups", ",".join(sorted(self.options().groups)))
+            self.settings.setValue(f"{self.coll.key}/groups", ",".join(sorted(self.options().groups)))
             self._sum_up()
 
     def _sum_up(self) -> None:
@@ -446,7 +456,8 @@ class NebraskaVolleyballWindow(QMainWindow):
         if not opts.groups:
             self.status.setText("Tick at least one group of galleries first.")
             return
-        self._start(nv.chosen(self.galleries, opts), opts, newer=self.newer_box.isChecked() and "nebraska" in opts.groups)
+        self._start(nv.chosen(self.galleries, opts), opts, newer=self.newer_box.isVisible() and self.newer_box.isChecked()
+                    and self.coll.feed_group in opts.groups)
 
     def download_selected(self) -> None:
         urls = [i.data(0, Qt.ItemDataRole.UserRole) for i in self.tree.selectedItems() if i.parent() is not None]
@@ -468,8 +479,8 @@ class NebraskaVolleyballWindow(QMainWindow):
         except OSError as e:
             QMessageBox.warning(self, self.windowTitle(), f"Couldn't make “{self.folder}”: {e}")
             return
-        self.settings.setValue("nebraska/folder", self.folder)
-        self.settings.setValue("nebraska/newer", self.newer_box.isChecked())
+        self.settings.setValue(f"{self.coll.key}/folder", self.folder)
+        self.settings.setValue(f"{self.coll.key}/newer", self.newer_box.isChecked())
         self._show_folder()
         self.running, self.stopping = True, False
         self.written = []
@@ -487,18 +498,18 @@ class NebraskaVolleyballWindow(QMainWindow):
         def work() -> None:
             todo = list(galleries)
             if newer:
-                tell("note", text="Asking Nebraska's site for galleries newer than the list…")
+                tell("note", text=f"Asking {self.coll.feed_name} for galleries newer than the list…")
                 fresh, why = nv.newer(self.list_doc, self.galleries, stop)
                 tell("newer", galleries=fresh, why=why)
                 todo += fresh
-            run = nv.Run(self.folder, opts, browser, tell, stop, self.list_doc)
+            run = nv.Run(self.folder, opts, browser, tell, stop, self.list_doc, coll=self.coll)
             if not run.tool:
                 tell("note", text="ExifTool isn't installed: photos keep what they carry, but a missing date or "
                                   "caption can't be written into the file (file dates are still set).")
             run.run(todo)
             tell("end")
 
-        self.thread = threading.Thread(target=work, name="nebraska-volleyball", daemon=True)
+        self.thread = threading.Thread(target=work, name=f"{self.coll.key}-galleries", daemon=True)
         self.thread.start()
 
     def stop(self) -> None:
@@ -546,9 +557,9 @@ class NebraskaVolleyballWindow(QMainWindow):
             self.written += f["paths"]
             if self.tags is not None:
                 try:
-                    self.tags.add(f["paths"], [nv.TAG])
+                    self.tags.add(f["paths"], [self.coll.tag])
                 except OSError as e:
-                    self.log.appendPlainText(f"Couldn't save the “{nv.TAG}” tag: {e}")
+                    self.log.appendPlainText(f"Couldn't save the “{self.coll.tag}” tag: {e}")
         elif what == "finished" and g:
             self._finished(g, f["outcome"])
         elif what == "end":
@@ -596,7 +607,7 @@ class NebraskaVolleyballWindow(QMainWindow):
         self.side.hide()
         failed = self._failed()
         new = len(self.written)
-        text = (f"{new:,} new photo{'' if new == 1 else 's'} in “{os.path.basename(self.folder)}”, tagged “{nv.TAG}”."
+        text = (f"{new:,} new photo{'' if new == 1 else 's'} in “{os.path.basename(self.folder)}”, tagged “{self.coll.tag}”."
                 if new else "Nothing new — every photo found is already in the folder.")
         if failed:
             text += f" {len(failed)} galler{'y' if len(failed) == 1 else 'ies'} couldn't be read or lost photos — see below, or Try Failed Again."

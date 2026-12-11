@@ -6261,6 +6261,47 @@ browser and build their gallery by script) — all 33 photos, 12 photos in fligh
 three browsers reading at once, the record whole with every photo and gallery, about 8 s instead of the serial ~15;
 the earlier window test passes unchanged. Not run against the real sites.
 
+## 7.4k-3 Caitlin Clark photos — the Nebraska engine as collections (Dec 11, 2026)
+
+**Asked for:** "Similar to the Nebraska Volleyball functionality, can you do deep research and locate high-res Iowa
+Hawkeyes and Indiana Fever photo galleries that feature Caitlin Clark?"
+
+**The list** — `mac/caitlin_clark_galleries.json`, 742 galleries, same format as Nebraska's, groups `iowa` (116, Iowa
+Athletics' own, Oct 2020 – Mar 9 2024), `opponent` (14), `media` (355: the Iowa papers in her four seasons, plus the
+jersey retirement and later Iowa events), `fever` (250, May 2024 – Oct 2026), `usa` (7, the 2026 FIBA World Cup).
+651 are `confirmed` — each page was fetched and read by the downloader's own reader and its photos counted (25,721
+photos in all) — 38 `without` (a Fever game she didn't play: ESPN's game log for her against the Fever's full
+schedule, a gallery on or the day after a game she sat out; a gallery whose own title is about her is kept), 40 `seen`
+(found by search; the site turns a plain look away — On3 answers 403, a few Daily Iowan pages hit Cloudflare), 11
+`index` (the page answers but builds its photos by script), 2 `dead`. Nine Fever pages about other players or things
+were left off by hand (`NOT_HERS` in the build script).
+
+**How it was found** (enumerated where a source publishes an index, searched where it doesn't):
+
+| Source | How |
+|---|---|
+| hawkeyesports.com | Iowa's platform API (`/website-api/articles?filter[type]=gallery&filter[sports.id]=21`, women's basketball): every gallery. **Iowa's gallery posts stop on March 9 2024, site-wide** — the Big Ten final, the NCAA run, the Final Four and the jersey retirement have none of Iowa's own. |
+| Opponents on the same platform | The same API on huskers.com, gopsusports.com, nusports.com, purduesports.com, lsusports.net, hokiesports.com (and four more that had none): their women's basketball galleries naming Iowa, Nov 2020 – Apr 2024. |
+| Daily Iowan | Its WordPress search API. Its galleries are SNO slideshows: read through the media API (above). |
+| The Gazette | Its BLOX search, `f=json`. Its largest file is the `.preview.jpg` (~1760 px); there is no `.image.jpg`. |
+| Hawk Central / IndyStar (Gannett) | The sites' own search pages (`/search/?q=…&page=N`), per opponent and event; Gannett's sitemaps list stories only. Originals at `/gcdn/authoring/…` are full size (3395×2263 seen). **Both refuse Python's plain request (402/403) — the run reads them in the window's browser.** |
+| Fieldhouse Files (Substack) | Its sitemap. Pictures are Substack resizer addresses naming the original last (`/image/fetch/<transforms>/<encoded original>` — `bare` unwraps it now). |
+| On3, SI, AJC, Indianapolis Recorder, opponents' student papers, Dallas Morning News, WNBA.com and others | Web search (three research agents, links taken only as they appeared in results), then fetched and read like the rest. Wire-photo re-hosts (TV-station AP galleries, a news agency's) and stock sites were left out. |
+
+**The engine** (`nebraska_volleyball.Collection`): folder, tag, record, list file, groups and the "newer than the list"
+feed are a collection's (Nebraska's own values unchanged — its settings keys stay `nebraska/…`); the window
+(`NebraskaVolleyballWindow(…, coll=)`) shows **Also games she didn't play** when a list has `without` galleries and the
+feed box only when it has feeds. Menus: File ▸ Download ▸ and a folder's Download ▸ **Download Caitlin Clark
+Photos…** (`open_caitlin_clark` → `open_gallery_collection`). Not Her updates the record of the collection the folder is in.
+
+**Tested.** The readers against every listed page (the counts above). Real photos through the engine: Iowa's gallery
+store (2500×1406, camera capture time and caption), the Daily Iowan (1500×1000 Canon EOS R5 originals with capture
+times and captions), Fieldhouse Files (the uploaded 1000-px originals), the Gazette (1763-px previews). Both windows
+opened offscreen: Nebraska's unchanged (413 galleries, 7,736 photos named), Clark's five groups. **Not run as a whole**;
+Hawk Central and IndyStar galleries go through the window's browser (they refuse the engine's request) and that path
+was not exercised against them. 2024–25 IndyStar coverage is what its search returns — some games may have no gallery
+listed.
+
 ### 7.4l Threads profiles in Photo Browser for Mac — `mac/threads.py`, `mac/threads_downloader.py` (Dec 4, 2026)
 
 **Asked for:** "add the ability to download all photos/videos from a Threads profile as well."
