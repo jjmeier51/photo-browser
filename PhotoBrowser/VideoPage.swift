@@ -500,11 +500,18 @@ final class ZoomableVideoController: UIViewController, UIScrollViewDelegate, UIG
         return abs(v.y) > abs(v.x)
     }
 
-    /// The right-edge thumb zone for one-handed use: the outer ~22% of the width, between the viewer's
-    /// top buttons and its bottom bars (so none of those are covered).
+    /// How wide the right-edge thumb zone is: a strip at the very edge only (Dec 12 — the owner: "only to be used
+    /// when at the very edge of the screen"; it was the outer 22 % of the width, ~97 pt on a Pro Max, and caught
+    /// touches meant for the video). 44 pt is the smallest target a thumb hits reliably.
+    private static let thumbEdge: CGFloat = 44
+
+    /// The right-edge thumb zone for one-handed use: the last `thumbEdge` points of the width — plus, in landscape,
+    /// the margin the safe area keeps on that side, so the strip isn't lost under a rounded corner — between the
+    /// viewer's top buttons and its bottom bars (so none of those are covered).
     private func inThumbZone(_ p: CGPoint) -> Bool {
         let w = view.bounds.width, h = view.bounds.height
-        return p.x >= w * 0.78 && p.y >= h * 0.14 && p.y <= h * 0.82
+        let strip = Self.thumbEdge + view.safeAreaInsets.right
+        return p.x >= w - strip && p.y >= h * 0.14 && p.y <= h * 0.82
     }
 
     private var atRest: Bool { scrollView.zoomScale <= 1.001 }

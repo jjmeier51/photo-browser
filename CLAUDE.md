@@ -111,7 +111,7 @@ actions the app makes no network calls.
   ∓15s, center = zoom, lower-third left/right corners = step one frame
   back/forward (via `AVPlayerItem.step(byCount:)`; the lower-middle is excluded).
   Long-press the video center = Slo-Mo mode (4×/8× slower via `player.rate`;
-  long-press again to turn off). **Right-edge thumb zone** (outer ~22% of the width, between the top
+  long-press again to turn off). **Right-edge thumb zone** (the last 44 pt of the width — the very edge only, `thumbEdge`; was 22 % — between the top
   buttons and the bottom bars — one-handed use): single tap = play/pause (a double tap there is still
   +15 s, so the tap waits out the double-tap); drag up/down = a truly invisible fine scrubber — nothing
   drawn on the video, only haptic ticks per second, and the player controls and viewer buttons fade away
