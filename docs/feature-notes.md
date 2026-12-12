@@ -7706,10 +7706,10 @@ metadata then, a `MetadataSnapshot` relative to the folder). Without a base, "mi
 | edited | = base | yes | edited here | drive's → Recently Deleted, this one copied |
 | = base | edited | yes | edited on the drive | replaced here (Sync) |
 | – | = base | yes | deleted here | drive's → **Recently Deleted** |
-| = base | – | yes | deleted on the drive | removed here (Sync) |
+| = base | – | yes | deleted on the drive | removed here (Sync) — to this iPhone's Recently Deleted (§13.2d) |
 | edited | edited | any | both changed | both kept: this side's as "name (local copy)" |
 | – | edited | yes | deleted here, edited there | the drive's is kept and comes back |
-| edited | – | yes | edited here, deleted there | goes back to the drive |
+| edited | – | yes | edited here, deleted there | ~~goes back to the drive~~ removed here too (Sync; §13.2d) |
 
 A whole folder removed on one side with nothing changed in it on the other goes as one item. A downloader's hidden
 record (`.instagram.json`…) both sides wrote to is **joined** (`joinedRecord`: ids only ever add up), not kept
@@ -8094,6 +8094,33 @@ The owner: "the local sync isn't picking up new subfolders… make it run manual
   first; one folder's plan is shown as ever, several are done at once when nothing would leave the drive and the
   first with removals is put up for review. Plans go out through `localSyncPending` (the screen that pressed Sync
   may be gone once the drive is reopened), picked up by `onChange(of: …id)` and now `onAppear` too.
+
+### 13.2d A true sync: what the drive no longer has goes here too (Dec 12; never compiled or run)
+
+The owner: "I need there to be a true sync between the local folders and the drive. If items are no longer belonging
+on the drive, they should be removed from the local drive. Also when items are deleted from the drive, they should
+also be deleted from their local counterparts."
+
+The plan already removed a file the drive had deleted — but only when the copy here was exactly as last agreed.
+Three ways it fell short:
+
+- **A file deleted (or moved out of the folder) on the drive came back** when its copy here had changed at all since
+  the last sync: it read as "edited here after the drive lost it" and was copied back to the drive. Now in a Sync
+  **the drive's deletion wins**: anything the drive no longer has that both sides had agreed on goes from here too,
+  edited or not (`Plan.localDeletesEdited` counts the edited ones, and the question says so). Retrieve on its own
+  leaves such a file be — it never sends back what the drive no longer has; the next Sync removes it. Only a file
+  that is **new here** (never on the drive) still goes to the drive.
+- **A folder deleted on the drive stayed here** when anything in it had been touched here: it was then handled file
+  by file and the emptied folder was never removed. Now a folder goes as one item unless something *new* sits in it
+  (`nothingNew`, where it was `untouched`), and any folder the drive no longer has that this run leaves empty — or
+  that already was — is removed too (`removeEmptied`, deepest first, after its files).
+- **Removals here were final** (`removeItem`). Now they go to the local copies' own **Recently Deleted**
+  (`LocalSync.trash` = `.Trash` in the local root, `toRecentlyDeleted`, recorded with `recordTrashed` — the same list
+  the Recently Deleted screen shows, restored by its Restore and purged after 30 days). An edit made here to
+  something the drive deleted can be had back from there.
+
+The run's result says how many went ("… the drive no longer has went to this iPhone's Recently Deleted"). Nothing
+about the drive's side changed: what leaves **the drive** is still listed and agreed to first (§13.3a).
 
 ### 13.3a Nothing leaves the drive without being shown first (Dec 6, later the same day)
 

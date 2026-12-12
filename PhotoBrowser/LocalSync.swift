@@ -338,7 +338,8 @@ nonisolated enum LocalSync {
         var localFolders: [String] = []
         var localCopies: [String] = []
         var localReplaces: [String] = []
-        var localDeletes: [String] = []         // deleted on the drive (files, and whole folders)
+        var localDeletes: [String] = []         // gone from the drive (files, and whole folders): to this iPhone's Recently Deleted
+        var localDeletesEdited: [String] = []   // …of those, ones edited here since the last sync (the drive's deletion wins)
         var localMoves: [Rename] = []           // moved or renamed on the drive: moved the same way here
 
         var bytesToDrive: Int64 = 0
@@ -393,7 +394,13 @@ nonisolated enum LocalSync {
             let incoming = localCopies.count + localReplaces.count
             if incoming > 0 { local.append("copy \(count(incoming, "file", "files")) (\(bytesToLocal.sizeString)) to this iPhone") }
             if !localMoves.isEmpty { local.append("move \(count(localMoves.count, "item", "items")) as \(localMoves.count == 1 ? "it was" : "they were") moved on the drive") }
-            if !localDeletes.isEmpty { local.append("remove \(count(localDeletes.count, "item", "items")) deleted on the drive from this iPhone") }
+            if !localDeletes.isEmpty {
+                var line = "remove \(count(localDeletes.count, "item", "items")) the drive no longer has (to this iPhone's Recently Deleted)"
+                if !localDeletesEdited.isEmpty {
+                    line += " — \(localDeletesEdited.count) of them edited here since the last sync"
+                }
+                local.append(line)
+            }
             var lines: [String] = []
             if !drive.isEmpty { lines.append("On the drive: " + drive.joined(separator: "; ") + ".") }
             if !local.isEmpty { lines.append("On this iPhone: " + local.joined(separator: "; ") + ".") }
@@ -560,6 +567,12 @@ nonisolated enum LocalSync {
             }
             return true
         }
+        /// Nothing under `dir` on `side` is new since the last agreement (edits don't count: the drive's
+        /// deletion wins over an edit made here — the old copy goes to this iPhone's Recently Deleted).
+        func nothingNew(under dir: String, on side: [String: Stat]) -> Bool {
+            let prefix = dir + "/"
+            return !side.keys.contains { $0.hasPrefix(prefix) && base[$0] == nil }
+        }
 
         // A whole folder removed on one side, with nothing changed in it on the other, goes as one item.
         var goneHere: [String] = []         // deleted locally → the drive's folder to Recently Deleted
@@ -571,7 +584,7 @@ nonisolated enum LocalSync {
             guard let was = base[rel], was.folder, !inside(rel, goneHere), !inside(rel, goneThere) else { continue }
             if local[rel] == nil, let there = drive[rel], there.folder, untouched(under: rel, on: drive) {
                 goneHere.append(rel)
-            } else if both, drive[rel] == nil, let here = local[rel], here.folder, untouched(under: rel, on: local) {
+            } else if both, drive[rel] == nil, let here = local[rel], here.folder, nothingNew(under: rel, on: local) {
                 goneThere.append(rel)
             }
         }
@@ -604,11 +617,13 @@ nonisolated enum LocalSync {
                     if was == nil { p.driveFolders.append(rel) }    // (one the drive lost: its files decide, below)
                 } else if was == nil {
                     p.driveCopies.append(rel); p.bytesToDrive += here.size          // new here
-                } else if let was, same(here, was) {
-                    if both { p.localDeletes.append(rel) }                           // deleted on the drive
-                } else {
-                    p.driveCopies.append(rel); p.bytesToDrive += here.size          // changed here after the drive lost it
+                } else if both {
+                    // Gone from the drive (deleted, or moved out of the folder): it goes here too — even when it
+                    // was edited here since. The drive decides; the copy here goes to this iPhone's Recently Deleted.
+                    p.localDeletes.append(rel)
+                    if let was, !same(here, was) { p.localDeletesEdited.append(rel) }
                 }
+                // (Retrieve alone leaves it be: it never sends back what the drive no longer has.)
             } else if let there {
                 if there.folder {
                     if was == nil, both { p.localFolders.append(rel) }
@@ -622,7 +637,31 @@ nonisolated enum LocalSync {
             }
         }
         matchMoves(&p, base: base, goneHere: goneHere, goneThere: goneThere, both: both)
+        if both { removeEmptied(&p, base: base, goneThere: goneThere) }
+        let removing = Set(p.localDeletes)
+        p.localDeletesEdited.removeAll { !removing.contains($0) }          // (one found to be a move isn't removed)
         return p
+    }
+
+    /// Folders the drive no longer has that would be left empty here once this run's removals and moves are
+    /// done — or already are: removed too (deepest first, after their files), so the local copy keeps no
+    /// husk of a folder that went from the drive. A folder that still holds something new here stays.
+    static func removeEmptied(_ p: inout Plan, base: [String: Stat], goneThere: [String]) {
+        func inside(_ rel: String, _ dirs: [String]) -> Bool { dirs.contains { rel == $0 || rel.hasPrefix($0 + "/") } }
+        var leaving = Set(p.localDeletes).union(p.localMoves.map(\.from))
+        let candidates = p.local.filter { rel, stat in
+            stat.folder && base[rel]?.folder == true && p.drive[rel] == nil && !inside(rel, goneThere) && !leaving.contains(rel)
+        }.keys.sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }      // deepest first
+        var emptied: [String] = []
+        for dir in candidates {
+            let prefix = dir + "/"
+            let left = p.local.keys.contains { $0.hasPrefix(prefix) && !leaving.contains($0) && !inside($0, goneThere) }
+            if !left {
+                emptied.append(dir)
+                leaving.insert(dir)
+            }
+        }
+        p.localDeletes += emptied
     }
 
     /// Files that left one place and arrived at another — the same size and time, the name too where that
@@ -817,6 +856,47 @@ nonisolated enum LocalSync {
             if (try? DriveWriter.moveItem(at: from, to: to)) != nil { done.insert(m) }
         }
         return done
+    }
+
+    /// One item moved into the local Recently Deleted — made into the app's `TrashEntry` on the main actor.
+    struct Trashed: Sendable {
+        let trashedPath: String
+        let originalPath: String
+        let deletedAt: Double
+        let isFolder: Bool
+        let name: String
+    }
+
+    /// The local copies' own Recently Deleted — `.Trash` in the local root, which is where it is when that root is
+    /// open, and so where its Recently Deleted restores from. (The drive's is on the drive: not for these.)
+    static var trash: URL { root.appendingPathComponent(".Trash", isDirectory: true) }
+
+    /// Moves what the drive no longer has out of the local copy into its Recently Deleted (`trash`): restorable
+    /// for 30 days like anything deleted, never erased on the spot. Folders after their files; a folder whose
+    /// files already went is moved as it stands. Returns each moved path → where it went (`Trashed`).
+    static func toRecentlyDeleted(_ rels: [String], in folder: URL) -> [String: Trashed] {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        var out: [String: Trashed] = [:]
+        let now = Date().timeIntervalSince1970
+        for rel in rels {
+            let url = folder.appendingPathComponent(rel)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            let name = url.lastPathComponent
+            var dest = trash.appendingPathComponent(name)
+            let stem = dest.deletingPathExtension().lastPathComponent, ext = dest.pathExtension
+            var n = 1
+            while fm.fileExists(atPath: dest.path) {
+                dest = trash.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
+                n += 1
+            }
+            if (try? fm.moveItem(at: url, to: dest)) != nil {
+                out[rel] = Trashed(trashedPath: dest.path, originalPath: url.path, deletedAt: now,
+                                   isFolder: isDir.boolValue, name: name)
+            }
+        }
+        return out
     }
 
     /// Makes folders (empty ones — a folder a file goes into is made as the file is copied). Returns those made.
@@ -1121,6 +1201,7 @@ extension Library {
         let localFolder = plan.localFolder, driveFolder = plan.driveFolder
         var local = plan.local, drive = plan.drive
         var undone = Set<String>()                  // planned but not done: their place in the old manifest is kept
+        var localRemoved = 0                        // gone from the drive, so taken out of the local copy
         var problems: [String] = []
         func forget(_ rel: String, in side: inout [String: LocalSync.Stat]) {
             side[rel] = nil
@@ -1281,8 +1362,9 @@ extension Library {
         if both && !stopped {
             let folders = plan.localFolders, copies = plan.localCopies, replaces = plan.localReplaces, deletes = plan.localDeletes
             let driveSizes = drive
+            let planLocal = plan.local
             let startAt = plan.bytesToDrive
-            let got = await Task.detached(priority: .userInitiated) { () -> (folders: [String], fresh: LocalSync.Moved, replaced: LocalSync.Moved, removed: [String]) in
+            let got = await Task.detached(priority: .userInitiated) { () -> (folders: [String], fresh: LocalSync.Moved, replaced: LocalSync.Moved, removed: [String: LocalSync.Trashed]) in
                 let made = LocalSync.makeFolders(folders, under: localFolder)
                 let fresh = LocalSync.copy(copies, from: driveFolder, to: localFolder, sizes: driveSizes, replacing: false,
                                            total: total, startingAt: startAt, signal: signal, progress: progress)
@@ -1291,24 +1373,32 @@ extension Library {
                 let replaced = fresh.stopped ? LocalSync.Moved(stopped: true)
                     : LocalSync.copy(replaces, from: driveFolder, to: localFolder, sizes: driveSizes, replacing: true,
                                      total: total, startingAt: bytes, signal: signal, progress: progress)
-                var removed: [String] = []
+                // What the drive no longer has: to this iPhone's Recently Deleted (restorable 30 days), files first.
+                var removed: [String: LocalSync.Trashed] = [:]
                 if !replaced.stopped {
-                    for rel in deletes where (try? FileManager.default.removeItem(at: localFolder.appendingPathComponent(rel))) != nil {
-                        removed.append(rel)
-                    }
+                    let goneFiles = deletes.filter { !(planLocal[$0]?.folder ?? false) }
+                    let goneFolders = deletes.filter { planLocal[$0]?.folder ?? false }
+                        .sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }
+                    removed = LocalSync.toRecentlyDeleted(goneFiles, in: localFolder)
+                    // a folder: moved whole when its files are gone (or it was gone from the drive as one)
+                    for (rel, item) in LocalSync.toRecentlyDeleted(goneFolders, in: localFolder) { removed[rel] = item }
                 }
                 return (made, fresh, replaced, removed)
             }.value
             for rel in got.folders { local[rel] = LocalSync.Stat(size: 0, modified: 0, folder: true) }
             for (rel, stat) in got.fresh.done { local[rel] = stat }
             for (rel, stat) in got.replaced.done { local[rel] = stat }
-            for rel in got.removed { forget(rel, in: &local) }
+            for rel in got.removed.keys { forget(rel, in: &local) }
+            recordTrashed(got.removed.values.sorted { $0.originalPath < $1.originalPath }.map {
+                TrashEntry(trashedPath: $0.trashedPath, originalPath: $0.originalPath, deletedAt: $0.deletedAt,
+                           isFolder: $0.isFolder, name: $0.name)
+            })
+            localRemoved = got.removed.count
             for rel in copies + replaces where got.fresh.done[rel] == nil && got.replaced.done[rel] == nil {
                 undone.insert(rel)
                 if got.fresh.failed[rel] != nil || got.replaced.failed[rel] != nil { problems.append(rel) }
             }
-            let removed = Set(got.removed)
-            for rel in deletes where !removed.contains(rel) { undone.insert(rel) }
+            for rel in deletes where got.removed[rel] == nil && local[rel] != nil { undone.insert(rel) }
             stopped = got.fresh.stopped || got.replaced.stopped
         }
 
@@ -1386,6 +1476,9 @@ extension Library {
         }
         if sentCount > 0 { line += " \(sentCount) file\(sentCount == 1 ? "" : "s") went to the drive." }
         if trashed > 0 { line += " \(trashed) deleted here went to the drive's Recently Deleted." }
+        if localRemoved > 0 {
+            line += " \(localRemoved) item\(localRemoved == 1 ? "" : "s") the drive no longer has went to this iPhone's Recently Deleted."
+        }
         if untagged > 0 { line += " Her tag came off \(untagged) other cop\(untagged == 1 ? "y" : "ies") of photos marked not her." }
         if copiesRemoved > 0 { line += " \(copiesRemoved) of those, in her other folders, went to Recently Deleted." }
         let kept = declined.count + copiesKept

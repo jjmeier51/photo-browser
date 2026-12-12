@@ -514,6 +514,10 @@ actions the app makes no network calls.
   a change under a kept folder, a tag edit; switch in Local Folders): a run with removals is never done — its plan
   waits in `localSyncPending` for the review; asks made during a run are dropped, and nothing hooks the end of
   `syncDriveTags` (it would loop). "Videos at the Top" is also in a folder's long-press menu.
+  **A true sync (§13.2d)**: in a Sync what the drive no longer has (deleted, or moved out of the folder) goes from the
+  local copy too — even if edited there since (`localDeletesEdited`) — and folders it leaves empty with it
+  (`removeEmptied`); never `removeItem`: into the local root's own Recently Deleted (`LocalSync.trash`,
+  `toRecentlyDeleted` → `recordTrashed`). Retrieve never sends back what the drive no longer has.
   **Keep the guards**: a scan that fails stops the run, a
   vanished local copy means "no base" (never "all deleted"), nothing leaves the drive except via Recently Deleted,
   a failed step keeps its old manifest entry. `rekeyRootIfRemounted` remembers the last path per root
