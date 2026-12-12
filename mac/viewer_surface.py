@@ -129,7 +129,8 @@ def _declare(lib: ctypes.CDLL) -> None:
             fn.restype = res
 
 
-OPTIONAL = {"pbv_set_volume": ([ctypes.c_void_p, ctypes.c_double], None)}
+OPTIONAL = {"pbv_set_volume": ([ctypes.c_void_p, ctypes.c_double], None),
+            "pbv_headroom": ([ctypes.c_void_p], ctypes.c_double)}
 
 
 def library() -> ctypes.CDLL | None:
@@ -233,6 +234,12 @@ class Surface:
         """0…1. Does nothing with a library built before it existed (it's rebuilt when the source is newer)."""
         if self.handle and hasattr(self.lib, "pbv_set_volume"):
             self.lib.pbv_set_volume(self.handle, float(volume))
+
+    def headroom(self) -> float | None:
+        """How much brighter than standard white the screen can show now (1.0 = none); None with an older library."""
+        if self.handle and hasattr(self.lib, "pbv_headroom"):
+            return float(self.lib.pbv_headroom(self.handle))
+        return None
 
     def content_size(self) -> tuple[float, float]:
         w, h = ctypes.c_double(0), ctypes.c_double(0)

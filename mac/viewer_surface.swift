@@ -46,6 +46,13 @@ final class PlayerView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        // The player's layer asks for EDR itself (Dec 12 — "HDR videos appear a tad dark"): macOS only gives a window
+        // HDR headroom once a layer in it asks, and only the photo view asked — hidden while a video plays. Without
+        // headroom an HDR video is tone-mapped into standard range: flatter and a little darker than QuickTime
+        // Player shows it. Asked by name, as the photo view does, so this builds with any SDK.
+        if playerLayer.responds(to: NSSelectorFromString("setWantsExtendedDynamicRangeContent:")) {
+            playerLayer.setValue(true, forKey: "wantsExtendedDynamicRangeContent")
+        }
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -511,6 +518,12 @@ public func pbv_seek(_ handle: UnsafeMutableRawPointer?, _ seconds: Double) {
 @_cdecl("pbv_step")
 public func pbv_step(_ handle: UnsafeMutableRawPointer?, _ frames: Int32) {
     withSurface(handle, ()) { $0.step(Int(frames)) }
+}
+
+/// How much brighter than standard white the screen under the viewer can show now (1 = no HDR headroom).
+@_cdecl("pbv_headroom")
+public func pbv_headroom(_ handle: UnsafeMutableRawPointer?) -> Double {
+    withSurface(handle, 1.0) { $0.currentHeadroom() }
 }
 
 @_cdecl("pbv_position")

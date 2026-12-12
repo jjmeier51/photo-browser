@@ -887,6 +887,22 @@ def multimedia():
 QT_ONLY = {".mkv", ".webm", ".avi", ".wmv", ".flv"}
 
 
+class _HDRBadge(QLabel):
+    """The HDR badge: its tooltip is asked for when shown (`tip`), so it says how the item is being drawn now."""
+
+    def __init__(self, text: str, tip) -> None:
+        super().__init__(text)
+        self._tip = tip
+
+    def event(self, e) -> bool:  # noqa: D401 — Qt override
+        if e.type() == QEvent.Type.ToolTip:
+            try:
+                self.setToolTip(self._tip())
+            except Exception:  # noqa: BLE001 — a tooltip is a nicety
+                self.setToolTip("High dynamic range")
+        return super().event(e)
+
+
 class _VideoStage(QWidget):
     """A video. On a Mac macOS plays it (`_NativeStage`: AVFoundation, as QuickTime Player — HDR shown as HDR);
     what AVFoundation can't open (MKV, WebM, AVI…), or everything while the native surface isn't there, Qt
@@ -1712,9 +1728,8 @@ class MediaViewer(QWidget):
         h.addSpacing(3)
         self.res_badge = QLabel()
         self.res_badge.setObjectName("ViewerRes")
-        self.hdr_badge = QLabel("HDR")
+        self.hdr_badge = _HDRBadge("HDR", self._hdr_tip)
         self.hdr_badge.setObjectName("ViewerHDR")
-        self.hdr_badge.setToolTip("High dynamic range")
         for b in (self.res_badge, self.hdr_badge):
             b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         h.addWidget(self.res_badge, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -2372,6 +2387,34 @@ class MediaViewer(QWidget):
         self.age_badge.setToolTip(f"{age} when this was taken — from the birthday set on its folder"
                                   if age is not None else "")
         self.age_badge.setVisible(age is not None)
+
+    def _hdr_tip(self) -> str:
+        """How the HDR item in front is actually being drawn — the badge's tooltip, worked out when it's asked for
+        (Dec 12: "HDR videos appear a tad dark" — so the person can see which player draws it, and whether the
+        screen is giving HDR headroom right now)."""
+        path = self.current if self.paths else ""
+        if not path:
+            return "High dynamic range"
+        if is_video(path):
+            backend = getattr(self.video, "backend", "")
+            surface = self.video.native.surface if backend == "native" and self.video.native is not None else None
+            if backend == "qt":
+                return ("High dynamic range — shown by Qt's player in standard range, so it looks flatter than in "
+                        "QuickTime Player. macOS's own player draws it once Xcode's command-line tools are installed "
+                        "(xcode-select --install); the viewer builds it by itself.")
+        else:
+            surface = self.hdr.surface if self.hdr is not None and self.stack.currentWidget() is self.hdr else None
+            if surface is None:
+                return "High dynamic range — shown in standard range here."
+        room = surface.headroom() if surface is not None else None
+        if room is None:
+            return "High dynamic range — shown by macOS."
+        if room > 1.05:
+            return (f"High dynamic range — shown in HDR by macOS, as QuickTime Player and Preview show it. This screen "
+                    f"is giving {room:.1f}× headroom right now (highlights up to {room:.1f}× brighter than white).")
+        return ("High dynamic range — shown by macOS, but this screen has no HDR headroom right now, so it's "
+                "tone-mapped to standard range and looks flatter. (A display without HDR, Low Power Mode, or — on "
+                "some Macs — brightness turned all the way up leaves none.)")
 
     def _check_hdr(self, path: str) -> None:
         """Whether the photo is HDR, read on a worker thread (the file's first megabyte) → `_hdr_ready`."""

@@ -1677,6 +1677,15 @@ only the ffmpeg *fallback* tone-maps the FFmpeg way. What was actually wrong, Ma
   iPhone video with, so it can't match QuickTime exactly; standard-range frames are standard range; HDR frames
   keep the iPhone screenshots' look (headroom 3, −0.15 EV — `FileActions.hdrFrameHeadroom`, §6g).
 
+
+**Dec 12 — "HDR videos appear a tad dark."** Only the photo view's layer asked macOS for EDR
+(`wantsExtendedDynamicRangeContent`), and it is hidden while a video plays; macOS gives a window HDR headroom only
+once a layer in it asks, so an HDR video could be tone-mapped into standard range — flatter and a little darker than
+in QuickTime Player. The player's own layer (`PlayerView`) now asks too. The **HDR badge's tooltip says how the item
+is drawn now** (`_HDRBadge`, `MediaViewer._hdr_tip`): macOS in HDR with the screen's headroom at that moment
+(`pbv_headroom` → `Surface.headroom`), macOS tone-mapped because the screen has none, or Qt's player in standard
+range (no Swift toolchain — `xcode-select --install`). Not seen on a Mac: whether the darkness was this.
+
 ## 6u. Photo Browser for Mac Type, Format and Location filters — `mac/places.py`, `Pane._filter_menu` (Nov 4, 2026)
 
 The iPhone's `TypeFilter`, `FormatFilter` and Location filter, in the funnel menu beside the size filter (now
