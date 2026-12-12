@@ -147,7 +147,7 @@ struct ContentView: View {
             Image(systemName: "chevron.up").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
+        .glassSurface(Capsule(), interactive: true)
         .contentShape(Capsule())
     }
 }
@@ -160,7 +160,7 @@ private struct ToastView: View {
             .font(.subheadline.weight(.medium))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16).padding(.vertical, 10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .glassSurface(RoundedRectangle(cornerRadius: 18, style: .continuous), fallback: AnyShapeStyle(.regularMaterial))
             .padding(.horizontal, 24)
     }
 }
@@ -226,7 +226,7 @@ private struct DriveBanner: View {
             ProgressView().controlSize(.small)
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassSurface(RoundedRectangle(cornerRadius: 14, style: .continuous), fallback: AnyShapeStyle(.regularMaterial))
         .padding(.horizontal, 12)
         .padding(.top, 4)
         .accessibilityElement(children: .combine)
@@ -328,7 +328,7 @@ struct PureTransferToggle: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .glassSurface(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 28)
     }
 }

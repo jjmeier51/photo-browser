@@ -64,7 +64,7 @@ struct ViewerBadges: View {
             .font(.caption2.weight(.bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(.ultraThinMaterial, in: Capsule())
+            .glassOverMedia(Capsule(), fallback: AnyShapeStyle(.ultraThinMaterial))
     }
 }
 

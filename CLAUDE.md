@@ -485,7 +485,9 @@ actions the app makes no network calls.
   a custom item thumbnail loads through `CoverImageLoader`, never on the main actor; the grid dismisses the keyboard
   on scroll. **Don't put `.autocorrectionDisabled()` / `.textInputAutocapitalization` on the folder screen for the
   search field's sake — it reaches every text field there.** §14.4 lists what needs a device (the SwiftUI
-  instrument on `FolderView`, image decoding while scrolling, Liquid Glass, Dynamic Type, Undo in the toast).
+  instrument on `FolderView`, image decoding while scrolling, Dynamic Type, Undo in the toast). **Liquid Glass
+  (§14.5)**: floating controls use `glassSurface` / `glassOverMedia` / `GlassGroup` / `translucentSheet`
+  (`Glass.swift` — the system's glass on iOS 26, the old material before); not on grid tiles (hundreds of passes).
 - **Local Folders — Sync to Local Folder / Retrieve from Local Folder** (`LocalSync.swift`, `LocalSyncView.swift`,
   `docs/feature-notes.md` §13; **never compiled or run**) — a folder of the drive kept on the iPhone too:
   `Documents/Local Folders` is a second root the app opens exactly as it opens the SSD (`Library.openLocalFolders` /

@@ -198,6 +198,7 @@ struct InfoPanel: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .translucentSheet()                     // the photo shows through behind its details
         // Load the three sources concurrently and each time-boxed, so one slow read
         // (a huge photo, a damaged video, a stalled xattr on an external drive)
         // can't delay the others or hang the panel.

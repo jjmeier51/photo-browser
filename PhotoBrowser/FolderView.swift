@@ -1741,7 +1741,7 @@ struct FolderView: View {
             Text("Making Live Photo…").font(.subheadline.weight(.medium))
         }
         .padding(24).frame(maxWidth: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder private var editingOverlay: some View {
@@ -1753,7 +1753,7 @@ struct FolderView: View {
                 .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(24).frame(maxWidth: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder private var importingOverlay: some View {
@@ -1762,7 +1762,7 @@ struct FolderView: View {
             Text("Adding from Photos…").font(.subheadline)
         }
         .padding(24)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder private var fixingOverlay: some View {
@@ -1772,7 +1772,7 @@ struct FolderView: View {
             Text("\(Int(fixProgress * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(24).frame(maxWidth: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder private var textIndexOverlay: some View {
@@ -1784,7 +1784,7 @@ struct FolderView: View {
                 .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(24).frame(maxWidth: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder private var placeIndexOverlay: some View {
@@ -1797,7 +1797,7 @@ struct FolderView: View {
                 .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(24).frame(maxWidth: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder private var phoneCheckOverlay: some View {
@@ -1808,7 +1808,7 @@ struct FolderView: View {
                 .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(24).frame(maxWidth: 280)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .glassSurface(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     /// Finds this folder's items that are still in the iPhone Photos library (exact
@@ -2646,6 +2646,7 @@ struct FolderView: View {
 
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
+            GlassGroup {
             HStack(spacing: 10) {
                 if !submittedQuery.trimmingCharacters(in: .whitespaces).isEmpty {
                     // The navigation bar gives way to the search field during a search, taking the Select
@@ -2669,7 +2670,7 @@ struct FolderView: View {
                         Text("Favorites").font(.subheadline.weight(.medium))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.thinMaterial, in: Capsule())
+                    .glassSurface(Capsule(), interactive: true, fallback: AnyShapeStyle(.thinMaterial))
                     .foregroundStyle(showFavoritesOnly ? Color.red : Color.primary)
                 }
 
@@ -2747,7 +2748,7 @@ struct FolderView: View {
                         Text("To AI").font(.subheadline.weight(.medium))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.thinMaterial, in: Capsule())
+                    .glassSurface(Capsule(), interactive: true, fallback: AnyShapeStyle(.thinMaterial))
                     .foregroundStyle(showAIOnly ? Color.yellow : Color.primary)
                 }
 
@@ -2763,7 +2764,7 @@ struct FolderView: View {
                         Text("Edited").font(.subheadline.weight(.medium))
                     }
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.thinMaterial, in: Capsule())
+                    .glassSurface(Capsule(), interactive: true, fallback: AnyShapeStyle(.thinMaterial))
                     .foregroundStyle(showEditedOnly ? library.theme.accentColor : Color.primary)
                 }
 
@@ -2899,7 +2900,7 @@ struct FolderView: View {
                                 Text("Clear").font(.subheadline.weight(.medium))
                             }
                             .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.thinMaterial, in: Capsule())
+                            .glassSurface(Capsule(), interactive: true, fallback: AnyShapeStyle(.thinMaterial))
                             .foregroundStyle(library.theme.accentColor)
                         }
                     }
@@ -2909,6 +2910,7 @@ struct FolderView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
+            }
         }
     }
 
@@ -3042,7 +3044,7 @@ struct FolderView: View {
             Image(systemName: "chevron.down").font(.caption2)
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(.thinMaterial, in: Capsule())
+        .glassSurface(Capsule(), interactive: true, fallback: AnyShapeStyle(.thinMaterial))
     }
 
     @ViewBuilder private func check(_ title: String, _ on: Bool) -> some View {
@@ -3598,7 +3600,10 @@ struct FolderView: View {
         .disabled(selection.isEmpty)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        // A floating glass bar (it was a flat strip of material across the bottom).
+        .glassSurface(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
     }
 
     /// Rotates every selected photo/video in place (mainly a 180° turn to fix

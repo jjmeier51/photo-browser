@@ -275,7 +275,7 @@ struct ViewerView: View {
             Text(text)
                 .font(.subheadline.weight(.medium)).foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(.black.opacity(0.6), in: Capsule())
+                .glassOverMedia(Capsule(), fallback: AnyShapeStyle(Color.black.opacity(0.6)))
                 .padding(.bottom, 130)              // clear of the bottom bar (and a video's scrubber)
         }
         .frame(maxWidth: .infinity)
@@ -291,6 +291,7 @@ struct ViewerView: View {
             let favorite = library.isFavorite(current.url)
             VStack {
                 Spacer()
+                GlassGroup {
                 HStack {
                     ShareLink(item: current.url) {
                         barIcon("square.and.arrow.up")
@@ -311,6 +312,7 @@ struct ViewerView: View {
                     Button { confirmDelete = true } label: { barIcon("trash") }
                         .accessibilityLabel("Delete")
                 }
+                }
                 .padding(.horizontal, 28)
                 .padding(.bottom, current.kind == .video ? 72 : 14)
             }
@@ -322,7 +324,7 @@ struct ViewerView: View {
         Image(systemName: name)
             .font(.title3).foregroundStyle(tint)
             .frame(width: 46, height: 46)
-            .background(.black.opacity(0.45), in: Circle())
+            .glassOverMedia(Circle(), interactive: true)
             .contentShape(Circle())
     }
 
@@ -335,7 +337,7 @@ struct ViewerView: View {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                             .font(.headline).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.45), in: Circle())
+                            .padding(10).glassOverMedia(Circle(), interactive: true)
                     }
                     .accessibilityLabel("Close")
                     Spacer()
@@ -397,7 +399,7 @@ struct ViewerView: View {
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .font(.headline).foregroundStyle(.white)
-                            .padding(10).background(.black.opacity(0.45), in: Circle())
+                            .padding(10).glassOverMedia(Circle(), interactive: true)
                     }
                 }
                 .padding(.horizontal, 14)

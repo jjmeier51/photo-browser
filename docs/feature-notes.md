@@ -8286,14 +8286,36 @@ other text field of the screen, captions and names included.)
    change to how they are delivered, not to how they are cached.
 3. **Two `GeometryReader`s per tile** (one sizing the picture, one publishing the tile's frame for drag-select).
    Measure before changing: the first could become an overlay on the square, the second `onGeometryChange`.
-4. **Liquid Glass (iOS 26+)**: the chip bar, the viewer's round buttons and the tile's name capsule are custom
-   `.ultraThinMaterial`; behind `if #available(iOS 26, *)` they could use the system's glass, and bars should keep
-   the system background. Needs eyes: with busy photos behind, glass can cost legibility.
+4. ~~**Liquid Glass (iOS 26+)**~~ — **done Dec 12 (§14.5)**; still needs eyes on a device: with busy photos behind,
+   glass can cost legibility.
 5. **Dynamic Type**: 46 fixed point sizes. The tile badges (9–11 pt) are right to stay fixed; the panels and
    sheets should be walked through at the largest sizes.
 6. **Undo in the toast**: a delete, move or tag says what it did; "Undo" there (the Mac app has it) would be
    quicker than a trip to Recently Deleted. Needs care: several screens post their own confirmation.
 7. **Increase Contrast / Reduce Transparency**: the dark-glass capsules over photos haven't been checked.
+
+### 14.5 Liquid Glass and transparency (Dec 12; never compiled or run)
+
+The owner: "add more UI elements of Liquid Glass and transparency to the iOS app."
+
+`PhotoBrowser/Glass.swift` — one place for it, so iOS 17–25 keep exactly what they drew before:
+- `glassSurface(_ shape:, interactive:, tint:, fallback:)` — the system's glass (`glassEffect`, iOS 26), else
+  `fallback` (each surface's old material). `interactive` for controls: the glass answers a touch.
+- `glassOverMedia(_:)` — over a photo or video: **clear** glass with a dark tint (Apple's variant for media-rich
+  backgrounds, so white symbols stay legible), else the dark capsule it was.
+- `GlassGroup` — `GlassEffectContainer` (iOS 26): neighbouring glass drawn in one pass and blended; spacing 4, under
+  the layouts' own gaps, so buttons stay separate.
+- `translucentSheet()` — a sheet over a photo lets it show through: the list's opaque background hidden, then the
+  system's glass sheet (iOS 26) or an ultra-thin material (before).
+
+Given glass: the viewer's Close / ⋯ / Share / Favorite / Info / Delete buttons (the bottom four as one group), its
+toast, the video's Age / resolution badges, the folder screen's chip bar (one group; Favorites, To AI, Edited, Clear
+and every filter chip), its seven progress cards, the **selection bar** (now a floating glass bar inset from the
+edges, where it was a flat strip), the activity pill, toasts, the drive-disconnected banner, the Pure File Transfer
+card; the info panel is a translucent sheet. **Left as they are, on purpose**: the grid tiles' name capsules and
+badges (hundreds on screen — each glass surface is a rendering pass; Apple: glass on the few most important
+controls), the Home haze (a full-screen blur by design), the video editor's dark bar. System bars get glass by
+themselves on iOS 26 — never give them an opaque `toolbarBackground`.
 
 Sources: Apple — Understanding and improving SwiftUI performance; WWDC25 session 306; UIImage
 `preparingForDisplay()` / `preparingThumbnail(of:)`; HIG Toolbars, Tab bars, Feedback, Loading, Accessibility;
