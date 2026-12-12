@@ -256,13 +256,118 @@ extension View {
     }
 }
 
+/// A de-sync asked for: the kept folders to stop keeping on this iPhone.
+struct DesyncRequest: Identifiable {
+    let id = UUID()
+    let pairs: [LocalSync.Pair]
+}
+
+/// De-sync, asked once: what goes (the iPhone's copies, their size), that the drive is untouched, and — worked out
+/// before any button does anything — what changed here and hasn't reached the drive (`LocalSync.unsent`), with
+/// **Sync First** when the drive is open. Nothing is deleted until De-sync is pressed.
+struct DesyncSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    let request: DesyncRequest
+    @State private var unsent: [String: LocalSync.Unsent?] = [:]       // pair id → its unsent changes (nil = unreadable)
+    @State private var checked = false
+
+    private var pairs: [LocalSync.Pair] { request.pairs }
+    private var bytes: Int64 { pairs.reduce(0) { $0 + $1.bytes } }
+    private var pending: Int { unsent.values.reduce(0) { $0 + ($1?.total ?? 0) } }
+    private var unreadable: [LocalSync.Pair] { pairs.filter { unsent[$0.id].map { $0 == nil } ?? false } }
+    private var title: String { pairs.count == 1 ? "De-sync “\(pairs[0].name)”?" : "De-sync \(pairs.count) Folders?" }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(pairs.count == 1
+                         ? "The copy kept on this iPhone is deleted (\(bytes.sizeString)) and the folder is no longer synced. The drive's folder isn't touched."
+                         : "The copies kept on this iPhone are deleted (\(bytes.sizeString)) and the folders are no longer synced. The drive's folders aren't touched.")
+                }
+                Section("Not on the Drive Yet") {
+                    if !checked {
+                        HStack { ProgressView(); Text("Checking for changes made here…").foregroundStyle(.secondary) }
+                    } else if pending == 0 && unreadable.isEmpty {
+                        Label("Everything here is already on the drive.", systemImage: "checkmark.circle")
+                            .foregroundStyle(.green)
+                    } else {
+                        ForEach(pairs) { pair in
+                            if let found = unsent[pair.id] {
+                                if let found, found.total > 0 {
+                                    Label("\(pair.name): \(found.words) since the last sync — lost if you de-sync now.",
+                                          systemImage: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                } else if found == nil {
+                                    Label("\(pair.name): its copy couldn't be read, so changes made here can't be checked.",
+                                          systemImage: "questionmark.circle")
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                        Text("Tags, Favorites and captions changed here since the last sync are lost with it too.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    if checked && (pending > 0 || !unreadable.isEmpty) {
+                        Button {
+                            library.syncLocalNow(pairs)
+                            dismiss()
+                        } label: {
+                            Label("Sync First", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(library.isLocalRoot && !library.hasDriveBookmark)     // (it reopens the drive itself)
+                    }
+                    Button(role: .destructive) {
+                        let gone = pairs
+                        dismiss()
+                        Task { await library.desync(gone) }
+                    } label: {
+                        Label(checked && pending > 0 ? "De-sync Anyway" : "De-sync", systemImage: "iphone.slash")
+                    }
+                    .disabled(!checked)
+                } footer: {
+                    if checked && pending > 0 {
+                        Text("Sync First carries the changes made here to the drive (anything leaving the drive is shown to you first). Then de-sync.")
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .task {
+                let all = pairs
+                let found = await Task.detached(priority: .userInitiated) { () -> [String: LocalSync.Unsent?] in
+                    var out: [String: LocalSync.Unsent?] = [:]
+                    for pair in all { out[pair.id] = .some(LocalSync.unsent(pair)) }
+                    return out
+                }.value
+                unsent = found
+                checked = true
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+extension View {
+    /// Shows `DesyncSheet` for a de-sync asked for (`DesyncRequest`).
+    func desyncPrompt(_ request: Binding<DesyncRequest?>) -> some View {
+        sheet(item: request) { DesyncSheet(request: $0) }
+    }
+}
+
 /// Local Folders: the folders kept on this iPhone, with when each was last brought into step; opening them
 /// (no drive needed) or going back to the drive; and removing a copy from the phone.
 struct LocalFoldersView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var plan: LocalSync.Plan?
-    @State private var removing: LocalSync.Pair?
+    @State private var desync: DesyncRequest?
     @State private var keepInStep = false
 
     private var driveIsOpen: Bool { library.rootURL != nil && !library.isLocalRoot && !library.waitingForDrive }
@@ -309,12 +414,25 @@ struct LocalFoldersView: View {
                          ? "You're looking at the copies kept on this iPhone. What you change here — tags, Favorites, edits, new downloads, deletions, Not Her — goes to the drive when you reopen it and choose Retrieve from Local Folder (or Sync to Local Folder) on the folder."
                          : "A folder kept here can be opened with no drive plugged in. To add one, long-press a folder on the drive and choose Sync to Local Folder.")
                 }
-                Section("On This iPhone") {
+                Section {
                     if library.localPairs.isEmpty {
                         Text("No folders yet.").foregroundStyle(.secondary)
                     }
                     ForEach(library.localPairs) { pair in
                         row(pair)
+                    }
+                    if library.localPairs.count > 1 {
+                        Button(role: .destructive) {
+                            desync = DesyncRequest(pairs: library.localPairs)
+                        } label: {
+                            Label("De-sync All…", systemImage: "iphone.slash")
+                        }
+                    }
+                } header: {
+                    Text("On This iPhone")
+                } footer: {
+                    if !library.localPairs.isEmpty {
+                        Text("De-sync deletes a folder's copy on this iPhone and stops syncing it. The drive's folder is never touched.")
                     }
                 }
             }
@@ -325,18 +443,9 @@ struct LocalFoldersView: View {
                     Button("Done") { dismiss() }
                 }
             }
-            .alert("Remove from This iPhone?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                   presenting: removing) { pair in
-                Button("Remove", role: .destructive) {
-                    removing = nil
-                    Task { await library.removeLocalCopy(pair) }
-                }
-                Button("Cancel", role: .cancel) { removing = nil }
-            } message: { pair in
-                Text("The copy of “\(pair.name)” on this iPhone is deleted (\(pair.bytes.sizeString)). The drive's copy isn't touched — but anything changed here since the last Retrieve is lost, so retrieve first if there is any.")
-            }
         }
         .localSyncPrompt($plan)
+        .desyncPrompt($desync)
         .presentationDetents([.medium, .large])
         .onAppear { library.refreshLocalPairs() }
     }
@@ -377,9 +486,9 @@ struct LocalFoldersView: View {
                     }
                 }
                 Button(role: .destructive) {
-                    removing = pair
+                    desync = DesyncRequest(pairs: [pair])
                 } label: {
-                    Label("Remove from This iPhone…", systemImage: "trash")
+                    Label("De-sync from This iPhone…", systemImage: "iphone.slash")
                 }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3)

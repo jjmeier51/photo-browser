@@ -8122,6 +8122,25 @@ Three ways it fell short:
 The run's result says how many went ("… the drive no longer has went to this iPhone's Recently Deleted"). Nothing
 about the drive's side changed: what leaves **the drive** is still listed and agreed to first (§13.3a).
 
+### 13.2e De-sync (Dec 12; never compiled or run)
+
+The owner: "Create a 'de-sync' option that deletes the local iOS folders."
+
+**De-sync from This iPhone…** — a kept folder's long-press menu (from the drive or from the local copies), the
+Drives & Backup menu inside a kept folder, Local Folders' ⋯ on each folder, and **De-sync All…** in Local Folders.
+It deletes the iPhone's copy and stops keeping the folder (`Library.desync` → `LocalSync.remove(withFiles: true)`,
+its manifest and bases with it); **the drive is never touched**. The old "Remove from This iPhone…" was the same
+deletion, harder to find and with a blanket warning.
+
+Asked first, in `DesyncSheet` (`desyncPrompt`, a `DesyncRequest`): what goes and its size; then, checked before a
+button does anything, **what changed here and hasn't reached the drive** — `LocalSync.unsent(pair)`: the copy
+scanned against its manifest (new / edited / deleted files since the last agreement; no drive needed; nil = the copy
+couldn't be read, said as such). With anything pending it offers **Sync First** (`syncLocalNow`, which reopens the
+drive from the local copies) and the button reads **De-sync Anyway**. Tags, Favorites and captions under the local
+paths are forgotten with the copy (`forgetMetadata`); the drive's own are untouched. Browsing the copy at the time
+steps back out of it (`path`). The deletion is final, not via Recently Deleted: a de-sync is for freeing the space.
+`keptPair(for:)` finds the pair from either root's path.
+
 ### 13.3a Nothing leaves the drive without being shown first (Dec 6, later the same day)
 
 **Asked for:** "before EVER deleting something from the SSD when sync'ing, confirm with the user first. Show them

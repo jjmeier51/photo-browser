@@ -195,6 +195,33 @@ nonisolated enum LocalSync {
     }
 
     /// Forgets a pair: its record, and — `withFiles` — the local copy itself (never anything on the drive).
+    /// What changed in a pair's local copy since the two sides last agreed — what a de-sync would lose, because it
+    /// hasn't reached the drive yet. Worked out from the copy and its manifest alone, so it needs no drive.
+    struct Unsent: Sendable {
+        var new = 0, edited = 0, deleted = 0
+        var total: Int { new + edited + deleted }
+        var words: String {
+            var parts: [String] = []
+            if new > 0 { parts.append("\(new) new") }
+            if edited > 0 { parts.append("\(edited) edited") }
+            if deleted > 0 { parts.append("\(deleted) deleted") }
+            return parts.joined(separator: ", ")
+        }
+    }
+
+    /// `Unsent` for a pair (nil when its copy can't be read — then nothing is known, and the person is told so).
+    static func unsent(_ pair: Pair) -> Unsent? {
+        guard FileManager.default.fileExists(atPath: pair.localFolder.path),
+              let local = try? scan(pair.localFolder) else { return nil }
+        let base = manifest(of: pair.id)
+        var out = Unsent()
+        for (rel, here) in local where !here.folder {
+            if let was = base[rel] { if !same(here, was) { out.edited += 1 } } else { out.new += 1 }
+        }
+        for (rel, was) in base where !was.folder && local[rel] == nil { out.deleted += 1 }
+        return out
+    }
+
     static func remove(_ pair: Pair, withFiles: Bool) {
         let fm = FileManager.default
         if withFiles { try? fm.removeItem(at: pair.localFolder) }
@@ -1568,13 +1595,40 @@ extension Library {
     /// record. Nothing on the drive is touched — and what was changed locally and never retrieved is lost,
     /// which is why the screen asks first.
     func removeLocalCopy(_ pair: LocalSync.Pair) async {
-        let folder = pair.localFolder
-        let base = folder.path, prefix = base + "/"
-        await Task.detached(priority: .userInitiated) { LocalSync.remove(pair, withFiles: true) }.value
-        forgetMetadata { $0 == base || $0.hasPrefix(prefix) }
+        await desync([pair])
+    }
+
+    /// De-sync: the iPhone's copies of these kept folders deleted, and the folders no longer kept here. **The drive
+    /// is never touched.** What changed here and hadn't reached the drive goes with the copy — `DesyncSheet` says so
+    /// (`LocalSync.unsent`) and offers Sync First before anyone gets here. Their notes on the iPhone (tags,
+    /// Favorites, captions under the local paths) are forgotten; the drive's own are untouched. Browsing one of these
+    /// copies at the time steps back out of it.
+    func desync(_ pairs: [LocalSync.Pair]) async {
+        guard !pairs.isEmpty else { return }
+        let gone = pairs
+        await Task.detached(priority: .userInitiated) {
+            for pair in gone { LocalSync.remove(pair, withFiles: true) }
+        }.value
+        var bytes: Int64 = 0
+        for pair in pairs {
+            let base = pair.localFolder.path, prefix = base + "/"
+            forgetMetadata { $0 == base || $0.hasPrefix(prefix) }
+            path.removeAll { $0.path == base || $0.path.hasPrefix(prefix) }
+            bytes += pair.bytes
+        }
         refreshLocalPairs()
         if isLocalRoot { contentDidChange() }
-        showToast("“\(pair.name)” was removed from this iPhone. The drive's copy is untouched.")
+        let what = pairs.count == 1 ? "“\(pairs[0].name)” is" : "\(pairs.count) folders are"
+        showToast("\(what) no longer kept on this iPhone (\(bytes.sizeString) freed). The drive's copy is untouched.")
+    }
+
+    /// The kept folder a folder is — from the drive (its drive path) or from the local copies (its local path).
+    func keptPair(for folder: URL) -> LocalSync.Pair? {
+        if isLocalRoot {
+            let path = folder.standardizedFileURL.path
+            return localPairs.first { $0.localFolder.standardizedFileURL.path == path }
+        }
+        return localPair(forDriveFolder: folder)
     }
 
     // MARK: Metadata

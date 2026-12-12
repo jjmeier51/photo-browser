@@ -114,7 +114,8 @@ struct FolderView: View {
     @State private var tagTargets: [Entry]? = nil                  // "Add Tag…" prompt targets from a long-press (else the selection)
     @State private var folderTagQuestion: FolderTagQuestion?        // a tag on folders: the items inside too?
     @State private var notHerQuestion: NotHerQuestion?              // photos out of a person's folder: "not her"
-    @State private var localSyncPlan: LocalSync.Plan?               // a local-folder sync waiting for its yes (`LocalSync.swift`)
+    @State private var localSyncPlan: LocalSync.Plan?
+    @State private var desyncRequest: DesyncRequest?               // a local-folder sync waiting for its yes (`LocalSync.swift`)
     @State private var showLocalFolders = false
     @State private var pendingUpscale: PendingUpscale? = nil       // an upscale waiting on the frame-rate choice
     @State private var showFrameRateChoice = false
@@ -1127,6 +1128,19 @@ struct FolderView: View {
         }
     }
 
+    /// De-sync, for a folder kept on this iPhone (from the drive or from the local copies): asks first, in
+    /// `DesyncSheet` — which checks for changes that haven't reached the drive — then deletes only the iPhone's copy.
+    @ViewBuilder
+    private func desyncButton(for folder: URL) -> some View {
+        if let pair = library.keptPair(for: folder) {
+            Button(role: .destructive) {
+                DispatchQueue.main.async { desyncRequest = DesyncRequest(pairs: [pair]) }   // (after the menu has closed)
+            } label: {
+                Label("De-sync from This iPhone…", systemImage: "iphone.slash")
+            }
+        }
+    }
+
     @ViewBuilder
     private func contextMenu(for entry: Entry) -> some View {
         if entry.isFolder {
@@ -1173,6 +1187,7 @@ struct FolderView: View {
                       systemImage: library.videosAtTop(in: entry.url) ? "checkmark" : "film.stack")
             }
             if !library.isLocalRoot { localSyncButtons(for: entry.url) }
+            desyncButton(for: entry.url)
         } else {
             if entry.isViewable {
                 Button { infoEntry = entry } label: {
@@ -1477,6 +1492,7 @@ struct FolderView: View {
             }
             // Sync to / Retrieve from Local Folder: what it will do is shown first (`LocalSync.swift`).
             .localSyncPrompt($localSyncPlan)
+            .desyncPrompt($desyncRequest)
             // A sync that started by itself and would take something off the drive: it is shown, not done.
             // (Every folder screen in the stack hears this; the first to take it clears it for the rest.)
             .onChange(of: library.localSyncPending?.id) { _, _ in
@@ -3242,6 +3258,7 @@ struct FolderView: View {
                             }
                             // Folders kept on the iPhone itself, for when no drive is plugged in.
                             if !isRoot && !library.isLocalRoot { localSyncButtons(for: url) }
+                            if !isRoot { desyncButton(for: url) }
                             Button { showLocalFolders = true } label: {
                                 Label("Local Folders…", systemImage: "iphone")
                             }

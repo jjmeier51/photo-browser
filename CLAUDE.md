@@ -520,6 +520,9 @@ actions the app makes no network calls.
   local copy too — even if edited there since (`localDeletesEdited`) — and folders it leaves empty with it
   (`removeEmptied`); never `removeItem`: into the local root's own Recently Deleted (`LocalSync.trash`,
   `toRecentlyDeleted` → `recordTrashed`). Retrieve never sends back what the drive no longer has.
+  **De-sync (§13.2e)**: a kept folder's menus / Local Folders ▸ De-sync from This iPhone… / De-sync All… →
+  `DesyncSheet` (checks `LocalSync.unsent` first, offers Sync First) → `Library.desync`: the iPhone's copy deleted,
+  the drive never touched.
   **Keep the guards**: a scan that fails stops the run, a
   vanished local copy means "no base" (never "all deleted"), nothing leaves the drive except via Recently Deleted,
   a failed step keeps its old manifest entry. `rekeyRootIfRemounted` remembers the last path per root
