@@ -1,6 +1,7 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import CoreGraphics
+import UIKit
 
 /// A preset filter look (PRD FR-FILT-01). Identified by a stable `id` (stored in the recipe);
 /// `make` produces the full-strength look, which the pipeline cross-dissolves toward by intensity.
