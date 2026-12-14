@@ -50,6 +50,8 @@ import subprocess
 import sys
 import tempfile
 import threading
+
+import hdr_videos
 import time
 import unicodedata
 import zlib
@@ -4320,6 +4322,10 @@ class SearchRun:
             query, folder, scope, roots, spotlight, where
 
 
+class _HDRSignals(QObject):
+    done = Signal(bool)           # the HDR Videos scan finished (True) or was stopped
+
+
 class _ScanSignals(QObject):
     found = Signal(list)          # a batch of (path, size, mtime, is_dir)
     done = Signal(bool)           # True when it got to the end, False when cancelled
@@ -4827,6 +4833,20 @@ def _person_paths(arg: str) -> list[str]:
     except ValueError:
         return []
 
+
+HDR = app_identity.URL + "hdr/"                     # + "" (every HDR video) or a folder's path (hdr_videos.py)
+
+
+def _hdr_title(arg: str) -> str:
+    return f"HDR Videos in {os.path.basename(arg.rstrip(os.sep)) or arg}" if arg else "All HDR Videos"
+
+
+COLLECTIONS[HDR] = Collection(
+    title=_hdr_title, paths=lambda arg: hdr_videos.paths(arg), icon="film",
+    tip=lambda arg: (f"The HDR videos in {arg}" if arg else "Every HDR video on the connected drives, by folder"),
+    status=lambda arg, n: f"{n:,} HDR video{'s' if n != 1 else ''}" + (f" in {os.path.basename(arg)}" if arg else ""),
+    empty=lambda arg: ("No HDR Videos Here", "None of the videos here is HDR — or the drive they're on isn't "
+                                             "connected now. Right-click HDR Videos in the sidebar to look again."))
 
 COLLECTIONS[PERSON] = Collection(
     title=_person_name, paths=_person_paths, icon="person",
@@ -11730,6 +11750,10 @@ class Sidebar(QWidget):
         self.empty: list[str] = []              # the empty folders found under empty_roots()
         self._empty_scan: EmptyFolderScanner | None = None
         self._empty_found: list[str] = []
+        self._hdr_stop: threading.Event | None = None      # the HDR Videos scan under way (hdr_videos.py)
+        self._hdr_roots: list[str] = []                    # the drives it last looked through
+        self._hdr_done = _HDRSignals()
+        self._hdr_done.done.connect(self._hdr_finished, Qt.ConnectionType.QueuedConnection)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 8)
         self.tree = SidebarTree(objectName="SidebarTree")
@@ -11763,6 +11787,31 @@ class Sidebar(QWidget):
         self.watcher.directoryChanged.connect(lambda _p: self._debounce.start())
         self.rebuild()
         QTimer.singleShot(1200, self.refresh_empty)      # once the window is up: look for empty folders
+        QTimer.singleShot(2500, self.refresh_hdr)        # …and for HDR videos on the drives
+
+    def refresh_hdr(self) -> None:
+        """Look through the connected drives for HDR videos (background; quick after the first time — what each
+        video is, is kept on the Mac). The section rebuilds when it's done."""
+        if self._hdr_stop is not None:
+            self._hdr_stop.set()
+        roots = [str(v) for v in external_volumes()]
+        self._hdr_roots = roots
+        stop = self._hdr_stop = threading.Event()
+        signals = self._hdr_done
+
+        def work() -> None:
+            ok = hdr_videos.scan(roots, stop)
+            try:
+                signals.done.emit(ok and not stop.is_set())
+            except RuntimeError:                         # the window closed meanwhile
+                pass
+        threading.Thread(target=work, name="hdr-scan", daemon=True).start()
+        self.rebuild()
+
+    def _hdr_finished(self, ok: bool) -> None:
+        if ok:
+            self._hdr_stop = None
+            self.rebuild()
 
     def refresh_empty(self) -> None:
         """Look for empty folders under Documents, Pictures, Movies and Downloads (background); the
@@ -11835,6 +11884,10 @@ class Sidebar(QWidget):
                          "Where your photos and videos were taken — a list by country and town, and a map")
         self._collection(lib, "People", "@people", glyph("person", THEME.accent, 16),
                          "The people in your photos, grouped by face — found on this Mac, named by you")
+        self._fill_hdr()
+        if self._hdr_stop is None and hdr_videos.scanned() and \
+                sorted(str(v) for v in external_volumes()) != sorted(self._hdr_roots):
+            QTimer.singleShot(0, self.refresh_hdr)        # a drive came or went: look again
         self._labels_section = self._section("Labels")
         self._fill_labels()
         self._tags_section = self._section("Tags")
@@ -11863,6 +11916,34 @@ class Sidebar(QWidget):
         self.tree.expandAll()
         if selected:
             self.select_path(selected[0])
+
+    def _fill_hdr(self) -> None:
+        """HDR Videos: every one on the connected drives, then each folder that holds any, with how many."""
+        found = hdr_videos.found()
+        n = sum(len(v) for v in found.values())
+        looking = self._hdr_stop is not None
+        sec = self._section("HDR Videos" + (f" ({n:,})" if n else ""))
+        if not n:
+            label = "Looking…" if looking or not hdr_videos.scanned() else (
+                "None found" if external_volumes() else "Connect the drive")
+            self._collection(sec, label, HDR, glyph("film", THEME.secondary, 16),
+                             "HDR videos (HLG, PQ or Dolby Vision — what an iPhone records) on the connected drives")
+            return
+        self._collection(sec, "All HDR Videos" + (" — looking again…" if looking else ""), HDR,
+                         glyph("film", THEME.accent, 16),
+                         "Every HDR video on the connected drives — right-click to look again")
+        folders = sorted(found, key=lambda f: (os.path.basename(f).lower(), f))
+        cap = 40
+        for folder in folders[:cap]:
+            it = QTreeWidgetItem([f"{os.path.basename(folder.rstrip(os.sep)) or folder} ({len(found[folder]):,})"])
+            it.setData(0, PATH_ROLE, HDR + folder)
+            it.setData(0, EJECT_ROLE, False)
+            it.setIcon(0, self.provider.icon(QFileInfo(folder)))
+            it.setToolTip(0, f"{folder} — its {len(found[folder]):,} HDR video{'s' if len(found[folder]) != 1 else ''}")
+            sec.addChild(it)
+        if len(folders) > cap:
+            self._collection(sec, f"… and {len(folders) - cap} more folders", HDR, glyph("film", THEME.secondary, 16),
+                             "Open All HDR Videos to see every one")
 
     def _fill_tags(self) -> None:
         """The Tags section: every tag on this Mac and the connected drives, A to Z, with how many files
@@ -11928,6 +12009,14 @@ class Sidebar(QWidget):
     def _context_menu(self, pos) -> None:
         item = self.tree.itemAt(pos)
         path = item.data(0, PATH_ROLE) if item is not None else None
+        if item is not None and (isinstance(path, str) and path.startswith(HDR)
+                                 or (path is None and item.text(0).startswith("HDR Videos"))):
+            menu = QMenu(self)
+            if isinstance(path, str):
+                menu.addAction("Show These HDR Videos", lambda: self.navigate.emit(path))
+            menu.addAction("Look for HDR Videos Again", self.refresh_hdr)
+            menu.exec(self.tree.viewport().mapToGlobal(pos))
+            return
         if not isinstance(path, str) or not path.startswith(TAG):
             return
         name = path[len(TAG):]

@@ -239,6 +239,8 @@ actions the app makes no network calls.
   move the size slider (`Pane.zoom_gesture`, `resize_thumbnails`); the icon view's pointer tile is hovered.
   **Export All Frames warms the cache as it goes** (`export_all(on_frames=)` → `Thumbnails.warm`, own 2-thread pool,
   disk only; the window says "Thumbnails ready.") — §6aq-2.
+  **HDR Videos** in the sidebar (`mac/hdr_videos.py`, collection `HDR`): every HDR video on the drives, by folder,
+  kept on the Mac by path + mtime + size so later scans read only what changed.
   **Settings… (⌘,) ▸ Sizes** (`mac/settings_window.py`, `mac/ui_sizes.py`): Text size (font + `scaled_sheet`), Tile size
   (`Pane.tile_px` — use it, not `icon_px`, for a tile's size), Interface size (`QT_SCALE_FACTOR` at launch, Relaunch Now).
   A Photo Grid folder's name is centred, wrapped (`wrapped`, ≤3 lines) and 5 % smaller (`NAME_SCALE`).

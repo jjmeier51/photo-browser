@@ -1707,6 +1707,17 @@ size** 85–150 % (Qt's `QT_SCALE_FACTOR`, set in `main` before the app exists �
 **Relaunch Now**, `relaunch_app`, which closes the window as Quit does first). Standard Sizes puts all three back.
 Tried offscreen (text 130 %, tiles 140 %).
 
+
+**Dec 14 — HDR Videos in the sidebar** (`mac/hdr_videos.py`, `Sidebar._fill_hdr` / `refresh_hdr`, collection `HDR`):
+every HDR video on the connected drives (HLG, PQ or Dolby Vision — read from the video track's colour box, the
+viewer badge's test, `media_info.video_info`), **by the folder it's in**: "All HDR Videos (N)", then each folder
+holding any with its count (40 shown, "… and N more"); a row opens those videos like Places / People (a
+list-backed collection, `HDR + folder`). Scanned in the background once the window is up and again when a drive
+comes or goes; right-click ▸ Look for HDR Videos Again. **What each video was is kept on the Mac**
+(`<support>/hdr-videos.json`, by path + modified time + size; drives not connected keep their entries), so a later
+scan reads only new or changed videos — the rest is a folder walk. Hidden folders (Recently Deleted, the metadata
+folder, `.Live Photo Originals`) are left out. Tried offscreen against a test folder standing in for a drive.
+
 ## 6u. Photo Browser for Mac Type, Format and Location filters — `mac/places.py`, `Pane._filter_menu` (Nov 4, 2026)
 
 The iPhone's `TypeFilter`, `FormatFilter` and Location filter, in the funnel menu beside the size filter (now
