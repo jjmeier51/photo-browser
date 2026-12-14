@@ -400,6 +400,40 @@ def already_here(folder: str | Path, name: str, size: int) -> Path | None:
     return None
 
 
+class FolderIndex:
+    """`already_here` for a whole Look at once: each folder's files listed one time (name, case aside → path and
+    size), where `already_here` read the folder again for every file listed — slow on a folder of thousands."""
+
+    def __init__(self, folder: str | Path) -> None:
+        self.folder = Path(folder)
+        self._lists: dict[str, dict[str, tuple[Path, int]]] = {}
+
+    def _list(self, subdir: str) -> dict[str, tuple[Path, int]]:
+        if subdir not in self._lists:
+            found: dict[str, tuple[Path, int]] = {}
+            try:
+                with os.scandir(self.folder / subdir) as it:
+                    for d in it:
+                        try:
+                            if d.is_file():
+                                found.setdefault(d.name.lower(), (Path(d.path), d.stat().st_size))
+                        except OSError:
+                            continue
+            except OSError:
+                pass
+            self._lists[subdir] = found
+        return self._lists[subdir]
+
+    def find(self, subdir: str, name: str, size: int) -> Path | None:
+        """The file in `folder/subdir` this one would be: the same name (case aside), and the same size when known."""
+        if not name:
+            return None
+        got = self._list(subdir).get(name.lower())
+        if got and (not size or got[1] == size):
+            return got[0]
+        return None
+
+
 def free_name(folder: str | Path, name: str) -> Path:
     """`folder/name`, or "name 2.ext", "name 3.ext"… — never a file that's there."""
     folder = Path(folder)

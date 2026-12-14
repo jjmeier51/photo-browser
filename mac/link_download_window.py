@@ -49,7 +49,11 @@ import link_download as ld  # noqa: E402
 import simpcity as sc  # noqa: E402
 import simpcity_downloader as sd  # noqa: E402
 
-LANES = 4                 # files fetched at once
+LANES = 6                 # files fetched at once (was 4)
+LOOKERS = 4               # links looked at side by side (was one at a time)
+PER_HOST = 4              # downloads from one site at once — a host that limits is never asked six at a time
+TRIES = 2                 # tries per file within a run: the second asks for its address afresh (bunkr's expire)
+PROGRESS_EVERY = 0.5      # seconds between a row's progress updates
 TITLE = "Download from a Link"
 SAVE_TAGS_EVERY = 40      # files saved between tag writes (and once at the end)
 
@@ -189,6 +193,11 @@ class LinkWindow(sd.SimpCityWindow):
         dated.addWidget(self.how)
         dated.addStretch(1)
         dated.addWidget(self.tag_site)
+        self.retry_btn = QPushButton("Try Failed Again")
+        self.retry_btn.setToolTip("Downloads only the files that failed, once more")
+        self.retry_btn.clicked.connect(self.retry_failed)
+        self.retry_btn.setVisible(False)
+        dated.addWidget(self.retry_btn)
         dated.addWidget(self.go_btn)
 
         self.status = QLabel(f"Downloads into “{self.folder.name}”, keeping each file's own name and everything inside it. "
@@ -254,12 +263,16 @@ class LinkWindow(sd.SimpCityWindow):
         if e.key in self.rows:
             return
         self.entries.append(e)
+        counts = getattr(self, "look_counts", None)
+        if counts is not None:
+            counts[e.found_on] = counts.get(e.found_on, 0) + 1
         row = QTreeWidgetItem([(f"{e.subdir}/" if e.subdir else "") + (e.name or e.item.link), human(e.size), e.source, ""])
         row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         row.setToolTip(COL_NAME, e.item.link if not e.found_on or e.found_on == e.item.link
                        else f"{e.item.link}\nfound on {e.found_on}")
+        index = getattr(self, "here_index", None) or ld.FolderIndex(self.folder)
         here = self.folder / had if (had := self.record.have(e.key)) else \
-            (ld.already_here(self.folder / e.subdir, e.name, e.size) if e.name and e.size else None)
+            (index.find(e.subdir, e.name, e.size) if e.name and e.size else None)
         if here is not None:
             e.state, e.note = "here", f"already here as “{here.name}”"
             row.setText(COL_STATE, "Already here")
@@ -373,17 +386,30 @@ class LinkWindow(sd.SimpCityWindow):
         self._update_count()
         self._begin("look")
         self._log("Looking at " + (addresses[0] if len(addresses) == 1 else f"{len(addresses)} links") + "…")
-        sd._Runner(self, self._looker(self.lanes[0], addresses), self._looked).start()
+        self.look_queue = deque((u, 0) for u in addresses)
+        self.looked_urls: set[str] = set(addresses)
+        self.look_counts: dict[str, int] = {}
+        self.here_index = ld.FolderIndex(self.folder)
+        self.lookers = min(LOOKERS, len(self.lanes))
+        for lane in self.lanes[:self.lookers]:
+            sd._Runner(self, self._looker(lane), self._looker_done).start()
 
-    def _looker(self, page: QWebEnginePage, addresses: list[str]):
-        for url in addresses:
-            if self.stopping:
-                break
-            yield from self._look_one(page, url, depth=0)
+    def _looker(self, page: QWebEnginePage):
+        """One of the side-by-side lookers: takes links off the shared queue until it's empty. A page's own links
+        go back on the queue (one level), so they're looked at side by side too."""
+        while self.look_queue and not self.stopping:
+            url, depth = self.look_queue.popleft()
+            yield from self._look_one(page, url, depth)
+
+    def _looker_done(self, error, _r) -> None:
+        if error:
+            self._log(f"A look stopped: {error}")
+        self.lookers -= 1
+        if self.lookers <= 0:
+            self._looked(None, None)
 
     def _look_one(self, page: QWebEnginePage, url: str, depth: int):
         kind, detail = ld.what(url)
-        before = len(self.entries)
         self._say(f"Looking at {url[:120]}…")
         if kind == "bad":
             self._log(f"{url}: {detail}.")
@@ -426,10 +452,10 @@ class LinkWindow(sd.SimpCityWindow):
             elif not files:
                 self._log(f"{url}: no files on the page, and no links to a file host, goonbox, turbo or pixhost.")
             for u in links:
-                if self.stopping:
-                    break
-                yield from self._look_one(page, u, depth + 1)
-        found = len(self.entries) - before
+                if u not in self.looked_urls:
+                    self.looked_urls.add(u)
+                    self.look_queue.append((u, depth + 1))
+        found = self.look_counts.get(url, 0)
         if kind != "page":
             self._log(f"{url}: {found:,} file{'s' if found != 1 else ''}." if found else f"{url}: nothing to download found.")
 
@@ -551,22 +577,57 @@ class LinkWindow(sd.SimpCityWindow):
             e.state, e.note = "", ""
             self._show(e, "Waiting")
         self.queue = deque(todo)
+        self.busy_hosts: dict[str, int] = {}
+        self.by_key = {e.key: e for e in todo}
+        self.second_pass = False
+        self.retry_btn.setVisible(False)
         self.total, self.processed, self.saved, self.here, self.failed = len(todo), 0, 0, 0, 0
         self.bar.setRange(0, self.total)
         self.bar.setValue(0)
         self.bar.setVisible(True)
         self._say(f"Downloading {len(todo):,} file{'s' if len(todo) != 1 else ''} into “{self.folder.name}”…")
+        self._start_lanes()
+
+    def _start_lanes(self) -> None:
         self.active = 0
-        for lane in self.lanes[:min(LANES, len(todo))]:
+        for lane in self.lanes[:min(LANES, len(self.queue))]:
             self.active += 1
             sd._Runner(self, self._fetcher(lane), self._fetcher_done).start()
 
+    def _next_entry(self) -> ld.Entry | None:
+        """The next file whose site has fewer than `PER_HOST` downloads going (None: all waiting on busy sites)."""
+        for i, e in enumerate(self.queue):
+            if self.busy_hosts.get(e.source, 0) < PER_HOST:
+                del self.queue[i]
+                return e
+        return None
+
     def _fetcher(self, page: QWebEnginePage):
-        """Takes files off the queue: its address (the host's API, its page, turbo's player, goonbox's API) →
-        the download (plain request, else the browser) → its name and date → into the folder."""
+        """Takes files off the queue — no more than `PER_HOST` from one site at once — and brings each in."""
         while self.queue and not self.stopping:
-            e = self.queue.popleft()
-            item, r = e.item, e.item.remote
+            e = self._next_entry()
+            if e is None:
+                yield ("sleep", 0.4)                     # every waiting file's site is busy: one will free up
+                continue
+            self.busy_hosts[e.source] = self.busy_hosts.get(e.source, 0) + 1
+            try:
+                yield from self._fetch_one(page, e)
+            finally:
+                self.busy_hosts[e.source] -= 1
+
+    def _fetch_one(self, page: QWebEnginePage, e: ld.Entry):
+        """One file: its address (the host's API, its page, turbo's player, goonbox's API) → the download (plain
+        request, else the browser) → its name and date → into the folder. Tried `TRIES` times, the address asked for
+        afresh each time (a bunkr address lasts minutes); not again when the server said it's gone, or sent
+        something that isn't the file."""
+        item, r = e.item, e.item.remote
+        why, path, url, known = "", None, "", e.name
+        for attempt in range(TRIES):
+            if self.stopping:
+                return
+            if attempt:
+                self._show(e, "Trying again…", why)
+                yield ("sleep", 3)
             self._show(e, "Downloading…")
             url, known = "", e.name
             if r is not None and r.locked:
@@ -581,45 +642,69 @@ class LinkWindow(sd.SimpCityWindow):
                 else:
                     url = yield ("resolve", page, item)
                 if not url:
-                    self._fail(e, "couldn't find the file behind the link")
+                    why, path = "couldn't find the file behind the link", None
                     continue
                 base = known or ld.name_in_url(url)
                 ext = base.rsplit(".", 1)[-1].lower()[:5] if "." in base else "bin"
                 path = yield ("download", page, url, item, ext or "bin")
             if isinstance(path, sc.Skip):
-                self._fail(e, str(path) or "the server sent something else")
+                # This window only turns away a web page where the file belongs (`_checker`) — mostly a refusal
+                # page (403 / 429 / a check) that a fresh address or a later try gets past: tried again, not final.
+                why, path = str(path) or "the server sent a web page, not the file", None
                 continue
-            if not path:
-                self._fail(e, "the download failed (the log says why)")
-                continue
-            server = self.server_names.pop(os.path.basename(path), "")
-            name = ld.original_name(known or (r.name if r else ""), server, url, e, path)
-            res = yield ("thread", lambda p=path, n=name, s=e.size, d=self.folder / e.subdir: ld.settle(
-                p, d, n, s, self.date_when, self.date_every, self.exif), f"{name} (into the folder)")
-            if isinstance(res, Exception):
-                self._fail(e, f"couldn't put it in the folder: {res}")
-                continue
-            outcome, dest, how = res
-            e.name = name
-            self.record.add(e.key, dest, e.found_on or e.item.link)
-            if outcome == "here":
-                e.state, e.note = "here", f"already here as “{os.path.basename(dest)}”"
-                self.here += 1
-                self._show(e, "Already here", e.note)
-            else:
-                e.state, e.saved_as = "saved", dest
-                self.saved += 1
-                self.written.append(dest)
-                if self.tag_site.isChecked() and e.source:
-                    self.to_tag.setdefault(dest, []).append(e.source.lower())
-                said = {"kept": "kept its own date", "set": "date set", "files": "file dates set",
-                        "own": "its own date", "none": ""}.get(how, "")
-                shown_name = os.path.basename(dest)
-                self._show(e, "Saved" + (f" as “{shown_name}”" if shown_name != name else "") + (f" · {said}" if said else ""))
-                if len(self.to_tag) >= SAVE_TAGS_EVERY:
-                    self._write_tags()
-            self.processed += 1
-            self.bar.setValue(min(self.total, self.processed))
+            if path:
+                break
+            if item.key in self.gone_keys:
+                self._fail(e, "gone from its server (HTTP 404)")
+                return
+            why = "the download failed (the log says why)"
+            if r is not None and r.locked:
+                break                                    # (a locked file is the person's to start: not asked twice)
+        if not path:
+            self._fail(e, why or "the download failed")
+            return
+        server = self.server_names.pop(os.path.basename(path), "")
+        name = ld.original_name(known or (r.name if r else ""), server, url, e, path)
+        self._show(e, "Saving…")
+        res = yield ("thread", lambda p=path, n=name, s=e.size, d=self.folder / e.subdir: ld.settle(
+            p, d, n, s, self.date_when, self.date_every, self.exif), f"{name} (into the folder)")
+        if isinstance(res, Exception):
+            self._fail(e, f"couldn't put it in the folder: {res}")
+            return
+        outcome, dest, how = res
+        e.name = name
+        self.record.add(e.key, dest, e.found_on or e.item.link)
+        if outcome == "here":
+            e.state, e.note = "here", f"already here as “{os.path.basename(dest)}”"
+            self.here += 1
+            self._show(e, "Already here", e.note)
+        else:
+            e.state, e.saved_as = "saved", dest
+            self.saved += 1
+            self.written.append(dest)
+            if self.tag_site.isChecked() and e.source:
+                self.to_tag.setdefault(dest, []).append(e.source.lower())
+            said = {"kept": "kept its own date", "set": "date set", "files": "file dates set",
+                    "own": "its own date", "none": ""}.get(how, "")
+            shown_name = os.path.basename(dest)
+            self._show(e, "Saved" + (f" as “{shown_name}”" if shown_name != name else "") + (f" · {said}" if said else ""))
+            if len(self.to_tag) >= SAVE_TAGS_EVERY:
+                self._write_tags()
+        self.processed += 1
+        self.bar.setValue(min(self.total, self.processed))
+
+    def retry_failed(self) -> None:
+        """Ticks only the files that failed, and downloads them."""
+        if self.running:
+            return
+        self.tree.blockSignals(True)
+        for e in self.entries:
+            row = self.rows.get(e.key)
+            if row is not None and e.state != "saved":
+                row.setCheckState(COL_NAME, Qt.CheckState.Checked if e.state == "failed" else Qt.CheckState.Unchecked)
+        self.tree.blockSignals(False)
+        self._update_count()
+        self.download()
 
     def _fail(self, e: ld.Entry, why: str) -> None:
         e.state, e.note = "failed", why
@@ -649,6 +734,22 @@ class LinkWindow(sd.SimpCityWindow):
         self.active -= 1
         if self.active > 0:
             return
+        again = [e for e in self.entries if e.state == "failed" and e.key in self.by_key
+                 and e.item.key not in self.gone_keys and not (e.item.remote and e.item.remote.locked)]
+        if again and not self.second_pass and not self.stopping:
+            # One more pass for the files that failed, after everything else: a busy server or a dropped connection
+            # has usually passed by then.
+            self.second_pass = True
+            self._log(f"Trying the {len(again):,} file{'s' if len(again) != 1 else ''} that failed once more…")
+            for e in again:
+                e.state, e.note = "", ""
+                self._show(e, "Waiting")
+            self.failed -= len(again)
+            self.processed -= len(again)
+            self.bar.setValue(max(0, self.processed))
+            self.queue = deque(again)
+            self._start_lanes()
+            return
         self._write_tags()
         for e in list(self.queue):                    # stopped: what wasn't started stays ticked for next time
             self._show(e, "")
@@ -659,6 +760,7 @@ class LinkWindow(sd.SimpCityWindow):
                   + (f", {self.here:,} already here" if self.here else "")
                   + (f", {self.failed:,} failed (the list and the log say why)" if self.failed else "") + ".")
         self._log(self.status.text())
+        self.retry_btn.setVisible(self.failed > 0)
         if self.written:
             self.finished.emit(str(self.folder), list(self.written))
             self.written = []
@@ -801,6 +903,72 @@ class LinkWindow(sd.SimpCityWindow):
             else:
                 finish(None)
         self._poll(page, ld.ALL_FILES_JS, accept, shown, 45, on_challenge=lambda: self._show_check(r.page))
+
+    def _download(self, page: QWebEnginePage, url: str, item: sc.Item, ext: str, cb) -> None:
+        """SimpCity's `_download` (a plain request into the Mac's temp folder, Chromium's own download when that's
+        turned away), with each row's progress shown — how much has come and how fast — so a file that has stalled
+        is plain to see. The rest is the same: the same headers, cookies, busy-server waits and fallback."""
+        name = f"{item.stem}-{int(time.time() * 1000)}.{ext}"
+        host = QUrl(url).host()
+        r = item.remote
+        referer = sc.REFERER if host.endswith(sc.REFERER_HOSTS) else ((r.referer if r else "") or item.link)
+        headers = {"User-Agent": self.ua, "Referer": referer,
+                   "Accept": "image/avif,image/webp,image/*,video/*;q=0.9,*/*;q=0.8",
+                   "Accept-Language": "en-US,en;q=0.9"}
+        cookie = self._cookie_header(host)
+        if r and r.headers.get("Cookie"):
+            cookie = "; ".join(c for c in (cookie, r.headers["Cookie"]) if c)
+        if r:
+            headers.update({k: v for k, v in r.headers.items() if k != "Cookie"})
+        if cookie:
+            headers["Cookie"] = cookie
+        check = self._checker(item)
+        entry = self.by_key.get(item.key) if hasattr(self, "by_key") else None
+        clock = {"last": 0.0, "start": time.monotonic()}
+
+        def progress(have: int, total: int | None) -> None:          # on the worker thread
+            now = time.monotonic()
+            if entry is None or now - clock["last"] < PROGRESS_EVERY:
+                return
+            clock["last"] = now
+            rate = have / max(0.5, now - clock["start"])
+            text = (f"Downloading… {have * 100 // total}%" if total else f"Downloading… {human(have)}") \
+                + (f" · {human(int(rate))}/s" if rate > 0 else "")
+            self.bridge.done.emit(lambda _v, e=entry, t=text: self._show(e, t) if e.state == "" else None, None)
+
+        def direct_done(result) -> None:
+            if isinstance(result, sc.Skip):
+                cb(result)
+                return
+            path, why = result if isinstance(result, tuple) else (None, str(result))
+            if path:
+                cb(path)
+                return
+            if self.direct_noted < 3:
+                self.direct_noted += 1
+                self._log(f"{item.stem}: a plain download didn't work ({why}) — trying the browser.")
+            if entry is not None:
+                self._show(entry, "Downloading in the browser…")
+            self._browser_download(url, item, name, why, referer, check, cb)
+
+        limit = 4 * 3600
+        target = os.path.join(str(self.tmp), name)
+
+        def fetch() -> tuple:
+            import net_fetch
+            stop = lambda: bool(self.stopping)                       # noqa: E731
+            got: tuple = (None, "no answer")
+            for wait in (*sc.BUSY_WAITS, None):
+                got = sc.fetch(url, headers, target, limit=limit, check=check, busy=False, stop=stop,
+                               progress=progress)
+                if got[0] or wait is None or self.stopping or not sc.is_busy(got[1]):
+                    return got
+                try:
+                    net_fetch.wait(wait, stop)
+                except net_fetch.Stopped:
+                    return None, "stopped"
+            return got
+        self.handle(("thread", fetch, f"{item.stem} (downloading {url[:90]})"), direct_done)
 
     def _checker(self, item: sc.Item):
         """Every kind of file is wanted here: only a web page where a file belongs is turned away (no video-only

@@ -7266,6 +7266,23 @@ Still untried on the real sites: bunkr's current page layout (`albumFiles`, `dat
 `apidl.bunkr.ru/api/_001_v2`) and gofile's current listing (`/contents/`, `children[].link`, `code`) are as the code
 already assumed — if either has changed, the log (Copy Log) shows which step came back empty.
 
+**Dec 14 — faster and steadier (§7.4m-3).** Tested against the same pretend sites (a page linking to a bunkr album
+and a gofile folder, plain requests refused, one photo's server refusing its first two requests):
+- **Look works side by side** (`LOOKERS` = 4): a shared queue (`look_queue`, `_looker`) drained by four lanes; a
+  page's own links go on the queue (one level, each once — `looked_urls`) instead of being looked at one after
+  another; each address's count is kept by `look_counts`.
+- **"Already here" lists a folder once per Look** (`link_download.FolderIndex`), where `already_here` read the whole
+  folder again for every file listed.
+- **Six downloads at once, at most four from one site** (`LANES`, `PER_HOST`, `_next_entry`).
+- **Each file is tried twice in a run** (`TRIES`, `_fetch_one`), its address asked for afresh the second time
+  (bunkr's last minutes); a web page where the file belongs (a 403/429 refusal page, a check) is a try that
+  failed, not a final answer — it had been final, so such a file was never retried. Not again after a 404 or for
+  a locked pixeldrain file. Then **one more pass** for what still failed, after everything else; **Try Failed
+  Again** afterwards.
+- **Each row shows its progress and speed** (`_download` — SimpCity's, with `progress`); "Downloading in the
+  browser…" when it has gone to Chromium.
+
+
 ---
 
 ## 8. Cross-cutting concurrency & sessions
