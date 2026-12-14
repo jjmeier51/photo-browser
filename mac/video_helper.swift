@@ -249,6 +249,48 @@ func saveFrame(_ url: URL, at seconds: Double, to dest: URL) async -> Bool {
     return CGImageDestinationFinalize(d)
 }
 
+/// An HDR video's frame at `seconds` as a 10-bit HDR HEIC — the iPhone's tap screenshot (`FileActions`): the frame
+/// read as the video holds it (an asset reader, 10-bit — AVAssetImageGenerator hands HDR back already tone-mapped,
+/// which is why Save Frame was always a PNG), upright, doubled up to a 4K long side like the PNG, highlights eased
+/// (`softened`), the capture date kept (`encodeFrame`). Exit 3 when the video isn't HDR (the caller makes the PNG).
+func saveHDRFrame(_ url: URL, at seconds: Double, to dest: URL) async -> Int32 {
+    let asset = AVURLAsset(url: url)
+    guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return 1 }
+    let isHDR = ((try? await track.load(.mediaCharacteristics))?.contains(.containsHDRVideo)) ?? false
+    guard isHDR else { return 3 }
+    let transform = (try? await track.load(.preferredTransform)) ?? .identity
+    let size = (try? await track.load(.naturalSize)) ?? .zero
+    let props = await frameProperties(asset)
+    guard let reader = try? AVAssetReader(asset: asset) else { return 1 }
+    let want = max(0, seconds)
+    reader.timeRange = CMTimeRange(start: CMTime(seconds: max(0, want - 1.0), preferredTimescale: 600),
+                                   duration: .positiveInfinity)
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings:
+        [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange])
+    output.alwaysCopiesSampleData = false
+    guard reader.canAdd(output) else { return 1 }
+    reader.add(output)
+    guard reader.startReading() else { return 1 }
+    // The frame on screen at `seconds`: the last one that starts at or before it.
+    var shown: CMSampleBuffer?
+    while reader.status == .reading, let sample = output.copyNextSampleBuffer() {
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        guard pts.isFinite else { continue }
+        if pts > want + 1e-4 {
+            if shown == nil { shown = sample }          // (asked for a moment before the first frame)
+            break
+        }
+        shown = sample
+    }
+    reader.cancelReading()
+    guard let sample = shown, let pb = CMSampleBufferGetImageBuffer(sample) else { return 1 }
+    let long = max(abs(size.width), abs(size.height))
+    let scale = max(1, min(2, 3840 / max(long, 1)))
+    guard let data = encodeFrame(pb, transform: transform, props: props, scale: scale, standardRange: false) else { return 1 }
+    do { try data.write(to: dest) } catch { return 1 }
+    return 0
+}
+
 func encodeFrame(_ pb: CVPixelBuffer, transform: CGAffineTransform, props: [String: Any], scale: CGFloat,
                  standardRange sdr: Bool) -> Data? {
     var ci = CIImage(cvImageBuffer: pb)
@@ -431,6 +473,8 @@ struct VideoHelper {
         case "frame" where a.count >= 5:
             let ok = await saveFrame(URL(fileURLWithPath: a[2]), at: Double(a[3]) ?? 0, to: URL(fileURLWithPath: a[4]))
             exit(ok ? 0 : 1)
+        case "hdrframe" where a.count >= 5:
+            exit(await saveHDRFrame(URL(fileURLWithPath: a[2]), at: Double(a[3]) ?? 0, to: URL(fileURLWithPath: a[4])))
         case "frames" where a.count >= 9:
             let code = await exportFrames(URL(fileURLWithPath: a[2]), dir: URL(fileURLWithPath: a[3], isDirectory: true),
                                           base: a[4], fps: Double(a[5]) ?? 0, standardRange: a[6] != "hdr",

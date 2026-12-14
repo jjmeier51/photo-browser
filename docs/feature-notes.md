@@ -1718,6 +1718,16 @@ comes or goes; right-click ▸ Look for HDR Videos Again. **What each video was 
 scan reads only new or changed videos — the rest is a folder walk. Hidden folders (Recently Deleted, the metadata
 folder, `.Live Photo Originals`) are left out. Tried offscreen against a test folder standing in for a drive.
 
+
+**Dec 14 — Save Frame of an HDR video is an HDR HEIC** ("the screenshots of HDR videos are coming in as PNGs"): the
+single frame was made by `AVAssetImageGenerator`, which hands an HDR frame back already tone-mapped, so it could only
+ever be a standard-range PNG. Now the helper's **`hdrframe`** (`video_helper.swift` `saveHDRFrame`) reads the frame on
+screen at that moment with an asset reader, 10-bit, as Export All Frames does, and writes it through the same
+`encodeFrame` as a 10-bit HDR HEIC with the iPhone tap screenshot's look (`softened`), doubled up to a 4K long side,
+the capture date kept — "Screenshot <date> at <time>.heic". **⌥-click** on the camera (the iPhone's press-and-hold)
+gives the standard-range PNG; a standard video's frame is a PNG as before. Without the helper (no Xcode tools), or
+for a video macOS doesn't call HDR (exit 3), it falls back to the PNG. The HEIC path hasn't been run on a Mac yet.
+
 ## 6u. Photo Browser for Mac Type, Format and Location filters — `mac/places.py`, `Pane._filter_menu` (Nov 4, 2026)
 
 The iPhone's `TypeFilter`, `FormatFilter` and Location filter, in the funnel menu beside the size filter (now

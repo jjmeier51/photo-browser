@@ -2,10 +2,12 @@
 standard-range PNG) and its Export All Frames (`ExportFramesSheet`, `FileActions.exportAllFrames`,
 `BulkFrameExportView`), with the same names and the same choices.
 
-**Save Frame** (`save_frame`): the frame at the moment shown, upright, as an 8-bit sRGB PNG — an HDR video's
-frame tone-mapped to standard range the way the iPhone's press-and-hold screenshot is — doubled up to a 4K
-long side, the video's capture date kept, into a "Screenshots" folder beside the video as
-"Screenshot <date> at <time>.png".
+**Save Frame** (`save_frame`): the frame at the moment shown, upright, doubled up to a 4K long side, the video's
+capture date kept, into a "Screenshots" folder beside the video as "Screenshot <date> at <time>…" — the iPhone's
+camera button: **an HDR video's frame as a 10-bit HDR HEIC** (its tap screenshot: the helper's `hdrframe`, the
+frame read as the video holds it, highlights eased — Dec 14; it had always been a PNG), any other video's as an 8-bit
+sRGB PNG. `standard_range=True` (⌥-click — the iPhone's press-and-hold) makes the standard-range PNG of an HDR
+frame instead, tone-mapped as the press-and-hold screenshot is. Without the helper an HDR frame is a PNG too.
 
 **Export All Frames** (`export_all`, `FramesWindow`): every frame (or every other, every fourth) into a
 folder beside the video — "<name> Frames" unless named otherwise — as "<folder name> <index>.heic", 1.5×
@@ -199,15 +201,29 @@ def frame_image(video: str, seconds: float):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def save_frame(video: str, seconds: float) -> str | None:
-    """The frame of `video` at `seconds` as a standard-range PNG in the "Screenshots" folder beside it (module
-    notes). Returns the file, or None. Runs on a worker thread."""
+def save_frame(video: str, seconds: float, standard_range: bool = False) -> str | None:
+    """The frame of `video` at `seconds` in the "Screenshots" folder beside it — an HDR video's as an HDR HEIC,
+    unless `standard_range`; else a standard-range PNG (module notes). Returns the file, or None. A worker thread."""
     folder = usable_folder(Path(video).parent, "Screenshots")
-    name = f"Screenshot {datetime.now():%Y-%m-%d at %H.%M.%S}.png"
+    stem = f"Screenshot {datetime.now():%Y-%m-%d at %H.%M.%S}"
+    helper = video_tools.helper()
+    if not standard_range and helper and media_info.video_info(video).get("hdr"):
+        tmp = Path(tempfile.mkdtemp(prefix="photo-browser-frame-"))
+        out = tmp / f"{stem}.heic"
+        try:
+            try:
+                r = subprocess.run([*helper, "hdrframe", video, frame_time(seconds), str(out)],
+                                   capture_output=True, timeout=180)
+                if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+                    return str(sc.place(out, folder, _unique(folder, out.name).name))
+            except (OSError, subprocess.SubprocessError):
+                pass                                     # (the PNG, below)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    name = f"{stem}.png"
     tmp = Path(tempfile.mkdtemp(prefix="photo-browser-frame-"))
     out = tmp / name
     try:
-        helper = video_tools.helper()
         ok = False
         if helper:
             try:

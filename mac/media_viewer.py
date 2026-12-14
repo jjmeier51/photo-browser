@@ -114,7 +114,7 @@ class Hooks:
     edit_tags: Callable[[str], None] | None = None
     reveal: Callable[[str], None] | None = None               # show the file in its pane
     export_frames: Callable[[str], None] | None = None
-    save_frame: Callable[[str, float], str | None] | None = None   # (video, seconds) → saved file
+    save_frame: Callable[..., str | None] | None = None   # (video, seconds, standard_range) → saved file
     labels_of: Callable[[str], list[str]] | None = None       # "favorite", "ai" — the iPhone app's labels
     remove_objects: Callable[[str], None] | None = None       # the photo → Remove Objects (remove_window.py)
     reframe: Callable[[str], None] | None = None              # the photo → Reframe (reframe_window.py)
@@ -1725,8 +1725,9 @@ class MediaViewer(QWidget):
             b.setVisible(self.hooks.labels_of is not None and self.hooks.set_label is not None)
         self.del_btn.setCheckable(True)
         self.del_btn.setVisible(self.hooks.tags_of is not None and self.hooks.set_to_delete is not None)
-        self.frame_btn = _bar_button("", "Save Frame — this frame as a standard-range PNG in a “Screenshots” folder "
-                                     "beside the video", self.save_frame, "camera")
+        self.frame_btn = _bar_button("", "Save Frame — into a “Screenshots” folder beside the video: an HDR video's "
+                                     "frame as an HDR HEIC, any other as a PNG. ⌥-click for a standard-range PNG",
+                                     lambda: self.save_frame(), "camera")       # (clicked's own argument isn't the choice)
         self.frames_btn = _bar_button("", "Export All Frames — every frame (or every other, every fourth) into a folder "
                                       "beside the video", self.export_frames, "frames")
         self.info_btn = _bar_button("", "Info (I)", self.toggle_info, "info")
@@ -3193,9 +3194,13 @@ class MediaViewer(QWidget):
                 self.video.stop()
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.current))
 
-    def save_frame(self) -> None:
+    def save_frame(self, standard_range: bool | None = None) -> None:
+        """Save Frame: an HDR video's frame as an HDR HEIC; ⌥-click (or `standard_range`) for a standard-range PNG —
+        the iPhone's tap and press-and-hold screenshots."""
         if self.hooks.save_frame is None or not is_video(self.current):
             return
+        if standard_range is None:
+            standard_range = bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier)
         path, at = self.current, self.video.position_s()
         self.say("Saving the frame…")
 
@@ -3203,7 +3208,10 @@ class MediaViewer(QWidget):
         noted = self.hooks.extra.get("frame_note")         # e.g. "made with ffmpeg …" (frame_export.engine_note)
 
         def work() -> None:
-            out = self.hooks.save_frame(path, at)
+            try:
+                out = self.hooks.save_frame(path, at, standard_range)
+            except TypeError:                            # a hook that takes no choice (an older caller)
+                out = self.hooks.save_frame(path, at)
             note = ""
             if out and noted is not None:
                 try:
