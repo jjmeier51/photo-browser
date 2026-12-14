@@ -33,7 +33,8 @@ and for everything while the Swift library is being built or can't be (no Xcode 
   photo shows Qt's picture first, then macOS's HDR one in its place (`_NativeStage`, the same zoom and pan).
 - **Videos** (`_VideoStage`): AVFoundation on the Mac (Qt Multimedia otherwise) — play/pause, a scrubber you
   click or drag anywhere along (the video pauses while you drag; hovering shows the time there), looping like the
-  iPhone's, ±15 s (J/L), a frame step (, and .), slow motion (½×, ¼×, ⅛×, as the iPhone's Slo-Mo), mute and a volume slider (remembered; squared to
+  iPhone's, ±15 s (J/L, or a click on ⏪ / ⏩ — held, they rewind and fast-forward), a frame step (, and .), a
+  Slo-Mo button (¼×, \\) and speeds ⅛×–8× ([ / ]) — slow motion (½×, ¼×, ⅛×, as the iPhone's Slo-Mo), mute and a volume slider (remembered; squared to
   sound even, `loudness`),
   **zoom** (the same buttons and keys, the mouse wheel, pinch, double-click; under Qt's player, zoomed in, the video is drawn by
   a `QGraphicsVideoItem` that can be scaled and dragged — fitted, by the faster `QVideoWidget`), and **Save
@@ -375,6 +376,13 @@ class _ImageStage(QGraphicsView):
             self.fit()
 
 
+SPEEDS = (("⅛× (Slo-Mo)", 0.125), ("¼× (Slo-Mo)", 0.25), ("½×", 0.5), ("1×", 1.0), ("1.5×", 1.5), ("2×", 2.0),
+          ("4×", 4.0), ("8×", 8.0))
+SLOMO_RATE = 0.25            # the Slo-Mo button: the iPhone's 4× slower
+SCAN_HOLD_MS = 350           # a press held this long on ⏪ / ⏩ scans instead of jumping 15 s
+SCAN_RATE = 4.0              # fast-forward while ⏩ is held
+SCAN_BACK = 0.6              # rewind while ⏪ is held: this many seconds back…
+SCAN_TICK = 120              # …every this many ms (≈ 5× backwards)
 WHEEL_STEP = 1.0015                          # zoom per eighth of a degree: one wheel notch (120) ≈ 1.2×
 
 
@@ -531,6 +539,28 @@ def icon(name: str, color: str = "#F2F2F7", size: int = 18) -> QIcon:
         tri.closeSubpath()
         p.setBrush(c)
         p.drawPath(tri)
+    elif name in ("rewind", "ffwd"):                          # two arrowheads, pointing back or on
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        for x in (0.12, 0.47):
+            tri = QPainterPath()
+            if name == "ffwd":
+                tri.moveTo(s * x, s * 0.26)
+                tri.lineTo(s * (x + 0.4), s * 0.5)
+                tri.lineTo(s * x, s * 0.74)
+            else:
+                tri.moveTo(s * (x + 0.4), s * 0.26)
+                tri.lineTo(s * x, s * 0.5)
+                tri.lineTo(s * (x + 0.4), s * 0.74)
+            tri.closeSubpath()
+            p.drawPath(tri)
+    elif name == "slomo":                                     # the iPhone's Slo-Mo mark: a ring of dashes
+        import math
+        for k in range(12):
+            a = k * math.pi / 6
+            r0, r1 = s * (0.26 if k % 3 else 0.2), s * 0.36
+            p.drawLine(QPointF(s * 0.5 + r0 * math.cos(a), s * 0.5 + r0 * math.sin(a)),
+                       QPointF(s * 0.5 + r1 * math.cos(a), s * 0.5 + r1 * math.sin(a)))
     elif name in ("prev", "next"):
         x0, x1 = (s * 0.62, s * 0.36) if name == "prev" else (s * 0.38, s * 0.64)
         p.drawPolyline([QPointF(x0, s * 0.2), QPointF(x1, s * 0.5), QPointF(x0, s * 0.8)])
@@ -1846,14 +1876,37 @@ class MediaViewer(QWidget):
         self.volume.valueChanged.connect(self._volume_moved)
         if self.volume.value() == 0:
             self.mute_btn.setIcon(icon("speaker.off"))
-        self.speed_btn = _bar_button("1×", "Speed — slow motion like the iPhone's Slo-Mo", None)
+        # Rewind / Fast Forward (Dec 14): a click jumps 15 s, as the iPhone's double-taps; held, they scan — forward
+        # by playing at `SCAN_RATE`, back by stepping `SCAN_BACK` s every `SCAN_TICK` ms (both players can do that;
+        # not every video plays backwards). Let go and it carries on as it was.
+        self.rewind_btn = _bar_button("", "Back 15 Seconds (J) — hold to rewind", None, "rewind")
+        self.ffwd_btn = _bar_button("", "Forward 15 Seconds (L) — hold to fast-forward", None, "ffwd")
+        self.rewind_btn.pressed.connect(lambda: self._scan_pressed(-1))
+        self.rewind_btn.released.connect(lambda: self._scan_released(-1))
+        self.ffwd_btn.pressed.connect(lambda: self._scan_pressed(1))
+        self.ffwd_btn.released.connect(lambda: self._scan_released(1))
+        self._rate = 1.0
+        self._scanning = False
+        self._scan_dir = 0
+        self._scan_was_playing = False
+        self._scan_hold = QTimer(self)
+        self._scan_hold.setSingleShot(True)
+        self._scan_hold.setInterval(SCAN_HOLD_MS)
+        self._scan_hold.timeout.connect(self._scan_begin)
+        self._scan_tick = QTimer(self)
+        self._scan_tick.setInterval(SCAN_TICK)
+        self._scan_tick.timeout.connect(lambda: self.video.skip(-SCAN_BACK))
+        # Slo-Mo, as the iPhone's: one press for ¼×, again for normal speed (\\); the speed menu has the rest.
+        self.slomo_btn = _bar_button("", "Slo-Mo — ¼ speed (\\)", self.toggle_slomo, "slomo")
+        self.slomo_btn.setCheckable(True)
+        self.speed_btn = _bar_button("1×", "Speed ([ slower, ] faster)", None)
         menu = QMenu(self.speed_btn)
-        for label, rate in (("1×", 1.0), ("½×", 0.5), ("¼× (Slo-Mo)", 0.25), ("⅛× (Slo-Mo)", 0.125), ("2×", 2.0)):
-            menu.addAction(label, lambda r=rate, t=label.split()[0]: (self.video.set_rate(r), self.speed_btn.setText(t)))
+        for label, rate in SPEEDS:
+            menu.addAction(label, lambda r=rate: self.set_speed(r))
         self.speed_btn.setMenu(menu)
         self.speed_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.play_controls = [self.frame_back_btn, self.play_btn, self.frame_fwd_btn, self.mute_btn, self.volume,
-                              self.speed_btn]
+        self.play_controls = [self.frame_back_btn, self.rewind_btn, self.play_btn, self.ffwd_btn, self.frame_fwd_btn,
+                              self.slomo_btn, self.mute_btn, self.volume, self.speed_btn]
         for b in self.play_controls:
             row.addWidget(b)
         row.addStretch(1)
@@ -1897,6 +1950,8 @@ class MediaViewer(QWidget):
                            ("Down", self.close), ("Up", self.toggle_info), ("I", self.toggle_info),
                            ("F", self._key_f), ("S", self.toggle_slideshow), ("Space", self._space),
                            ("J", lambda: self.video.skip(-15)), ("L", lambda: self.video.skip(15)),
+                           ("[", lambda: self.step_speed(-1)), ("]", lambda: self.step_speed(1)),
+                           ("\\", self.toggle_slomo),
                            (",", lambda: self.step_frame(-1)), (".", lambda: self.step_frame(1)),
                            ("Shift+Left", lambda: self.step_frame(-1)), ("Shift+Right", lambda: self.step_frame(1)),
                            ("M", lambda: self.mute_btn.click()), ("Ctrl+Backspace", self.trash),
@@ -2006,6 +2061,10 @@ class MediaViewer(QWidget):
         if video:
             self.stack.setCurrentWidget(self.video)
             poster = self.poster(path) if self.poster else None
+            self._scan_hold.stop()
+            self._scan_tick.stop()
+            self._scanning, self._rate = False, 1.0
+            self._speed_shown(1.0)                       # (the players start each video at 1×)
             self.video.show_video(path, poster)
             self.video.loop = self.loop_act.isChecked() and not self.slideshow
             self.speed_btn.setText("1×")                        # each video starts at normal speed
@@ -2294,6 +2353,66 @@ class MediaViewer(QWidget):
             b.setEnabled(available)
 
     # ------------------------------------------------------------------ video controls
+    # -- speed, Slo-Mo, rewind / fast forward
+    def set_speed(self, rate: float) -> None:
+        """The playing speed (a video's own; a new video starts at 1×): the menu, [ ], Slo-Mo."""
+        if not (self.paths and is_video(self.current)):
+            return
+        self._rate = rate
+        self.video.set_rate(rate)
+        self._speed_shown(rate)
+
+    def _speed_shown(self, rate: float) -> None:
+        label = next((t.split()[0] for t, r in SPEEDS if abs(r - rate) < 1e-6), f"{rate:g}×")
+        self.speed_btn.setText(label)
+        self.slomo_btn.setChecked(rate < 1.0)
+
+    def step_speed(self, direction: int) -> None:
+        """One speed slower ([) or faster (]) along `SPEEDS`."""
+        rates = sorted(r for _t, r in SPEEDS)
+        here = min(range(len(rates)), key=lambda i: abs(rates[i] - self._rate))
+        self.set_speed(rates[max(0, min(len(rates) - 1, here + direction))])
+
+    def toggle_slomo(self) -> None:
+        self.set_speed(1.0 if self._rate < 1.0 else SLOMO_RATE)
+        if self._rate < 1.0 and not self.video.is_playing():
+            self.video.play()
+
+    def _scan_pressed(self, direction: int) -> None:
+        if not (self.paths and is_video(self.current)):
+            return
+        self._scan_dir, self._scanning = direction, False
+        self._scan_hold.start()
+
+    def _scan_released(self, direction: int) -> None:
+        self._scan_hold.stop()
+        if self._scanning:
+            self._scan_end()
+        elif self.paths and is_video(self.current):
+            self.video.skip(15 * direction)              # a click: the iPhone's 15 s
+
+    def _scan_begin(self) -> None:
+        self._scanning = True
+        self._scan_was_playing = self.video.is_playing()
+        if self._scan_dir > 0:
+            self.video.set_rate(SCAN_RATE)
+            self.video.play()
+            self.speed_btn.setText(f"{SCAN_RATE:g}×")
+        else:
+            self.video.pause()
+            self._scan_tick.start()
+            self.speed_btn.setText("◀◀")
+
+    def _scan_end(self) -> None:
+        self._scanning = False
+        self._scan_tick.stop()
+        self.video.set_rate(self._rate)
+        if self._scan_was_playing:
+            self.video.play()
+        else:
+            self.video.pause()
+        self._speed_shown(self._rate)
+
     def step_frame(self, frames: int) -> None:
         """One frame back or on (the video pauses). From then until it plays again the time is exact."""
         if not is_video(self.current):

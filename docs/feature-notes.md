@@ -1686,6 +1686,14 @@ is drawn now** (`_HDRBadge`, `MediaViewer._hdr_tip`): macOS in HDR with the scre
 (`pbv_headroom` → `Surface.headroom`), macOS tone-mapped because the screen has none, or Qt's player in standard
 range (no Swift toolchain — `xcode-select --install`). Not seen on a Mac: whether the darkness was this.
 
+
+**Dec 14 — rewind, fast forward, Slo-Mo.** ⏪ / ⏩ beside Play: a click jumps 15 s (J / L, as before); **held**
+(`SCAN_HOLD_MS`) they scan — forward by playing at `SCAN_RATE` (4×), back by stepping `SCAN_BACK` s every `SCAN_TICK`
+ms (≈5× backwards; done by seeking, so it works on both players — not every video can play in reverse) — and on
+release it carries on as it was (`_scan_begin` / `_scan_end`). A **Slo-Mo** button (¼×, `\`) and the speed menu
+⅛× … 8× (`SPEEDS`, `[` slower / `]` faster, `set_speed`); a new video starts at 1× and the label says so (the
+players reset it). Tried offscreen on Qt's player; macOS's player takes the same calls (`set_rate`, `skip`).
+
 ## 6u. Photo Browser for Mac Type, Format and Location filters — `mac/places.py`, `Pane._filter_menu` (Nov 4, 2026)
 
 The iPhone's `TypeFilter`, `FormatFilter` and Location filter, in the funnel menu beside the size filter (now
