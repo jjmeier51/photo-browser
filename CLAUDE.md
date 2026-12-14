@@ -239,6 +239,9 @@ actions the app makes no network calls.
   move the size slider (`Pane.zoom_gesture`, `resize_thumbnails`); the icon view's pointer tile is hovered.
   **Export All Frames warms the cache as it goes** (`export_all(on_frames=)` → `Thumbnails.warm`, own 2-thread pool,
   disk only; the window says "Thumbnails ready.") — §6aq-2.
+  **Settings… (⌘,) ▸ Sizes** (`mac/settings_window.py`, `mac/ui_sizes.py`): Text size (font + `scaled_sheet`), Tile size
+  (`Pane.tile_px` — use it, not `icon_px`, for a tile's size), Interface size (`QT_SCALE_FACTOR` at launch, Relaunch Now).
+  A Photo Grid folder's name is centred, wrapped (`wrapped`, ≤3 lines) and 5 % smaller (`NAME_SCALE`).
   Photo Browser for Mac's **true grid**: the Photo Grid (⌘3) and icon view at minimum spacing (`Pane.tight()`, View ▸ Tight
   Icons) fill the width in whole columns with pictures cropped square — `picture_px()` is a tile's picture side (not
   `icon_px`); the grid keeps its scroll-bar strip there (a `QListView` lays out a bar's width short otherwise).

@@ -662,6 +662,39 @@ def is_external(path: Path) -> bool:
     return str(root) != "/" and str(root).startswith(str(VOLUMES) + os.sep)
 
 
+NAME_SCALE = 0.95       # a Photo Grid folder's name, against the tiles' other words (the owner: "5 % smaller")
+NAME_LINES = 3          # …wrapped onto at most this many lines
+
+
+def wrapped(fm: QFontMetrics, text: str, width: int, most: int = 3) -> list[str]:
+    """`text` broken into lines no wider than `width` — between words where it can, inside a word too long for a
+    line — at most `most` lines, the last one ending in "…" when the rest still doesn't fit."""
+    if fm.horizontalAdvance(text) <= width:
+        return [text]
+    lines: list[str] = []
+    rest = text
+    while rest and len(lines) < most - 1:
+        if fm.horizontalAdvance(rest) <= width:
+            break
+        lo, hi = 1, len(rest)
+        while lo < hi:                                  # the most of `rest` that fits
+            mid = (lo + hi + 1) // 2
+            if fm.horizontalAdvance(rest[:mid]) <= width:
+                lo = mid
+            else:
+                hi = mid - 1
+        cut = lo
+        for i in range(lo, max(lo // 3, 1), -1):        # back to a natural break, if there's one near
+            if rest[i - 1] in " _-.,/":
+                cut = i
+                break
+        lines.append(rest[:cut].rstrip())
+        rest = rest[cut:].lstrip()
+    if rest:
+        lines.append(fm.elidedText(rest, Qt.TextElideMode.ElideRight, width))
+    return lines
+
+
 def two_lines(fm: QFontMetrics, text: str, width: int) -> list[str]:
     """Finder-style name: up to two lines, broken at a natural spot, the rest elided in the middle."""
     if fm.horizontalAdvance(text) <= width:
@@ -3118,25 +3151,27 @@ class PhotoDelegate(QStyledItemDelegate):
         small.setWeight(QFont.Weight.DemiBold)
         fm = QFontMetrics(small)
         if is_dir or (kind == "other" and pic is None):
-            band = fm.height() * 2 + 8
+            # A folder's (album's) name: centred, wrapped onto as many as three lines, 5 % smaller than the tiles'
+            # other words (Dec 14 — it was one left-aligned line, cut short in the middle).
+            name_font = QFont(small)
+            name_font.setPointSizeF(max(7.5, small.pointSizeF() * NAME_SCALE))
+            nfm = QFontMetrics(name_font)
+            plain, suffix = model.fileName(index), model.size_suffix(index)        # (Sort ▸ Show Size)
+            room, line = r.width() - 12, nfm.height()
+            lines = wrapped(nfm, plain, room, NAME_LINES)
+            if suffix:
+                lines.append(nfm.elidedText(suffix.strip(), Qt.TextElideMode.ElideRight, room))
+            band = line * len(lines) + 14
             grad = QLinearGradient(0, r.bottom() - band, 0, r.bottom())
             grad.setColorAt(0, QColor(0, 0, 0, 0))
             grad.setColorAt(1, QColor(0, 0, 0, 170 if pic is not None else 0))
             p.fillRect(QRect(r.x(), r.bottom() - band, r.width(), band + 1), grad)
-            p.setFont(small)
+            p.setFont(name_font)
             p.setPen(QColor("white") if pic is not None else QColor(THEME.text))
-            plain, suffix = model.fileName(index), model.size_suffix(index)        # (Sort ▸ Show Size)
-            room, line = r.width() - 12, fm.height()
-            flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-            if suffix and fm.horizontalAdvance(plain + suffix) > room:
-                # a narrow tile: the name on one line, its size whole on the line under it
-                p.drawText(QRect(r.x() + 6, r.bottom() - 2 * line - 5, room, line), flags,
-                           fm.elidedText(plain, Qt.TextElideMode.ElideMiddle, room))
-                p.drawText(QRect(r.x() + 6, r.bottom() - line - 5, room, line), flags,
-                           fm.elidedText(suffix.strip(), Qt.TextElideMode.ElideRight, room))
-            else:
-                p.drawText(QRect(r.x() + 6, r.bottom() - line - 6, room, line), flags,
-                           fm.elidedText(plain + suffix, Qt.TextElideMode.ElideMiddle, room))
+            top = r.bottom() - 5 - line * len(lines)
+            for i, text in enumerate(lines):
+                p.drawText(QRect(r.x() + 6, top + i * line, room, line),
+                           Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter, text)
         if kind == "video":
             length = durations.get((path, model.lastModified(index).toSecsSinceEpoch()))
             if length:
@@ -7028,23 +7063,30 @@ class Pane(QWidget):
         cols = max(1, round(w / max(want, 40)))
         return max(40, w // cols)
 
+    def tile_px(self) -> int:
+        """How big a tile's picture is asked to be: the window's size slider, times Settings ▸ Tile size."""
+        import ui_sizes
+        return max(24, round(self.icon_px * ui_sizes.tiles()))
+
     def picture_px(self) -> int:
         """The side of the square a tile's picture is drawn in."""
+        tile = self.tile_px()
         if self.photos:
-            return self._columns(self.icon_px) - self.photo_gap
+            return self._columns(tile) - self.photo_gap
         if self.tight():
-            return self._columns(self.icon_px + self.gap) - self.gap
-        return self.icon_px
+            return self._columns(tile + self.gap) - self.gap
+        return tile
 
     def cell_size(self) -> QSize:
+        tile = self.tile_px()
         if self.photos:
-            side = self._columns(self.icon_px)             # the size slider picks about how wide a tile is
+            side = self._columns(tile)                     # the size slider picks about how wide a tile is
             return QSize(side, side)
         lh = QFontMetrics(self.grid.font()).height()
         if self.tight():
-            side = self._columns(self.icon_px + self.gap)
+            side = self._columns(tile + self.gap)
             return QSize(side, self.tile_pad() * 2 + (side - self.gap) + 6 + lh * 2)
-        return QSize(max(self.icon_px + self.gap, 56), self.tile_pad() * 2 + self.icon_px + 6 + lh * 2)
+        return QSize(max(tile + self.gap, 56), self.tile_pad() * 2 + tile + 6 + lh * 2)
 
     def _relayout(self) -> None:
         policy = Qt.ScrollBarPolicy.ScrollBarAlwaysOn if self.photos or self.tight() \
@@ -12988,15 +13030,20 @@ def apply_theme(app: QApplication, window: MainWindow | None = None) -> None:
         look = themes.seasonal(_today(), december_wears()) or look
     THEME = Theme(dark, look)
     app.setPalette(THEME.palette())
-    app.setStyleSheet(THEME.stylesheet())
     global BASE_FONT
     if BASE_FONT is None:
         BASE_FONT = QFont(app.font())                  # the system's, to come back to
     font = QFont(BASE_FONT)
+    import ui_sizes                                    # Settings ▸ Text size
+    if BASE_FONT.pointSizeF() > 0 and ui_sizes.text_pct() != 100:
+        font.setPointSizeF(BASE_FONT.pointSizeF() * ui_sizes.text())
     families = THEME.font_families()
     if families:
         font.setFamilies(families + [BASE_FONT.family()])
     app.setFont(font)
+    # The stylesheet after the font, so every widget is polished with the new size; and its own sizes (set in
+    # pixels for the path bar, chips, status line…) scaled by Settings ▸ Text size too.
+    app.setStyleSheet(scaled_sheet(THEME.stylesheet(), ui_sizes.text()))
     if window is not None:
         window.restyle()
     for w in app.topLevelWidgets():                    # viewers, tool windows: their painted parts too
@@ -13004,6 +13051,15 @@ def apply_theme(app: QApplication, window: MainWindow | None = None) -> None:
 
 
 BASE_FONT: QFont | None = None
+
+
+def scaled_sheet(sheet: str, scale: float) -> str:
+    """A stylesheet with its font sizes (in px or pt) times `scale` — Settings ▸ Text size reaching the words the
+    stylesheet sizes itself."""
+    if abs(scale - 1.0) < 1e-3:
+        return sheet
+    return re.sub(r"font-size:\s*([\d.]+)(px|pt)",
+                  lambda m: f"font-size: {float(m.group(1)) * scale:.1f}{m.group(2)}", sheet)
 
 
 def current_look() -> "themes.Look | None":
@@ -13076,6 +13132,36 @@ def _reapply_theme() -> None:
     apply_theme(app, win)
 
 
+def open_settings(parent: QWidget | None = None) -> None:
+    """Settings… (⌘,): sizes — text, tiles, the whole interface (settings_window.py, ui_sizes.py)."""
+    import settings_window
+
+    def tiles_changed() -> None:
+        app = QApplication.instance()
+        for w in app.topLevelWidgets():
+            if isinstance(w, MainWindow):
+                for pane in (w.src, w.dst):
+                    pane._relayout()
+
+    dlg = settings_window.SettingsDialog(parent, settings_window.SettingsHooks(
+        text_changed=_reapply_theme, tiles_changed=tiles_changed, relaunch=relaunch_app))
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dlg.open()
+
+
+def relaunch_app() -> None:
+    """Quits and starts the app again (Settings ▸ Interface size takes one) — after the main window has closed as
+    it would on Quit (a running job asks first, and can keep the app open)."""
+    app = QApplication.instance()
+    win = next((w for w in app.topLevelWidgets() if isinstance(w, MainWindow)), None)
+    if win is not None and not win.close():
+        return
+    from PySide6.QtCore import QProcess
+    args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
+    QProcess.startDetached(sys.executable, args)
+    app.quit()
+
+
 def open_themes(parent: QWidget | None = None) -> None:
     """View ▸ Theme…: the chooser (theme_window.py)."""
     import theme_window
@@ -13104,6 +13190,9 @@ def main() -> None:
     # before Qt makes fresh folders under the new one.
     app_identity.carry_over()
 
+    # Settings ▸ Interface size: Qt's scale factor, which has to be set before the app exists.
+    import ui_sizes
+    ui_sizes.apply_interface_scale()
     # The SimpCity window's browser (Qt WebEngine) needs this set before the app exists.
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv[:1])

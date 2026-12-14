@@ -1694,6 +1694,19 @@ release it carries on as it was (`_scan_begin` / `_scan_end`). A **Slo-Mo** butt
 ⅛× … 8× (`SPEEDS`, `[` slower / `]` faster, `set_speed`); a new video starts at 1× and the label says so (the
 players reset it). Tried offscreen on Qt's player; macOS's player takes the same calls (`set_rate`, `skip`).
 
+
+**Dec 14 — folder names in the Photos view, and Settings ▸ Sizes.** A folder's (album's) name on its Photo Grid tile
+is **centred, wrapped** onto up to three lines (`wrapped`: between words or at `_ - . , /`, a word too long for a
+line broken inside it, "…" only when the third line still doesn't hold the rest) and **5 % smaller** than the tile's
+other words (`NAME_SCALE`, `NAME_LINES`); the band behind it grows with the lines. **Settings…** (⌘, — View menu,
+and the app menu by its Preferences role; `mac/settings_window.py`, `mac/ui_sizes.py`, keys `sizes/…`): **Text
+size** 80–160 % (the app's font in `apply_theme`, and the stylesheet's own pixel sizes through `scaled_sheet` — the
+font is now set *before* the stylesheet so every widget is polished at the new size), **Tile size** 60–200 % (on top
+of each window's slider — `Pane.tile_px`, used by `picture_px` / `cell_size`), both applied at once; **Interface
+size** 85–150 % (Qt's `QT_SCALE_FACTOR`, set in `main` before the app exists — `apply_interface_scale`; a change offers
+**Relaunch Now**, `relaunch_app`, which closes the window as Quit does first). Standard Sizes puts all three back.
+Tried offscreen (text 130 %, tiles 140 %).
+
 ## 6u. Photo Browser for Mac Type, Format and Location filters — `mac/places.py`, `Pane._filter_menu` (Nov 4, 2026)
 
 The iPhone's `TypeFilter`, `FormatFilter` and Location filter, in the funnel menu beside the size filter (now

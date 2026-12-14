@@ -225,6 +225,9 @@ def install(win, sf) -> None:
             "Thumbnails…")
     act(v, "Use This View for Every Folder", lambda: pane().use_view_everywhere(), None,
         tip="Folders remember how they were last shown; this shows them all the way this one is")
+    act(v, "Settings…", lambda: sf.open_settings(win), "Ctrl+,",
+        tip="Sizes: make the text, the tiles or the whole interface larger or smaller",
+        role=QAction.MenuRole.PreferencesRole)     # (macOS shows it in the app menu, where Settings belongs)
     theme = v.addMenu("Theme")
     theme_group = QActionGroup(win)
     theme_acts: list[tuple[QAction, object]] = []
