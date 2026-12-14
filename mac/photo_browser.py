@@ -13232,8 +13232,12 @@ def open_settings(parent: QWidget | None = None) -> None:
                 for pane in (w.src, w.dst):
                     pane._relayout()
 
+    def hdr_changed() -> None:
+        import media_viewer
+        media_viewer.apply_hdr_setting()
+
     dlg = settings_window.SettingsDialog(parent, settings_window.SettingsHooks(
-        text_changed=_reapply_theme, tiles_changed=tiles_changed, relaunch=relaunch_app))
+        text_changed=_reapply_theme, tiles_changed=tiles_changed, relaunch=relaunch_app, hdr_changed=hdr_changed))
     dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     dlg.open()
 

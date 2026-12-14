@@ -19,6 +19,7 @@ class SettingsHooks:
     text_changed: Callable[[], None]          # the app's font made again at the new size
     tiles_changed: Callable[[], None]         # every grid laid out again
     relaunch: Callable[[], None]              # quits and starts the app again
+    hdr_changed: Callable[[], None] = lambda: None     # open viewers follow Settings ▸ HDR
 
 
 class SettingsDialog(QDialog):
@@ -54,9 +55,21 @@ class SettingsDialog(QDialog):
         holder = QWidget()
         holder.setLayout(iface)
         form.addRow("Interface size:", holder)
+        self.hdr = QComboBox()
+        for label, mode in (("Toned Down (like Photos)", 1), ("Full HDR (like QuickTime Player)", 2),
+                            ("Standard Range", 0)):
+            self.hdr.addItem(label, mode)
+        import viewer_surface
+        self.hdr.setCurrentIndex(self.hdr.findData(viewer_surface.hdr_mode()))
+        self.hdr.currentIndexChanged.connect(self._hdr_chosen)
+        self.hdr.setToolTip("How bright HDR photos and videos are in the viewer: toned down (the default — "
+                            "highlights up to twice as bright as white), the full HDR the screen can show, or "
+                            "standard range")
+        form.addRow("HDR photos and videos:", self.hdr)
         note = QLabel("Text size changes every word in the app. Tile size changes the thumbnails in every grid, on top "
                       "of each window's own size slider. Interface size makes everything larger or smaller — windows, "
-                      "buttons and text — and takes a relaunch.")
+                      "buttons and text — and takes a relaunch. HDR sets how bright HDR photos and videos look in the "
+                      "viewer.")
         note.setWordWrap(True)
         note.setStyleSheet("color: palette(placeholder-text);")
         reset = QPushButton("Standard Sizes")
@@ -113,6 +126,11 @@ class SettingsDialog(QDialog):
         pct = int(self.interface.currentData())
         ui_sizes.set_value("interface", pct)
         self.relaunch_btn.setVisible(pct != self.started_at)
+
+    def _hdr_chosen(self, _i: int) -> None:
+        import app_identity
+        app_identity.settings().setValue("viewer/hdr", int(self.hdr.currentData()))
+        self.hooks.hdr_changed()
 
     def _reset(self) -> None:
         self.text.setValue(ui_sizes.TEXT[2])

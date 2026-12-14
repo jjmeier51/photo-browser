@@ -46,13 +46,8 @@ final class PlayerView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        // The player's layer asks for EDR itself (Dec 12 — "HDR videos appear a tad dark"): macOS only gives a window
-        // HDR headroom once a layer in it asks, and only the photo view asked — hidden while a video plays. Without
-        // headroom an HDR video is tone-mapped into standard range: flatter and a little darker than QuickTime
-        // Player shows it. Asked by name, as the photo view does, so this builds with any SDK.
-        if playerLayer.responds(to: NSSelectorFromString("setWantsExtendedDynamicRangeContent:")) {
-            playerLayer.setValue(true, forKey: "wantsExtendedDynamicRangeContent")
-        }
+        // How much HDR it may show is set by `Surface.setDynamicRange` (Settings ▸ HDR): Dec 12 it asked for full EDR
+        // outright ("a tad dark" before); Dec 14 that looked too saturated — now the person's choice.
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -162,6 +157,8 @@ final class Surface {
     var pictureSource: HDRSource?         // the photo shown, as read — to make it again for another headroom
     var pictureHeadroom = 1.0             // the headroom the shown picture was made for
     var rerendering = false
+    var dynamicRange = 1                  // Settings ▸ HDR (`setDynamicRange`): toned down unless chosen otherwise
+    let constrainedHeadroom = 2.0         // "toned down": highlights up to twice SDR white
     var headroomTimer: Timer?
     var loop = true
     var ended = false
@@ -194,6 +191,7 @@ final class Surface {
         root.addSubview(pictureView)
         player.actionAtItemEnd = .pause
         host.addSubview(root)
+        setDynamicRange(dynamicRange)                    // toned down until Settings ▸ HDR says otherwise
     }
 
     func layout() {
@@ -352,7 +350,33 @@ final class Surface {
     func currentHeadroom() -> Double {
         guard let screen = root.window?.screen ?? NSScreen.main else { return 1 }
         let now = Double(screen.maximumExtendedDynamicRangeColorComponentValue)
-        return now.isFinite ? max(1.0, now) : 1
+        let room = now.isFinite ? max(1.0, now) : 1
+        switch dynamicRange {                            // Settings ▸ HDR: the photo is made for no more than this
+        case 0: return 1                                 // standard range: tone-mapped to SDR white
+        case 1: return min(room, constrainedHeadroom)    // toned down
+        default: return room
+        }
+    }
+
+    /// Settings ▸ HDR, for both views: 0 standard range, 1 toned down (the default — Photos' limited HDR), 2 full HDR.
+    /// macOS 15+: each view's own preferred dynamic range (`CALayer.preferredDynamicRange`,
+    /// `NSImageView.preferredImageDynamicRange`), asked by name so this builds with any SDK. Before macOS 15 only
+    /// full HDR asks the player's layer for EDR; the photo is also made for the capped headroom (`currentHeadroom`).
+    func setDynamicRange(_ mode: Int) {
+        let mode = max(0, min(2, mode))
+        let changed = mode != dynamicRange
+        dynamicRange = mode
+        let layerValue = ["standard", "constrainedHigh", "high"][mode]
+        let layer = playerView.playerLayer
+        if layer.responds(to: NSSelectorFromString("setPreferredDynamicRange:")) {
+            layer.setValue(layerValue, forKey: "preferredDynamicRange")
+        } else if layer.responds(to: NSSelectorFromString("setWantsExtendedDynamicRangeContent:")) {
+            layer.setValue(mode == 2, forKey: "wantsExtendedDynamicRangeContent")
+        }
+        if pictureView.responds(to: NSSelectorFromString("setPreferredImageDynamicRange:")) {
+            pictureView.setValue([0, 1, 2][mode], forKey: "preferredImageDynamicRange")
+        }
+        if changed, showing == 2 { headroomChanged() }   // the photo on screen made again for the new cap
     }
 
     func openPicture(_ url: URL, maxPixels: Int) {
@@ -518,6 +542,12 @@ public func pbv_seek(_ handle: UnsafeMutableRawPointer?, _ seconds: Double) {
 @_cdecl("pbv_step")
 public func pbv_step(_ handle: UnsafeMutableRawPointer?, _ frames: Int32) {
     withSurface(handle, ()) { $0.step(Int(frames)) }
+}
+
+/// Settings ▸ HDR: 0 standard range, 1 toned down, 2 full HDR (`Surface.setDynamicRange`).
+@_cdecl("pbv_set_dynamic_range")
+public func pbv_set_dynamic_range(_ handle: UnsafeMutableRawPointer?, _ mode: Int32) {
+    withSurface(handle, ()) { $0.setDynamicRange(Int(mode)) }
 }
 
 /// How much brighter than standard white the screen under the viewer can show now (1 = no HDR headroom).

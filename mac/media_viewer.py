@@ -682,6 +682,7 @@ class _NativeStage(QWidget):
         except (OSError, TypeError, ValueError):
             return False
         self.surface.layout()
+        self.apply_hdr()
         self._apply()
         return True
 
@@ -733,6 +734,11 @@ class _NativeStage(QWidget):
         if state == viewer_surface.READY:
             self.adopt_size()
         self.picture_done.emit(state == viewer_surface.READY)
+
+    def apply_hdr(self) -> None:
+        """Settings ▸ HDR on this view (standard range, toned down, full HDR)."""
+        if self.surface is not None:
+            self.surface.set_dynamic_range(viewer_surface.hdr_mode())
 
     # -- where the picture goes
     def _fit_scale(self) -> float:
@@ -915,6 +921,16 @@ def multimedia():
 
 # What AVFoundation can't open: Qt's player (FFmpeg) plays these. Anything else it turns down falls back too.
 QT_ONLY = {".mkv", ".webm", ".avi", ".wmv", ".flv"}
+
+
+def apply_hdr_setting() -> None:
+    """Settings ▸ HDR changed: every open viewer's photo and video views follow at once."""
+    app = QApplication.instance()
+    if app is None:
+        return
+    for w in app.allWidgets():
+        if isinstance(w, _NativeStage):
+            w.apply_hdr()
 
 
 class _HDRBadge(QLabel):
@@ -2529,9 +2545,13 @@ class MediaViewer(QWidget):
         room = surface.headroom() if surface is not None else None
         if room is None:
             return "High dynamic range — shown by macOS."
+        mode = viewer_surface.hdr_mode()
+        if mode == 0:
+            return ("High dynamic range — shown in standard range, as chosen in Settings ▸ HDR.")
         if room > 1.05:
-            return (f"High dynamic range — shown in HDR by macOS, as QuickTime Player and Preview show it. This screen "
-                    f"is giving {room:.1f}× headroom right now (highlights up to {room:.1f}× brighter than white).")
+            how = "toned down (Settings ▸ HDR)" if mode == 1 else "in full HDR, as QuickTime Player and Preview show it"
+            return (f"High dynamic range — shown by macOS {how}. This screen is giving up to {room:.1f}× headroom right "
+                    f"now (highlights up to {room:.1f}× brighter than white).")
         return ("High dynamic range — shown by macOS, but this screen has no HDR headroom right now, so it's "
                 "tone-mapped to standard range and looks flatter. (A display without HDR, Low Power Mode, or — on "
                 "some Macs — brightness turned all the way up leaves none.)")

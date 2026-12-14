@@ -1728,6 +1728,18 @@ the capture date kept — "Screenshot <date> at <time>.heic". **⌥-click** on t
 gives the standard-range PNG; a standard video's frame is a PNG as before. Without the helper (no Xcode tools), or
 for a video macOS doesn't call HDR (exit 3), it falls back to the PNG. The HEIC path hasn't been run on a Mac yet.
 
+
+**Dec 14 (later) — black bars at other interface sizes; HDR too saturated.** (1) The viewer handed macOS's view its
+place in Qt's coordinates; with Settings ▸ Interface size (Qt's scale factor) those aren't macOS's points, so the
+picture was drawn too small (bars beside it) or too large. `viewer_surface.Surface.set_rect` multiplies by
+`qt_scale()` now. (2) **Settings ▸ HDR photos and videos**: *Toned Down* (the default, like Photos' limited HDR —
+highlights to twice SDR white), *Full HDR* (like QuickTime Player) or *Standard Range* (`viewer/hdr`,
+`viewer_surface.hdr_mode`, `Surface.setDynamicRange` → `pbv_set_dynamic_range`): on macOS 15+ each view's own
+preferred dynamic range (`CALayer.preferredDynamicRange` for the video, `NSImageView.preferredImageDynamicRange`
+for the photo), and the photo made for the capped headroom (`currentHeadroom`); before macOS 15 only Full HDR asks
+the video layer for EDR. The Dec 12 change had asked for full EDR on every video. Applied to open viewers at once
+(`media_viewer.apply_hdr_setting`); the HDR badge's tooltip says which is in force. Not seen on a Mac.
+
 ## 6u. Photo Browser for Mac Type, Format and Location filters — `mac/places.py`, `Pane._filter_menu` (Nov 4, 2026)
 
 The iPhone's `TypeFilter`, `FormatFilter` and Location filter, in the funnel menu beside the size filter (now

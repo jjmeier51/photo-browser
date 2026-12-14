@@ -105,6 +105,25 @@ def prepare() -> None:
     threading.Thread(target=_run_build, name="viewer-surface-build", daemon=True).start()
 
 
+def qt_scale() -> float:
+    """Qt's scale factor (Settings ▸ Interface size sets it at launch): Qt's coordinates × this = macOS's points."""
+    try:
+        k = float(os.environ.get("QT_SCALE_FACTOR", "") or 1.0)
+    except ValueError:
+        k = 1.0
+    return k if k > 0 else 1.0
+
+
+def hdr_mode() -> int:
+    """Settings ▸ HDR: 0 standard range, 1 toned down (the default), 2 full HDR."""
+    try:
+        import app_identity
+        v = int(app_identity.settings().value("viewer/hdr", 1))
+    except Exception:  # noqa: BLE001 — a setting that can't be read is the default
+        v = 1
+    return max(0, min(2, v))
+
+
 def _declare(lib: ctypes.CDLL) -> None:
     p, d, i = ctypes.c_void_p, ctypes.c_double, ctypes.c_int32
     sigs = {
@@ -130,7 +149,8 @@ def _declare(lib: ctypes.CDLL) -> None:
 
 
 OPTIONAL = {"pbv_set_volume": ([ctypes.c_void_p, ctypes.c_double], None),
-            "pbv_headroom": ([ctypes.c_void_p], ctypes.c_double)}
+            "pbv_headroom": ([ctypes.c_void_p], ctypes.c_double),
+            "pbv_set_dynamic_range": ([ctypes.c_void_p, ctypes.c_int32], None)}
 
 
 def library() -> ctypes.CDLL | None:
@@ -183,7 +203,16 @@ class Surface:
         self._call("pbv_layout")
 
     def set_rect(self, x: float, y: float, w: float, h: float) -> None:
-        self._call("pbv_set_rect", float(x), float(y), float(w), float(h))
+        """Where the picture goes, in the window's Qt coordinates — turned into macOS's points first: with Settings ▸
+        Interface size (Qt's scale factor) the two differ, and the picture was drawn at the wrong size, black bars
+        beside it (Dec 14)."""
+        k = qt_scale()
+        self._call("pbv_set_rect", float(x) * k, float(y) * k, float(w) * k, float(h) * k)
+
+    def set_dynamic_range(self, mode: int) -> None:
+        """Settings ▸ HDR: 0 standard range, 1 toned down, 2 full HDR (nothing with a library built before it)."""
+        if self.handle and hasattr(self.lib, "pbv_set_dynamic_range"):
+            self.lib.pbv_set_dynamic_range(self.handle, int(mode))
 
     def clear(self) -> None:
         self._call("pbv_clear")
