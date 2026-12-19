@@ -6958,6 +6958,34 @@ panes sorted by it re-sort. The iPhone's "Most reactions" (`SortKey.reactionsDes
 holding a record) loads `SimpCityScores.scores(for:)` off-main for the files shown (`reactionsVersion`
 keys the memo) and shows a 👍 count on tiles while sorting by it.
 
+#### 7.4d-3 Videos only, a smallest file size, and videos already in the folder (Mac, Dec 19, 2026)
+
+The window's "Download videos and zips" tick became **Download: Photos, videos and zips / Photos only / Videos
+only** (`KINDS`, setting `kinds`; an old `videos=false` reads as Photos only) and a **Smallest file** box (MB,
+"Any size" = 0; setting `min_mb`). Mac only — the iPhone has neither, and reads what's left out as "try again".
+
+- **Nothing left out is lost.** Videos only notes goonbox/pixhost photos in `failed` (`skipped`) — the same
+  way Photos only notes videos — and pixhost galleries as unlisted (`note_gallery(…, None, why)`, so
+  `galleries_todo` lists them later). **Zips wait too**: they hold photos, and taking only a zip's videos would
+  record the zip done with its photos gone — so with photos off a zip isn't fetched and its link stays not
+  done (`Planned.later`).
+- **Smallest size** applies to every file kept, photos and videos and the files inside a zip. It's checked at
+  three points: the host's size up front (`host_items`), the download's first answer (`_checker` →
+  `TooSmall`, before a byte is read), and the file once in (`_settle`, for a server that gave no length). A file
+  left out is `failed` with `small: <bytes>` (`Record.note_small`): a later run with the same or a larger
+  minimum skips it without fetching (`too_small`), a lower one gets it. Zip members under it are dropped and
+  the zip recorded done (a zip with nothing big enough is `skipped`). A large minimum still looks at each
+  photo once (its size isn't known until its download starts) — the tooltip suggests Videos only with it.
+- **Already in the folder** (`simpcity.FolderVideos`): the person folder's videos, every subfolder (hidden
+  folders out), the record's own files left to `Dedup`, scanned once a run (sizes only). A download is that
+  video when its **exact size** (≥ 1 MB, `Dedup`'s rule) matches — up front or at its first answer — or, once
+  in, when its **size is within 1 % and its length within 0.1 s** (`NEAR_SIZE`, `NEAR_LENGTH`; picture size
+  equal when both can be read). Lengths are read (`video_shape`: the MP4/MOV boxes via `media_info`, else
+  ffprobe) only for videos whose size is near; a video whose length can't be read is never taken as a match.
+  Recorded `add_present` (`skipped` + `same_file` + `how` — done, so neither app fetches it again) and logged
+  with the file it matched. Videos saved during the run join (`FolderVideos.add`), so two copies in one run
+  are compared too. A WebM already converted to MP4 isn't caught (the sizes differ) — that's `Dedup`'s record.
+
 ### 7.4c taylorpictures.net — `TaylorGallery.swift` / `TaylorBrowserView.swift` (Oct 21, 2026)
 Listing: the first page's pager gives the page count (`pageCount(in:pattern:)`), and the rest of a
 section's album pages or an album's image pages are fetched six at a time (`fetchPages`) in page

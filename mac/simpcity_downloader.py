@@ -54,8 +54,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from PySide6.QtCore import QDateTime, QObject, QSettings, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QCheckBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,  # noqa: E402
-                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
+                               QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
+                               QVBoxLayout, QWidget)
 from PySide6.QtWebEngineCore import (QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile,  # noqa: E402
                                      QWebEngineScript, QWebEngineSettings, QWebEngineUrlRequestInterceptor)
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
@@ -66,6 +67,8 @@ import simpcity as sc  # noqa: E402
 LANES = 8                 # files resolved + downloaded at once (was 6)
 SAVE_EVERY = 300          # the record is saved and the new files tagged after this many files…
 SAVE_SECONDS = 60         # …or this long after the last save (each save writes the record and the drive's tag table)
+KINDS = {"all": "Photos, videos and zips", "photos": "Photos only", "videos": "Videos only"}
+SMALL_LOGGED = 12         # files left out for their size that are listed one by one; the rest are counted
 EXIF_SESSIONS = 3         # ExifTools writing dates side by side (simpcity.ExifPool)
 SCORE_SAVE = 20           # Get Reaction Scores: the record is saved every this many pages
 HOME = "https://simpcity.cr/"
@@ -201,11 +204,32 @@ class SimpCityWindow(QMainWindow):
         self.full = QCheckBox("Read every page again")
         self.full.setToolTip("Normally a thread read before is picked up from the last page it reached.")
         self.settings = QSettings("Photo Browser", "SimpCity")
-        self.videos = QCheckBox("Download videos and zips")
-        self.videos.setToolTip("turbo.cr videos and the videos the posts link on pixeldrain, gofile, cyberdrop, bunkr, "
-                               "filester and fileditch. Off: photos only — the videos are kept for a later run.")
-        self.videos.setChecked(str(self.settings.value("videos", "true")).lower() != "false")
-        self.videos.toggled.connect(lambda on: self.settings.setValue("videos", "true" if on else "false"))
+        self.kinds = QComboBox()
+        self.kinds.addItems(list(KINDS.values()))
+        self.kinds.setToolTip("Everything: goonbox and pixhost photos, turbo.cr videos, and the videos and zips the posts "
+                              "link on pixeldrain, gofile, cyberdrop, bunkr, filester and fileditch.\n"
+                              "Photos only: the videos and zips are kept for a later run.\n"
+                              "Videos only: the photos, pixhost galleries and zips (they hold photos too) are kept for "
+                              "a later run.")
+        chosen = str(self.settings.value("kinds", "") or "")
+        if chosen not in KINDS:                      # (before Dec 19: a "Download videos and zips" tick)
+            chosen = "all" if str(self.settings.value("videos", "true")).lower() != "false" else "photos"
+        self.kinds.setCurrentIndex(list(KINDS).index(chosen))
+        self.kinds.currentIndexChanged.connect(lambda i: self.settings.setValue("kinds", list(KINDS)[i]))
+        self.min_mb = QSpinBox()
+        self.min_mb.setRange(0, 100_000)
+        self.min_mb.setSingleStep(10)
+        self.min_mb.setSuffix(" MB")
+        self.min_mb.setSpecialValueText("Any size")
+        self.min_mb.setToolTip("Nothing smaller than this is downloaded — photos, videos, and the files inside zips. "
+                               "What's left out is noted, so a later run with a lower size gets it; one already known to "
+                               "be smaller isn't fetched again. With a large size, choose Videos only too, so each photo "
+                               "isn't looked at just to find it's too small.")
+        try:
+            self.min_mb.setValue(int(self.settings.value("min_mb", 0) or 0))
+        except (TypeError, ValueError):
+            pass
+        self.min_mb.valueChanged.connect(lambda v: self.settings.setValue("min_mb", int(v)))
         login = QPushButton("Log In to SimpCity")
         login.clicked.connect(lambda: self.view.load(QUrl(LOGIN)))
         back = QPushButton("Back")
@@ -217,7 +241,12 @@ class SimpCityWindow(QMainWindow):
         top.addWidget(self.go_btn)
         top.addWidget(self.stop_btn)
         row2 = QHBoxLayout()
-        row2.addWidget(self.videos)
+        row2.addWidget(QLabel("Download:"))
+        row2.addWidget(self.kinds)
+        row2.addSpacing(12)
+        row2.addWidget(QLabel("Smallest file:"))
+        row2.addWidget(self.min_mb)
+        row2.addSpacing(12)
         row2.addWidget(self.full)
         row2.addStretch(1)
         row2.addWidget(back)
@@ -250,7 +279,8 @@ class SimpCityWindow(QMainWindow):
         if scores_only:
             self.address.setReadOnly(True)
             self.full.setVisible(False)
-            self.videos.setVisible(False)
+            for w in (self.kinds, self.min_mb):
+                w.setVisible(False)
             n = len(rec.threads) if rec else 0
             self.address.setText(", ".join(sorted(rec.threads)) if rec else "")
             self.status.setText(f"Reads every page of the {n} thread{'s' if n != 1 else ''} “{self.person.name}/{sc.FOLDER}” "
@@ -300,10 +330,15 @@ class SimpCityWindow(QMainWindow):
         self.address.setText(base)
         self._ask_cookies_again()
         self.running, self.stopping = True, False
-        self.want_videos = self.videos.isChecked()
+        kind = list(KINDS)[self.kinds.currentIndex()]
+        self.want_videos = kind != "photos"
+        self.want_photos = kind != "videos"
+        self.min_bytes = int(self.min_mb.value()) * 1048576
+        self.present: sc.FolderVideos | None = None     # the videos already in the person's folder
         self.go_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
-        self.videos.setEnabled(False)
+        self.kinds.setEnabled(False)
+        self.min_mb.setEnabled(False)
         self.bar.setVisible(True)
         self.bar.setRange(0, 0)
         self.written: list[str] = []
@@ -325,6 +360,7 @@ class SimpCityWindow(QMainWindow):
         self.click_wait = {}
         self.queue: deque = deque()
         self.from_hosts = self.same = self.not_video = self.zips = 0
+        self.small = self.in_folder = self.zips_later = 0
         self.links_failed: list[str] = []
         self.stand_ins: dict[str, list[sc.Item]] = {}   # mirror key → the copies that failed before it was tried
         self.person_queue: list[sc.Item] = []           # locked pixeldrain videos: a person fetches them
@@ -539,6 +575,10 @@ class SimpCityWindow(QMainWindow):
                                 resume=read_to if from_start and not to_end else 0)
         # pixhost galleries: their images join the thread's (dated by the post that linked the gallery).
         to_list_g = self.record.galleries_todo(gals)
+        if to_list_g and not self.want_photos:
+            for gid, g in to_list_g:                   # noted (never listed), so a run with photos on lists them
+                self.record.note_gallery(gid, g, None, "kept for a run with photos on (Videos only)")
+            to_list_g = []
         if to_list_g:
             self._log(f"Listing {len(to_list_g):,} pixhost galler{'ies' if len(to_list_g) != 1 else 'y'}…")
         headers = self._pixhost_headers()
@@ -559,19 +599,44 @@ class SimpCityWindow(QMainWindow):
             yield ("sleep", 0.5)
         fixes = self.record.fixes(items, self.dest, webm=self.webm)
         self.record.redate(items, read_all=from_start and to_end)
-        left, adopted = sc.todo(items, self.record, self.dest, self.want_videos)
+        left, adopted = sc.todo(items, self.record, self.dest, self.want_videos, self.want_photos, self.min_bytes)
         to_list = self.record.links_todo(links, self.want_videos, again=full)
         self.dedup.seed(self.record, self.dest)
+        if self.want_videos:
+            # The videos already in the person's folder, any subfolder — the record's own are `Dedup`'s.
+            known = {str(self.dest / str(v.get("file"))) for v in self.record.items.values() if v.get("file")}
+            known |= {str(self.dest / f) for v in self.record.items.values() for f in (v.get("files") or [])}
+            person, stop = self.person, (lambda: bool(self.stopping))
+            self.present = yield ("thread", lambda: sc.FolderVideos.scan(person, known, stop),
+                                  f"the videos already in “{self.person.name}”")
+            if isinstance(self.present, Exception):
+                self._log(f"Couldn't look through the folder's videos ({self.present}) — only the record is checked.")
+                self.present = None
         self.record.save()
         if adopted:
             self._log(f"{adopted:,} file(s) were already in the folder — counted as done.")
         self._log(f"“{title}”: {len(items):,} files and {len(links):,} file-host links in pages {first}–{read_to}; "
                   f"{len(left):,} to download" + (f", {len(to_list):,} links to list." if to_list else "."))
         if not self.want_videos:
-            later = sum(1 for v in self.record.failed.values() if v.get("skipped")) + \
+            later = sum(1 for v in self.record.failed.values() if v.get("skipped") and not v.get("small")) + \
                 sum(1 for v in self.record.links.values() if v.get("skipped"))
             if later:
-                self._log(f"Download videos is off: {later:,} video(s)/link(s) are kept for a run with it on.")
+                self._log(f"Photos only: {later:,} video(s)/link(s) are kept for a run with videos on.")
+        if not self.want_photos:
+            later = sum(1 for k, v in self.record.failed.items()
+                        if v.get("skipped") and not v.get("small") and k.partition(":")[0] in sc.IMAGE_KINDS)
+            gals_later = sum(1 for g in self.record.galleries.values() if "files" not in g)
+            if later or gals_later:
+                self._log(f"Videos only: {later:,} photo(s)" + (f" and {gals_later:,} pixhost galler{'ies' if gals_later != 1 else 'y'}"
+                          if gals_later else "") + " kept for a run with photos on.")
+        if self.min_bytes:
+            known_small = sum(1 for v in self.record.failed.values()
+                              if v.get("small") and int(v["small"]) < self.min_bytes)
+            self._log(f"Smallest file: {sc.megabytes(self.min_bytes)}"
+                      + (f" — {known_small:,} file(s) already known to be smaller are left out." if known_small else "."))
+        if self.present is not None and len(self.present):
+            self._log(f"{len(self.present):,} other video(s) in “{self.person.name}” — a download that's one of them "
+                      "(same size, or same length and nearly the same size) isn't saved again.")
         if fixes:
             webms = sum(1 for _it, name in fixes if name.lower().endswith(".webm"))
             self._log(f"Bringing {len(fixes):,} earlier download(s) up to date (dates, WebP → JPEG, small photos 2×"
@@ -689,14 +754,22 @@ class SimpCityWindow(QMainWindow):
                 yield ("sleep", 2)
 
     def _listed(self, left: list[sc.Item], fixes) -> None:
-        host, adopted, same = sc.host_items(self.listed, self.record, self.dest, self.dedup)
+        plan = sc.host_items(self.listed, self.record, self.dest, self.dedup, photos=self.want_photos,
+                             min_bytes=self.min_bytes, present=self.present)
+        host, adopted, same = plan.left, plan.adopted, plan.same
         self.same += same
+        self.small += plan.small
+        self.in_folder += plan.present
+        self.zips_later += plan.later
         found = sum(len(r) for _lk, r in self.listed)
         zips = sum(1 for _lk, rs in self.listed for r in rs if r.archive)
         self._log(f"{found - zips:,} video(s)" + (f" and {zips:,} zip(s)" if zips else "")
                   + f" in the links; {len(host):,} to download"
                   + (f", {same:,} the same as one downloaded before" if same else "")
-                  + (f", {adopted:,} already in the folder" if adopted else "") + ".")
+                  + (f", {adopted:,} already in the folder" if adopted else "")
+                  + (f", {plan.present:,} already in the person's folder (same size)" if plan.present else "")
+                  + (f", {plan.small:,} under {sc.megabytes(self.min_bytes)}" if plan.small else "")
+                  + (f", {plan.later:,} zip(s) kept for a run with photos on" if plan.later else "") + ".")
         try:
             self.record.save()
         except OSError as e:
@@ -827,6 +900,8 @@ class SimpCityWindow(QMainWindow):
             self.untagged.append(str(final))
             if upscaled:
                 self.upscaled.append(str(final))
+            if self.present is not None and sc.is_video(final.name):
+                self.present.add(final)
             if len(self.untagged) >= SAVE_EVERY or time.monotonic() - getattr(self, "last_save", 0.0) >= SAVE_SECONDS:
                 self._save_and_tag()
 
@@ -904,8 +979,27 @@ class SimpCityWindow(QMainWindow):
                 self.bar.setRange(0, self.total)
 
     def _skipped(self, item: sc.Item, why: sc.Skip) -> None:
-        """A download not kept: a video already downloaded (or on its way) — recorded as that one — or a
-        file-host link that isn't a video."""
+        """A download not kept: a video already downloaded (or on its way) — recorded as that one — one
+        already in the person's folder, one under the smallest size (noted for later), or a file-host link
+        that isn't a video."""
+        if isinstance(why, sc.TooSmall):
+            self.small += 1
+            self.record.note_small(item, why.size)
+            for twin in self.dedup.settle(item.key, ok=False):     # the same file: just as small
+                self.record.note_small(twin, why.size)
+                self.small += 1
+            if self.small <= SMALL_LOGGED:
+                self._log(f"– {item.stem}: {why} — under {sc.megabytes(self.min_bytes)}, left out"
+                          + (" (no more of these are listed)." if self.small == SMALL_LOGGED else "."))
+            return
+        if isinstance(why, sc.InFolder):
+            self.in_folder += 1
+            self.record.add_present(item, why.rel, why.how)
+            for twin in self.dedup.settle(item.key, ok=True):
+                self.record.add_same(twin, item.key)
+                self.same += 1
+            self._log(f"= {item.stem} is already in the folder as {why.rel} ({why.how}) — not saved again.")
+            return
         if isinstance(why, sc.Duplicate):
             if self.record.has(why.other):
                 self.record.add_same(item, why.other)
@@ -938,6 +1032,10 @@ class SimpCityWindow(QMainWindow):
         if len(notes) > 8:
             self._log(f"   …and {len(notes) - 8} more")
         if not saved and not same:
+            if self.min_bytes and any("left out" in n for n in notes):
+                self._log(f"{item.link}: nothing in the zip was {sc.megabytes(self.min_bytes)} or more.")
+                self.record.add_skipped(item, f"nothing in it of {sc.megabytes(self.min_bytes)} or more")
+                return
             self._log(f"{item.link}: the zip held no photos or videos.")
             self.record.add_skipped(item, "a zip with no photos or videos")
             return
@@ -968,16 +1066,25 @@ class SimpCityWindow(QMainWindow):
             except OSError:
                 pass
             saved, upscaled, same = [], [], 0
+            small = 0
             for m in members:
                 if self.stopping:
                     notes.append("stopped part way — the rest of the zip comes next run")
                     break
                 try:
+                    if self.min_bytes and os.path.getsize(m.path) < self.min_bytes:
+                        small += 1
+                        os.remove(m.path)
+                        continue
                     if sc.is_video(m.path):
                         sha = sc.file_sha256(m.path)
                         other = self.dedup.match_hash(f"{item.key}/{m.name}", sha)
-                        if other:
+                        hit = None if other or self.present is None else \
+                            self.present.same(m.path, os.path.getsize(m.path))
+                        if other or hit:
                             same += 1
+                            if hit:
+                                notes.append(f"{m.name}: already in the folder as {hit[0]} ({hit[1]})")
                             os.remove(m.path)
                             continue
                     p, up = sc.prepare_image(m.path)
@@ -996,6 +1103,12 @@ class SimpCityWindow(QMainWindow):
                         upscaled.append(final)
                 except OSError as e:
                     notes.append(f"{m.name}: couldn't be saved ({e})")
+            if small:
+                notes.append(f"{small:,} file{'s' if small != 1 else ''} under {sc.megabytes(self.min_bytes)} left out")
+            if self.present is not None:
+                for f in saved:
+                    if sc.is_video(f.name):
+                        self.present.add(f)
             if self.stopping and len(saved) < len(members):
                 raise OSError("stopped while unpacking")       # not recorded: the whole zip comes again
             return saved, upscaled, notes, same, size
@@ -1011,6 +1124,9 @@ class SimpCityWindow(QMainWindow):
         folder. Returns (where it landed, upscaled, date outcome, size, sha256)."""
         try:
             size, sha = 0, ""
+            if self.min_bytes and (got := os.path.getsize(path)) < self.min_bytes:
+                os.remove(path)
+                return sc.TooSmall(got)
             if item.video or sc.is_video(path):
                 size = os.path.getsize(path)
                 sha = sc.file_sha256(path)
@@ -1018,6 +1134,10 @@ class SimpCityWindow(QMainWindow):
                 if other:
                     os.remove(path)
                     return sc.Duplicate(other)
+                hit = self.present.same(path, size) if self.present is not None else None
+                if hit:
+                    os.remove(path)
+                    return sc.InFolder(*hit)
                 self.dedup.note_size(item.key, size)
             path, upscaled = sc.prepare_image(path)
             if self.webm:
@@ -1097,7 +1217,8 @@ class SimpCityWindow(QMainWindow):
         self.stop_btn.setEnabled(False)
         self.bar.setVisible(False)
         n = len(getattr(self, "written", []))
-        self.videos.setEnabled(True)
+        self.kinds.setEnabled(True)
+        self.min_mb.setEnabled(True)
         if problem:
             msg = problem
         elif n == 0 and not self.failed and not getattr(self, "person_left", 0):
@@ -1118,6 +1239,15 @@ class SimpCityWindow(QMainWindow):
         if not problem and self.person_left:
             msg += (f" {self.person_left:,} locked pixeldrain video{'s wait' if self.person_left != 1 else ' waits'} for you to "
                     "press Download on pixeldrain — run Get New again when you're at the Mac.")
+        if not problem and (getattr(self, "small", 0) or getattr(self, "in_folder", 0) or getattr(self, "zips_later", 0)):
+            if self.in_folder:
+                msg += (f" {self.in_folder:,} video{'s were' if self.in_folder != 1 else ' was'} already in the folder "
+                        "(same size, or same length and nearly the same size) — not saved again.")
+            if self.small:
+                msg += (f" {self.small:,} file{'s' if self.small != 1 else ''} under {sc.megabytes(self.min_bytes)} "
+                        "left out (kept for a run with a lower size).")
+            if self.zips_later:
+                msg += f" {self.zips_later:,} zip{'s' if self.zips_later != 1 else ''} kept for a run with photos on."
         if not problem and (self.from_hosts or self.same or self.not_video or self.links_failed):
             parts = []
             videos = self.from_hosts - self.zips
@@ -1480,7 +1610,12 @@ class SimpCityWindow(QMainWindow):
                     "application/zip", "application/x-zip-compressed", "application/x-rar-compressed",
                     "application/vnd.rar", "application/x-7z-compressed", "application/pdf")):
                 raise sc.NotVideo(f"the host sent {ctype}")
+            if self.min_bytes and size and size < self.min_bytes:
+                raise sc.TooSmall(size)
             if item.video:
+                rel = self.present.exact(size) if self.present is not None else None
+                if rel:
+                    raise sc.InFolder(rel, "the same size")
                 other = dedup.claim(item.key, size)
                 if other:
                     raise sc.Duplicate(other)

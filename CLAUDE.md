@@ -596,7 +596,10 @@ count (its reactions bar, not the member's sidebar "Reaction score") into the re
 "Reaction Score" (Photo Browser for Mac) / "Most reactions" (iPhone, `SimpCityScores`); Photo Browser for Mac's right-click ▸
 Get Reaction Scores re-reads a folder's threads for them alone. Page scripts are identical in Swift and
 Python. **Paced from each request's start** (`tiktok.Resolver.pace`, SimpCity `_pages`; limits still back off), dates
-written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. (`SimpCityService`,
+written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. Mac only: **Download: Everything / Photos only / Videos only**
+(left-out kinds noted in `failed`, zips wait with the photos), a **Smallest file** size (`TooSmall`; left out =
+`failed` + `small`, not fetched again while the minimum stays), and videos **already anywhere in the person folder**
+skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_present`) — §7.4d-3. (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
   `mac/simpcity_downloader.py`; `docs/feature-notes.md` §7.4d)
 - **Download from a Link (Mac)** — right-click a folder ▸ Download ▸ Download from a Link… (`mac/link_download.py`,

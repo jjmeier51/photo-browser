@@ -36,6 +36,12 @@ server gives as a download starts, and by its SHA-256 once it's in — a copy fo
 recorded as the same as the one kept (`same_as`), never saved twice. "Download videos" off leaves turbo
 and the hosts alone (noted, so turning it on later gets them without reading the thread again).
 
+**Videos only, a smallest size, videos already here** (Mac, Dec 19): photos (and zips, which hold photos) can
+be left for a later run the same way (`todo(photos=False)`, `host_items(photos=False)`); a file under the
+window's smallest size is noted with its size (`note_small`) and not fetched again while the minimum stays
+(`too_small`); and a video already anywhere in the person's folder — exact size, or size within 1 % and the
+same length — isn't saved again (`FolderVideos`, `add_present`). docs/feature-notes.md §7.4d-3.
+
 Both sites check that a real browser is asking (DDoS-Guard on simpcity.cr, Cloudflare on goonbox.cr),
 so the pages are read in a real browser the person can see and answer — Qt WebEngine here, WebKit on
 the iPhone. The JavaScript that reads a page (`EXTRACT_POSTS_JS`, `RESOLVE_JS`) is kept identical to
@@ -220,6 +226,10 @@ class Item:
     def archive(self) -> bool:
         """A zip on a file host: downloaded, then its photos and videos taken out (`unpack`)."""
         return bool(self.remote and self.remote.archive)
+
+    @property
+    def photo(self) -> bool:
+        return not self.video and not self.archive
 
 
 def is_link(url: str) -> bool:
@@ -424,6 +434,14 @@ class Record:
         self.items[item.key] = entry
         self.failed.pop(item.key, None)
 
+    def add_present(self, item: Item, rel: str, how: str) -> None:
+        """A video already in the person's folder (`rel`, from the person folder — any subfolder, and not one
+        this record knows): done, not saved again. `how` says why it's taken for the same video."""
+        self.items[item.key] = {"skipped": f"already in the folder as {rel}", "same_file": rel, "how": how,
+                                "post": item.post, "posted": int(item.posted or 0), "at": int(time.time()), "made": MADE,
+                                **({"via": item.via} if item.via else {})}
+        self.failed.pop(item.key, None)
+
     def add_skipped(self, item: Item, why: str) -> None:
         """Nothing to keep (a file-host link that turned out not to be a video): done, never tried again."""
         self.items[item.key] = {"skipped": why, "post": item.post, "posted": int(item.posted or 0),
@@ -486,11 +504,23 @@ class Record:
             entry["skipped"] = True
         self.failed[item.key] = entry
 
-    def retry_items(self, videos: bool = True) -> dict[str, Item]:
+    def note_small(self, item: Item, size: int) -> None:
+        """Left out for being under the run's smallest file size: kept for later (a run with a lower minimum
+        gets it — and the iPhone, which has none) with its size, so a run with the same minimum leaves it
+        alone without fetching it again (`too_small`)."""
+        self.note_failed(item, skipped=True)
+        self.failed[item.key]["small"] = int(size)
+
+    def too_small(self, key: str, min_bytes: int) -> bool:
+        """Known — from an earlier run — to be under `min_bytes`."""
+        e = self.failed.get(key) or {}
+        return bool(min_bytes and e.get("small") and int(e["small"]) < min_bytes)
+
+    def retry_items(self, videos: bool = True, photos: bool = True) -> dict[str, Item]:
         out: dict[str, Item] = {}
         for k, v in self.failed.items():
             kind, _, ident = k.partition(":")
-            if kind == "turbo" and not videos:
+            if (kind == "turbo" and not videos) or (kind in IMAGE_KINDS and not photos):
                 continue
             link = str(v.get("link") or page_link(kind, ident))
             if kind in ("goonbox", "turbo", "pixhost") and ident and link and k not in self.items:
@@ -815,11 +845,13 @@ def files_by_id(folder: str | Path) -> dict[str, str]:
     return out
 
 
-def todo(items: dict[str, Item], record: Record, folder: str | Path, videos: bool = True) -> tuple[list[Item], int]:
+def todo(items: dict[str, Item], record: Record, folder: str | Path, videos: bool = True, photos: bool = True,
+         min_bytes: int = 0) -> tuple[list[Item], int]:
     """The items still to download — what the pages read hold plus what failed last time — and how many
     the folder already had without the record knowing (those are added to the record — they're done).
-    With videos off, turbo's are noted for later instead."""
-    for k, it in record.retry_items(videos).items():
+    With videos off, turbo's are noted for later instead; with photos off ("Videos only"), goonbox's and
+    pixhost's. One an earlier run found under the smallest size (`min_bytes`) is left noted, not fetched."""
+    for k, it in record.retry_items(videos, photos).items():
         items.setdefault(k, it)
     on_disk = files_by_id(folder)
     left: list[Item] = []
@@ -831,22 +863,36 @@ def todo(items: dict[str, Item], record: Record, folder: str | Path, videos: boo
             record.add(item, on_disk[item.stem])
             adopted += 1
             continue
-        if item.video and not videos:
+        if (item.video and not videos) or (item.photo and not photos):
             if item.key not in record.failed:
                 record.note_failed(item, skipped=True)
+            continue
+        if record.too_small(item.key, min_bytes):
             continue
         left.append(item)
     left.sort(key=lambda i: (i.posted or 0, i.key))
     return left, adopted
 
 
+class Planned(NamedTuple):
+    left: list[Item]       # to download
+    adopted: int           # already in the folder under its own name
+    same: int              # the same as one downloaded before
+    small: int = 0         # under the smallest size (noted for later)
+    present: int = 0       # already in the person's folder (`FolderVideos`)
+    later: int = 0         # zips, kept for a run with photos on
+
+
 def host_items(listed: list[tuple[fh.Link, list[fh.Remote]]], record: Record, folder: str | Path,
-               dedup: "Dedup") -> tuple[list[Item], int, int]:
+               dedup: "Dedup", photos: bool = True, min_bytes: int = 0,
+               present: "FolderVideos | None" = None) -> Planned:
     """The file-host videos still to download, from the links listed this run (one item per file, the
     copy on the preferred host first). A video the record has, or the folder holds, is done; one the
     host says is the same size (or SHA-256) as one already downloaded is recorded as that one; one the
     same size as another to download this run waits on it (`Dedup.wait`) — fetched only if that fails.
-    Returns (to download, already in the folder, same as another)."""
+    A video the host says is under `min_bytes` is noted for later; one exactly the size of a video already in
+    the person's folder (`present`) is recorded as that one; with photos off, a zip waits (it holds photos
+    too — its link stays not done, so a run with photos on lists it again)."""
     on_disk = files_by_id(folder)
     seen: dict[str, Item] = {}
     for lk, remotes in listed:
@@ -859,7 +905,7 @@ def host_items(listed: list[tuple[fh.Link, list[fh.Remote]]], record: Record, fo
     ordered = sorted(seen.values(), key=lambda i: (99 if i.remote and i.remote.locked else fh.PREFERENCE.get(i.kind, 9),
                                                    i.posted or 0, i.key))
     left: list[Item] = []
-    adopted = same = 0
+    adopted = same = small = here = later = 0
     locked_sizes: dict[int, str] = {}
     for it in ordered:
         if record.has(it.key):
@@ -869,6 +915,18 @@ def host_items(listed: list[tuple[fh.Link, list[fh.Remote]]], record: Record, fo
             adopted += 1
             continue
         r = it.remote
+        if it.archive and not photos:
+            later += 1
+            continue
+        if min_bytes and not it.archive and ((r and r.size and r.size < min_bytes) or record.too_small(it.key, min_bytes)):
+            if r and r.size:
+                record.note_small(it, r.size)
+            small += 1
+            continue
+        if present and r and r.size and not it.archive and (rel := present.exact(r.size)):
+            record.add_present(it, rel, "the same size")
+            here += 1
+            continue
         if it.archive:                            # a zip: never "the same as" a video — its contents are checked
             left.append(it)                       # one by one once it's unpacked
             continue
@@ -896,7 +954,7 @@ def host_items(listed: list[tuple[fh.Link, list[fh.Remote]]], record: Record, fo
         else:
             left.append(it)
     left.sort(key=lambda i: (i.posted or 0, i.key))
-    return left, adopted, same
+    return Planned(left, adopted, same, small, here, later)
 
 
 class Skip(Exception):
@@ -913,6 +971,159 @@ class Duplicate(Skip):
 
 class NotVideo(Skip):
     """A file-host link that turned out to be something other than a video."""
+
+
+class TooSmall(Skip):
+    """Under the run's smallest file size."""
+
+    def __init__(self, size: int) -> None:
+        super().__init__(f"{size / 1048576:,.1f} MB")
+        self.size = int(size)
+
+
+class InFolder(Skip):
+    """A video already in the person's folder (`rel`), told by `how`."""
+
+    def __init__(self, rel: str, how: str) -> None:
+        super().__init__(f"already in the folder as {rel} ({how})")
+        self.rel, self.how = rel, how
+
+
+def megabytes(n: int) -> str:
+    return f"{n / 1048576:,.1f} MB" if n < 10 * 1048576 else f"{n / 1048576:,.0f} MB"
+
+
+def video_shape(path: str | Path) -> tuple[float | None, tuple[int, int] | None]:
+    """(length in seconds, (short side, long side)) of a video — read from an MP4/MOV's own boxes, else asked of
+    ffprobe when it's installed; None for what can't be told."""
+    path = str(path)
+    length, sides = None, None
+    try:
+        import media_info
+        info = media_info.video_info(path)
+        if info.get("duration") and float(info["duration"]) > 0:
+            length = float(info["duration"])
+        if info.get("width") and info.get("height"):
+            sides = tuple(sorted((int(info["width"]), int(info["height"]))))
+    except Exception:  # noqa: BLE001 — a file the reader can't take
+        pass
+    if length is None:
+        try:
+            import video_tools
+            d = float(video_tools.probe(path).get("duration") or 0)
+            length = d if d > 0 else None
+        except Exception:  # noqa: BLE001 — no ffprobe
+            pass
+    return length, sides
+
+
+class FolderVideos:
+    """The videos already in a person's folder — every subfolder too (Instagram, TikTok, …), hidden folders left
+    out — that the SimpCity record doesn't know (its own downloads are `Dedup`'s): what a video download is
+    checked against, so one already here isn't saved twice.
+
+    As a download starts, by its exact size (from 1 MB — the same rule as `Dedup`); once it's in, by **size and
+    length**: a size within `NEAR_SIZE` and a length within `NEAR_LENGTH` s (a host that re-saved or remuxed the
+    file changes a few bytes, never the length) — and, when both can be read, the same picture size. Lengths are
+    read only for the videos whose size is near, never for the whole folder. Thread-safe."""
+
+    NEAR_SIZE = 0.01
+    NEAR_LENGTH = 0.1
+
+    def __init__(self, root: str | Path, files: list[tuple[int, str]]) -> None:
+        self.root = Path(root)
+        self.lock = threading.Lock()
+        self.files = sorted(files)                     # (size, path)
+        self.shapes: dict[str, tuple] = {}
+
+    @classmethod
+    def scan(cls, root: str | Path, known: set[str] = frozenset(), stop=None) -> "FolderVideos":
+        """Every video under `root` but the paths in `known` (the record's own files) — sizes only."""
+        files: list[tuple[int, str]] = []
+        for top, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            if stop and stop():
+                break
+            for n in names:
+                if n.startswith(".") or "." not in n or n.rsplit(".", 1)[1].lower() not in VIDEO_EXTS:
+                    continue
+                p = os.path.join(top, n)
+                if p in known:
+                    continue
+                try:
+                    files.append((os.path.getsize(p), p))
+                except OSError:
+                    continue
+        return cls(root, files)
+
+    def __len__(self) -> int:
+        return len(self.files)
+
+    def rel(self, path: str) -> str:
+        try:
+            return os.path.relpath(path, self.root)
+        except ValueError:
+            return path
+
+    def exact(self, size: int | None) -> str | None:
+        """A video here of exactly `size` bytes (from 1 MB up), as a path from the person folder."""
+        if not size or size < Dedup.MIN_SIZE:
+            return None
+        import bisect
+        with self.lock:
+            i = bisect.bisect_left(self.files, (int(size), ""))
+            if i < len(self.files) and self.files[i][0] == int(size):
+                return self.rel(self.files[i][1])
+        return None
+
+    def _shape(self, path: str) -> tuple:
+        with self.lock:
+            got = self.shapes.get(path)
+        if got is None:
+            got = video_shape(path)
+            with self.lock:
+                self.shapes[path] = got
+        return got
+
+    def same(self, path: str | Path, size: int) -> tuple[str, str] | None:
+        """The video here that a download (`path`, `size` bytes) is — (path from the person folder, how it was
+        told) — or None."""
+        if (rel := self.exact(size)):
+            return rel, "the same size"
+        import bisect
+        lo, hi = size * (1 - self.NEAR_SIZE), size * (1 + self.NEAR_SIZE)
+        with self.lock:
+            i = bisect.bisect_left(self.files, (int(lo), ""))
+            me = os.path.abspath(str(path))
+            near = []
+            for s, p in self.files[i:]:
+                if s > hi:
+                    break
+                if os.path.abspath(p) != me:
+                    near.append(p)
+        if not near:
+            return None
+        length, sides = video_shape(path)
+        if length is None:
+            return None                                # a length can't be told: never taken for the same
+        for p in near:
+            other_len, other_sides = self._shape(p)
+            if other_len is None or abs(other_len - length) > self.NEAR_LENGTH:
+                continue
+            if sides and other_sides and sides != other_sides:
+                continue
+            return self.rel(p), f"the same length, {length:,.1f} s, and nearly the same size"
+        return None
+
+    def add(self, path: str | Path) -> None:
+        """A video just saved joins (so two downloads of one run are compared too)."""
+        import bisect
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return
+        with self.lock:
+            bisect.insort(self.files, (size, str(path)))
 
 
 class Dedup:
