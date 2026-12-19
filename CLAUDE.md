@@ -621,7 +621,8 @@ skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_pr
   reads only what's new in an album it read to the end before (record `albums`: head/tail) and paces itself
   adaptively under 50 pages a minute (earned up to 75; spaced evenly from each read's start). **Meta's counted requests
   are never made faster than their limits** — speed comes from reading less and downloading wider (§7.4e-2; Nov 24:
-  12 download lanes, 4 ExifTool sessions, the faster pace earned after 90 good reads — §7.4h-5). **Instagram (Nov 19, §7.4e-3)**: a run whose account number is known (`ig.known_user_id`: the record, else the iPhone's backup) makes no lookup call; a limited feed still gives the newest posts from the unscrolled page; a scrolled page stops at posts already here (`Enough`, the visit's `stop`); read usernames with `uname` / `text_of`, never `.lower()` on what Instagram sent. Same
+  12 download lanes, 4 ExifTool sessions, the faster pace earned after 90 good reads — §7.4h-5). **Instagram (Nov 19, §7.4e-3)**: a run whose account number is known (`ig.known_user_id`: the record, else the iPhone's backup) makes no lookup call; a limited feed still gives the newest posts from the unscrolled page; a scrolled page stops at posts already here (`Enough`, the visit's `stop`); read usernames with `uname` / `text_of`, never `.lower()` on what Instagram sent. **Stories only** (Mac, Dec 19, §7.4e-4): stories and highlights,
+no posts / tagged / reels, and the record's `last_updated` left as it was (`Record.save(stamp=False)`). Same
   file names and folders as the iPhone; files tagged "instagram"/"facebook"
   on **both** apps now; options to upscale photos 2× and videos to 1080p (`mac/video_tools.py`,
   `mac/video_helper.swift` = the iPhone's mux/upscale code, ffmpeg fallback). **The profile folder's

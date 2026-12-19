@@ -244,8 +244,15 @@ class SocialWindow(QMainWindow):
         self.tagged = option("Tagged posts", "tagged", True, "Photos and videos the profile is tagged in")
         self.stories = option("Stories and highlights", "stories", True, "Current stories into “Stories”, each "
                               "highlight into its own folder")
+        self.stories_only = option("Stories only", "stories_only", False,
+                                   "Just the current stories and highlights — no posts, reels or tagged posts. Quick, "
+                                   "for keeping up with stories (they're gone after a day); the posts come on a run "
+                                   "with this off, which still finds every one not downloaded yet.")
         self.stories.setVisible(kind == "instagram")
+        self.stories_only.setVisible(kind == "instagram")
         self.tagged.setVisible(kind == "instagram")     # Facebook: every tagged photo, always
+        # Stories only takes the stories whatever the other boxes say: they stand aside while it's ticked.
+        self.stories_only.toggled.connect(lambda on: self._stories_only_shown())
         self.full = QCheckBox("Check every photo again")
         self.full.setToolTip("Read every uploaded and tagged photo, even where an earlier run already got to the "
                              "end — finds an old photo tagged since. Slower.")
@@ -292,9 +299,10 @@ class SocialWindow(QMainWindow):
         top.addWidget(self.go_btn)
         top.addWidget(self.stop_btn)
         row2 = QHBoxLayout()
-        for w in (self.tagged, self.stories, self.excl, self.only_excl, self.full, self.photos_2x, self.ai,
-                  self.videos_1080):
+        for w in (self.tagged, self.stories, self.stories_only, self.excl, self.only_excl, self.full, self.photos_2x,
+                  self.ai, self.videos_1080):
             row2.addWidget(w)
+        self._stories_only_shown()
         row2.addStretch(1)
         row2.addWidget(login)
         self.status = QLabel(f"Log in to {self.k['name']} below if you haven't. Downloads go into a folder for the "
@@ -461,11 +469,12 @@ class SocialWindow(QMainWindow):
                                    ai=self.ai.isChecked() and self.engine is not None and self._ai_usable(),
                                    videos_1080=self.videos_1080.isChecked(), tagged=self.tagged.isChecked() or fbk,
                                    stories=self.stories.isChecked(), upscale_under=SMALL_PHOTO if fbk else 0,
+                                   stories_only=not fbk and self.stories_only.isChecked(),
                                    full=fbk and self.full.isChecked() and not self.only_excl.isChecked(),
                                    exclusive_only=fbk and self.only_excl.isChecked() and self.excl.isChecked(),
                                    exclusive=fbk and self.excl.isChecked())
-        for w in (self.go_btn, self.tagged, self.stories, self.excl, self.only_excl, self.full, self.photos_2x, self.ai,
-                  self.videos_1080, self.field):
+        for w in (self.go_btn, self.tagged, self.stories, self.stories_only, self.excl, self.only_excl, self.full,
+                  self.photos_2x, self.ai, self.videos_1080, self.field):
             w.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.bar.setVisible(True)
@@ -526,6 +535,19 @@ class SocialWindow(QMainWindow):
         live updates) left open for hours grows by gigabytes. The run opens its pages there when it needs to."""
         self.view.setHtml("<html><body style='font:15px -apple-system,sans-serif;color:#888;padding:40px'>"
                           "Downloading — the pages the run opens (the Subscriber Hub) show here.</body></html>")
+
+    def _stories_only_shown(self) -> None:
+        """Instagram's Stories only: Tagged posts and Stories and highlights stand aside (it takes the stories, and
+        only them), and the button says what a run gets."""
+        if self.kind != "instagram":
+            return
+        only = self.stories_only.isChecked()
+        idle = not getattr(self, "running", False)
+        self.tagged.setEnabled(idle and not only)
+        self.stories.setEnabled(idle and not only)
+        if idle:
+            self.go_btn.setText("Get New Stories" if only else
+                                ("Get New Posts" if self.mod.record(self.person).exists else "Download"))
 
     def _ai_usable(self) -> bool:
         """Real-ESRGAN applies when photos are upscaled: all of them (the box), or — on Facebook — always the
@@ -1053,7 +1075,8 @@ class SocialWindow(QMainWindow):
             done = {k for k in self.done_keys if self.key_left.get(k, 0) <= 0} - self.failed_keys
             try:
                 self.record.save(done, self.photos - self._saved_counts[0],
-                                 self.videos - self._saved_counts[1], **self.info)
+                                 self.videos - self._saved_counts[1],
+                                 stamp=not getattr(getattr(self, "opts", None), "stories_only", False), **self.info)
                 self._saved_counts = (self.photos, self.videos)
             except OSError as e:
                 self._log(f"Couldn't save the record: {e}")
@@ -1138,8 +1161,10 @@ class SocialWindow(QMainWindow):
         self._log(line)
         self._flush_log()
         self._say(line)
-        for w in (self.go_btn, self.tagged, self.stories, self.excl, self.photos_2x, self.videos_1080, self.field):
+        for w in (self.go_btn, self.tagged, self.stories, self.stories_only, self.excl, self.photos_2x, self.videos_1080,
+                  self.field):
             w.setEnabled(True)
+        self._stories_only_shown()
         self.only_excl.setEnabled(self.excl.isChecked())
         self.full.setEnabled(not self.only_excl.isChecked())
         if self.kind == "facebook":
@@ -1148,7 +1173,8 @@ class SocialWindow(QMainWindow):
         self.stop_btn.setEnabled(False)
         self.bar.setVisible(False)
         if self.record is not None and self.record.exists:
-            self.go_btn.setText("Get New Posts")
+            self.go_btn.setText("Get New Stories" if self.kind == "instagram" and self.stories_only.isChecked()
+                                else "Get New Posts")
         self.finished.emit(str(self.dest or self.person), list(self.written))
 
 

@@ -8,6 +8,8 @@ out), its current stories (every reel source, so subscriber-only stories come to
 highlights, one folder each. Newest first; a crawl stops after 15 posts in a row that are already done and
 older than two weeks before the last run, as the iPhone's does — so a pinned post above newer ones, or a
 post a run left behind, isn't missed.
+**Stories only** (`Options.stories_only`, Dec 19): the stories and highlights and nothing else — no posts,
+tagged posts or reels — and the record's `last_updated` isn't moved (docs/feature-notes.md §7.4e-4).
 
 **Names** (the dedup contract with the iPhone): `<shortcode>.jpg` / `.mp4`, a carousel's items
 `<shortcode>_1`, `_2`…; a story or highlight item is keyed by its pk. The profile lives in `<person>/<handle>`
@@ -1273,6 +1275,9 @@ def run(handle: str, folder: Path, already: set[str], opts: social.Options, sinc
         return result
 
     head_read = False
+    if opts.stories_only:
+        profile.page = None                              # (its posts aren't wanted)
+        yield ("note", "Stories only — the posts, reels and tagged posts are left for another run")
     if profile.page:                                     # the lookup opened the profile page: its newest posts are
         batch = from_page(profile.page, "feed", profile, folder, already, seen_keys)   # in hand already
         head_read = bool((profile.page or {}).get("answers"))
@@ -1321,13 +1326,15 @@ def run(handle: str, folder: Path, already: set[str], opts: social.Options, sinc
             told = (profile.user_id, profile.full_name)
             yield ("profile", profile)
 
-    feed_failure = yield from tab("feed", "posts")
-    yield from learnt()
-    if opts.tagged:
-        yield from tab("tagged", "tagged posts")
-    yield from tab("clips", "reels")
-    yield from learnt()
-    if opts.stories:
+    feed_failure = ""
+    if not opts.stories_only:
+        feed_failure = yield from tab("feed", "posts")
+        yield from learnt()
+        if opts.tagged:
+            yield from tab("tagged", "tagged posts")
+        yield from tab("clips", "reels")
+        yield from learnt()
+    if opts.stories or opts.stories_only:
         yield ("note", "Finding stories…")
         stories: dict[str, dict] = {}
         refused = [] if profile.user_id else ["no account number", "no account number"]

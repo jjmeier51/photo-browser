@@ -72,6 +72,7 @@ class Options:
     videos_1080: bool = False         # upscale videos below 1080p to 1080p
     tagged: bool = True               # Instagram: posts the profile is tagged in (Facebook always takes them)
     stories: bool = True              # Instagram: current stories and highlights
+    stories_only: bool = False        # Instagram: the stories and highlights and nothing else (no posts, reels, tagged)
     upscale_under: int = 0            # photos smaller than this (bytes) are upscaled 2× whatever photos_2x says
     full: bool = False                # Facebook: walk every set to its end, even one read before
     exclusive_only: bool = False      # Facebook: only the subscriber-only (Exclusive) content — the Subscriber Hub
@@ -128,15 +129,17 @@ class Record:
     def get(self, key: str, default=None):
         return self.fields.get(key, default)
 
-    def save(self, done: set[str], photos: int = 0, videos: int = 0, **info) -> None:
+    def save(self, done: set[str], photos: int = 0, videos: int = 0, stamp: bool = True, **info) -> None:
         """Adds `done` to the downloaded ids and this run's counts, sets `info` (handle, ids…) — merged
-        into whatever the file says now, which the other app may have changed since it was read."""
+        into whatever the file says now, which the other app may have changed since it was read. `stamp`
+        False (a run that didn't read the posts — Instagram's Stories only) leaves `last_updated` as it was:
+        both apps take it as when the posts were last gone through."""
         doc = self._read()
         ids = {str(x) for x in doc.get("downloaded") or [] if isinstance(x, (str, int))} | self.downloaded | set(done)
         out = {**{k: v for k, v in doc.items() if k != "downloaded"}, **{k: v for k, v in info.items() if v not in (None, "")}}
         out["format"] = self.form
         out["version"] = max(1, int(out.get("version") or 1))
-        out["last_updated"] = max(float(doc.get("last_updated") or 0), time.time())
+        out["last_updated"] = max(float(doc.get("last_updated") or 0), time.time() if stamp else 0.0)
         out["photos"] = int(doc.get("photos") or 0) + photos
         out["videos"] = int(doc.get("videos") or 0) + videos
         out["downloaded"] = sorted(ids)

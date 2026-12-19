@@ -5939,6 +5939,18 @@ Not run against instagram.com (scripted answers and a local mock page in the rea
 `ig/test_ig.py`, `ig/test_new.py`, `ig/t_win.py` in the session scratchpad). The 404s from both searches in the log
 suggest those endpoints are gone from the site; they're kept as the last resort because they cost one call each.
 
+
+#### 7.4e-4 Instagram: Stories only (Mac, Dec 19, 2026)
+
+A **Stories only** box beside "Stories and highlights" (setting `instagram/stories_only`; `social.Options.stories_only`):
+the run looks the profile up (no call when its number is known), skips the profile page's newest posts and the
+posts / tagged / reels tabs, and takes the current stories — every reel source, subscriber-only ones too — and
+each highlight, as a full run does. While it's ticked Tagged posts and Stories and highlights stand aside and the
+button reads **Get New Stories** (`_stories_only_shown`). Such a run saves the record **without moving
+`last_updated`** (`Record.save(stamp=False)`): both apps take it as when the posts were last gone through. (A
+later full run wouldn't miss posts either way — the walk only stops at posts already downloaded — but the 14-day
+floor is measured from it.) Checked against a stand-in that answers every request: no `feed/user`, `usertags` or
+`clips` request is made. Not run against Instagram.
 #### 7.4h-3 The first real hub run (Nov 17, evening)
 
 A run on a subscribed creator's profile found the hub — Facebook names the tab **"Supporters"**
