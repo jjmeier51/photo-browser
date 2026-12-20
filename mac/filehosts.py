@@ -83,6 +83,7 @@ class Link:
     url: str               # the address to open
     post: str = ""         # forum post it came from (the earliest)
     posted: float = 0
+    near: list = field(default_factory=list)   # SimpCity: the words posted beside it (simpcity.near_texts)
 
     @property
     def key(self) -> str:

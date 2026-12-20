@@ -650,7 +650,7 @@ def install(win, sf) -> None:
         "page: every file behind it listed, the ticked ones downloaded here with their own names and dates")
     dl.addSeparator()
     act(dl, "Download from SimpCity…", lambda: sf.open_simpcity(folder_target(), win), None, folder_target)
-    act(dl, "Get Reaction Scores", lambda: sf.open_simpcity(sf.simpcity_scores_folder(folder_target()), win,
+    act(dl, "Get Reaction Scores and Tags…", lambda: sf.open_simpcity(sf.simpcity_scores_folder(folder_target()), win,
                                                             scores_only=True), None,
         lambda: folder_target() is not None and sf.simpcity_scores_folder(folder_target()) is not None)
     act(dl, "Download Instagram Profile…", lambda: sf.open_social("instagram", folder_target(), win), None,

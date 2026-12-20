@@ -24,7 +24,7 @@ page read, so "Get New" starts where the thread had got to.
 score" beside a member's name, which is that member's lifetime total). They're kept in the record by post
 (`reactions`: post id → score and when it was read; the newer reading wins a merge), so both apps can sort
 a folder's downloads by them (`folder_scores`, `Record.scores`): a file takes its post's score — the
-highest, when the same file came from several posts. Photo Browser for Mac's "Get Reaction Scores" reads every page
+highest, when the same file came from several posts. Photo Browser for Mac's "Get Reaction Scores and Tags" reads every page
 of the folder's threads again for them alone (scores change after a download).
 
 **Videos on file hosts.** A post's pixeldrain, gofile, cyberdrop, bunkr, filester or fileditch link is
@@ -41,6 +41,10 @@ be left for a later run the same way (`todo(photos=False)`, `host_items(photos=F
 window's smallest size is noted with its size (`note_small`) and not fetched again while the minimum stays
 (`too_small`); and a video already anywhere in the person's folder — exact size, or size within 1 % and the
 same length — isn't saved again (`FolderVideos`, `add_present`). docs/feature-notes.md §7.4d-3.
+
+**Tags by the posts' words** (Mac, Dec 20): the Mac reads pages with `POSTS_JS` (the shared script plus each post's
+text and links in order); `near_texts` gives each link the words beside it and `tags_in` the tags they name — on a
+download as it's saved, and on earlier downloads through the record (`downloaded_tags`, Get Reaction Scores and Tags).
 
 Both sites check that a real browser is asking (DDoS-Guard on simpcity.cr, Cloudflare on goonbox.cr),
 so the pages are read in a real browser the person can see and answer — Qt WebEngine here, WebKit on
@@ -208,6 +212,7 @@ class Item:
     posted: float = 0   # that post's time (unix)
     remote: fh.Remote | None = None     # a file-host video: what the host said about it
     via: str = ""       # a file-host video: the key of the link it was listed from
+    near: list = field(default_factory=list)    # the words posted beside it, from every post that has it (Mac)
 
     @property
     def key(self) -> str:
@@ -247,14 +252,19 @@ def collect(posts: list[dict], into: dict[str, Item] | None = None,
         if when < MIN_POST:
             when = 0
         post = str(p.get("id") or "")
+        near = near_texts(p.get("parts"))
         for u in p.get("urls") or []:
             k = media_key(str(u))
+            words = near.get(str(u), [])
             if not k:
                 if links is not None and (lk := fh.classify(str(u))):
                     lk.post, lk.posted = post, when
                     have_link = links.get(lk.key)
                     if have_link is None or (when and (not have_link.posted or when < have_link.posted)):
+                        lk.near = _joined(have_link.near if have_link else [], words)
                         links[lk.key] = lk
+                    else:
+                        have_link.near = _joined(have_link.near, words)
                 continue
             if k[0] == "goonbox":
                 link = page_link(*k)
@@ -264,12 +274,15 @@ def collect(posts: list[dict], into: dict[str, Item] | None = None,
                 link = str(u)
             item = Item(k[0], k[1], link, post, when)
             have = out.get(item.key)
+            item.near = _joined(have.near if have else [], words)
             if have is None or (when and (not have.posted or when < have.posted)):
                 if have is not None and k[0] == "pixhost" and "/images/" in have.link and "/images/" not in link:
                     item.link = have.link              # keep the full-size address over a show page
                 out[item.key] = item
-            elif k[0] == "pixhost" and "/images/" in link and "/images/" not in have.link:
-                have.link = link                       # the thumbnail beside a show link: the file's address
+            else:
+                have.near = item.near
+                if k[0] == "pixhost" and "/images/" in link and "/images/" not in have.link:
+                    have.link = link                   # the thumbnail beside a show link: the file's address
     return out
 
 
@@ -280,13 +293,132 @@ def galleries(posts: list[dict], into: dict[str, dict] | None = None) -> dict[st
     for p in posts or []:
         when = float(p.get("time") or 0)
         when = when if when >= MIN_POST else 0
+        near = near_texts(p.get("parts"))
         for u in p.get("urls") or []:
             g = pixhost_gallery(str(u))
             if not g:
                 continue
             have = out.get(g[0])
+            words = _joined((have or {}).get("near") or [], near.get(str(u), []))
             if have is None or (when and (not have["posted"] or when < have["posted"])):
                 out[g[0]] = {"url": g[1], "post": str(p.get("id") or ""), "posted": when}
+            out[g[0]]["near"] = words
+    return out
+
+
+# ----------------------------------------------------------------------------- tags from the posts' words
+
+NEAR_CHARS = 300        # how much text either side of a link counts as "beside" it, when a post has several
+
+
+def near_texts(parts) -> dict[str, list[str]]:
+    """url → the words posted beside it, from a post's `parts` (Mac: `POSTS_JS` — its text and links in order:
+    strings, and {"u": address, "l": the link's own words}). One group of links (nothing written between them)
+    takes the whole post. With several groups, a group takes the text just before it — what a label like
+    "Beach:" is — or, for a first group with nothing before it, the text after it; the last group also takes
+    the text after it (a caption under it). Each within `NEAR_CHARS`; a link's own words always count."""
+    seq: list[list] = []
+    for x in parts or []:
+        if isinstance(x, str):
+            if x.strip():
+                if seq and seq[-1][0] == "t":
+                    seq[-1][1] += " " + x.strip()
+                else:
+                    seq.append(["t", x.strip()])
+        elif isinstance(x, dict) and x.get("u"):
+            if seq and seq[-1][0] == "c":
+                seq[-1][1].append(x)
+            else:
+                seq.append(["c", [x]])
+    groups = [i for i, s in enumerate(seq) if s[0] == "c"]
+    whole = " ".join(s[1] for s in seq if s[0] == "t")
+    out: dict[str, list[str]] = {}
+    for n, i in enumerate(groups):
+        if len(groups) == 1:
+            ctx = whole
+        else:
+            before = seq[i - 1][1] if i > 0 and seq[i - 1][0] == "t" else ""
+            after = seq[i + 1][1] if i + 1 < len(seq) and seq[i + 1][0] == "t" else ""
+            ctx = before[-NEAR_CHARS:] if before else after[:NEAR_CHARS]
+            if before and n == len(groups) - 1:
+                ctx += " " + after[:NEAR_CHARS]
+        for x in seq[i][1]:
+            label = re.sub(r"\S*https?://\S+|\S+\.(?:com|net|org|cr|io|su|cc|to|li|is|me)/\S*", " ", str(x.get("l") or ""))
+            text = (ctx + " " + label).strip()
+            if text:
+                out.setdefault(str(x["u"]), [])
+                if text not in out[str(x["u"])]:
+                    out[str(x["u"])].append(text)
+    return out
+
+
+def _joined(a: list[str], b: list[str]) -> list[str]:
+    return list(a) + [t for t in b if t not in a]
+
+
+def _words(s: str) -> str:
+    """Lower case, accents and punctuation gone, padded with spaces: " red dress " — what a tag is looked for in."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(s).casefold())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return " " + re.sub(r"[\W_]+", " ", s).strip() + " "
+
+
+def tag_words(text: str) -> list[str]:
+    """The tags a person typed: separated by commas, semicolons or new lines; each one also the word (or words)
+    looked for. Duplicates (by case) dropped."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for t in re.split(r"[,;\n]+", text or ""):
+        t = " ".join(t.split())
+        if t and _words(t).strip() and _words(t) not in seen:
+            seen.add(_words(t))
+            out.append(t)
+    return out
+
+
+def tags_in(texts: list[str], tags: list[str]) -> list[str]:
+    """The tags whose words appear in any of `texts` — whole words, in order, case- and accent-blind."""
+    if not tags or not texts:
+        return []
+    hay = [_words(t) for t in texts]
+    return [t for t in tags if any(_words(t) in h for h in hay)]
+
+
+def downloaded_tags(record: "Record", folder: str | Path, items: dict[str, Item], links: dict[str, fh.Link],
+                    gals: dict[str, dict], tags: list[str]) -> dict[str, list[str]]:
+    """For files already downloaded (Get Reaction Scores and Tags): path → the tags the words beside their links
+    give — each media link's file, each file-host link's files and each pixhost gallery's, by the record (a zip's
+    files, a copy recorded as another's, a video found already in the person's folder)."""
+    folder = Path(folder)
+    out: dict[str, list[str]] = {}
+
+    def files(key: str) -> list[Path]:
+        e = record.items.get(key) or {}
+        names = [record.file_of(key), *(e.get("files") or [])]
+        other = record.items.get(str(e.get("same_as") or "")) or {}
+        names += list(other.get("files") or [])
+        found = [folder / n for n in names if n]
+        for f in (e.get("same_file"), other.get("same_file")):
+            if f:
+                found.append(folder.parent / str(f))
+        return found
+
+    def give(keys, texts) -> None:
+        got = tags_in(texts, tags)
+        if not got:
+            return
+        for k in keys:
+            for p in files(str(k)):
+                if p.is_file():
+                    have = out.setdefault(str(p), [])
+                    have += [t for t in got if t not in have]
+    for k, it in items.items():
+        give([k], it.near)
+    for k, lk in links.items():
+        give((record.links.get(k) or {}).get("files") or [], lk.near)
+    for gid, g in gals.items():
+        give((record.galleries.get(gid) or {}).get("files") or [], g.get("near") or [])
     return out
 
 
@@ -897,8 +1029,12 @@ def host_items(listed: list[tuple[fh.Link, list[fh.Remote]]], record: Record, fo
     seen: dict[str, Item] = {}
     for lk, remotes in listed:
         for r in remotes:
-            it = Item(r.host, r.fid, r.page or r.url or lk.url, lk.post, lk.posted, remote=r, via=lk.key)
+            it = Item(r.host, r.fid, r.page or r.url or lk.url, lk.post, lk.posted, remote=r, via=lk.key,
+                      near=list(lk.near))
             have = seen.get(it.key)
+            if have is not None:
+                it.near = _joined(have.near, it.near)
+                have.near = it.near
             if have is None or (it.posted and (not have.posted or it.posted < have.posted)):
                 seen[it.key] = it
     # A locked pixeldrain file (its hotlink captcha) comes last: any other host's copy is fetched instead.
@@ -974,10 +1110,11 @@ class NotVideo(Skip):
 
 
 class TooSmall(Skip):
-    """Under the run's smallest file size."""
+    """Under the run's smallest file size — as downloaded, or as it would be saved (`after`: "as an MP4", a WebM
+    whose MP4 came out smaller)."""
 
-    def __init__(self, size: int) -> None:
-        super().__init__(f"{size / 1048576:,.1f} MB")
+    def __init__(self, size: int, after: str = "") -> None:
+        super().__init__(megabytes(size) + (f" {after}" if after else ""))
         self.size = int(size)
 
 
@@ -989,8 +1126,11 @@ class InFolder(Skip):
         self.rel, self.how = rel, how
 
 
+MB = 1_000_000          # a megabyte as Finder counts it (the smallest-size box is read in these)
+
+
 def megabytes(n: int) -> str:
-    return f"{n / 1048576:,.1f} MB" if n < 10 * 1048576 else f"{n / 1048576:,.0f} MB"
+    return f"{n / MB:,.1f} MB" if n < 10 * MB else f"{n / MB:,.0f} MB"
 
 
 def video_shape(path: str | Path) -> tuple[float | None, tuple[int, int] | None]:
@@ -1473,7 +1613,8 @@ def pixhost_gallery_items(gid: str, g: dict, headers: dict[str, str]) -> tuple[l
             ident, link = p
             have = out.get(ident)
             if have is None:
-                out[ident] = Item("pixhost", ident, link, str(g.get("post") or ""), float(g.get("posted") or 0))
+                out[ident] = Item("pixhost", ident, link, str(g.get("post") or ""), float(g.get("posted") or 0),
+                                  near=list(g.get("near") or []))
             elif "/images/" in link and "/images/" not in have.link:
                 have.link = link
         nxt = None
@@ -1953,6 +2094,47 @@ EXTRACT_POSTS_JS = r"""
            blocked: !!document.querySelector('.blockMessage--error, .p-body-pageContent .blockMessage') && posts.length === 0 };
 })()
 """
+
+# The Mac's page reader: `EXTRACT_POSTS_JS` (kept identical to the iPhone's) plus each post's `parts` — its text
+# and links in order, for the tags a run puts on by the words beside a link (`near_texts`). Quoted posts and
+# signatures are left out, as they are for the links; a link's own words are its "l".
+_PARTS_FN = r"""
+  const partsOf = (body) => {
+    const out = [];
+    let text = '', total = 0;
+    const flush = () => {
+      const t = text.replace(/[ \t\r\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+      if (t && total < 20000) { out.push(t.slice(0, 4000)); total += t.length; }
+      text = '';
+    };
+    const walk = (n, inLink) => {
+      if (n.nodeType === 3) { if (!inLink) text += n.textContent; return; }
+      if (n.nodeType !== 1) return;
+      if (n.matches('blockquote, .bbCodeBlock--quote, .bbCodeQuote, .message-signature, script, style, noscript')) return;
+      const tag = n.tagName;
+      const vals = [];
+      if (tag === 'A') vals.push(n.getAttribute('href'));
+      vals.push(n.getAttribute('data-url'));
+      if (tag === 'IMG') { vals.push(n.getAttribute('data-src')); vals.push(n.getAttribute('src')); }
+      if (/^(IFRAME|EMBED|VIDEO|SOURCE)$/.test(tag)) vals.push(n.getAttribute('src') || n.getAttribute('data-src'));
+      vals.push(n.getAttribute('data-s9e-mediaembed-src'));
+      const us = [...new Set(vals.filter(Boolean).map(link).filter(Boolean))];
+      const label = tag === 'A' ? (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+      if (us.length) { flush(); us.forEach((u) => out.push(label ? { u, l: label } : { u })); }
+      const block = /^(BR|DIV|P|LI|UL|OL|H[1-6]|TR|TABLE|HR)$/.test(tag);
+      if (block) text += '\n';
+      n.childNodes.forEach((c) => walk(c, inLink || tag === 'A'));
+      if (block) text += '\n';
+    };
+    walk(body, false);
+    flush();
+    return out;
+  };
+"""
+POSTS_JS = EXTRACT_POSTS_JS.replace("  const posts = [];\n", _PARTS_FN + "  const posts = [];\n", 1).replace(
+    "reactions: reactionsOf(p) });", "reactions: reactionsOf(p), parts: partsOf(body) });", 1)
+assert POSTS_JS.count("partsOf(body)") == 1 and "const partsOf" in POSTS_JS
+
 
 # What a goonbox.cr image page or turbo.cr video page holds: the full-size file's address. `__KIND__`
 # is replaced with "goonbox" or "turbo" before it runs. Candidates are ranked — the page's own video or

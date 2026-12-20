@@ -818,7 +818,7 @@ def simpcity_scores_folder(folder: str) -> str | None:
 def open_simpcity(folder: str, parent: QWidget | None = None, scores_only: bool = False) -> None:
     """Right-click a person's folder ▸ "Download from SimpCity…": the downloader window
     (simpcity_downloader.py). From inside the person's "simpcity" folder, the person is the folder above.
-    `scores_only`: ▸ "Get Reaction Scores" — the same window reading the folder's threads again for the
+    `scores_only`: ▸ "Get Reaction Scores and Tags…" — the same window reading the folder's threads again for the
     posts' reaction scores alone."""
     try:
         import simpcity_downloader
@@ -10308,7 +10308,7 @@ class Pane(QWidget):
         dl.addSeparator()
         dl.addAction("Download from SimpCity…", lambda: open_simpcity(folder, self.window()))
         if (scored := simpcity_scores_folder(folder)) is not None:
-            dl.addAction("Get Reaction Scores", lambda: open_simpcity(scored, self.window(), scores_only=True))
+            dl.addAction("Get Reaction Scores and Tags…", lambda: open_simpcity(scored, self.window(), scores_only=True))
         for kind in ("instagram", "facebook"):
             dl.addAction(social_label(folder, kind), lambda _=False, kind=kind: open_social(kind, folder, self.window()))
         dl.addAction(threads_label(folder), lambda: open_threads(folder, self.window()))

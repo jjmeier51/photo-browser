@@ -173,7 +173,7 @@ class SimpCityWindow(QMainWindow):
         self.bridge = _Bridge()
         self.bridge.done.connect(lambda cb, result: cb(result))
         self.tmp = Path(tempfile.mkdtemp(prefix="simpcity-"))
-        self.setWindowTitle(f"SimpCity — {self.person.name}" + (" — Reaction Scores" if scores_only else ""))
+        self.setWindowTitle(f"SimpCity — {self.person.name}" + (" — Reaction Scores and Tags" if scores_only else ""))
         self.resize(1180, 900)
 
         prof = profile()
@@ -230,6 +230,13 @@ class SimpCityWindow(QMainWindow):
         except (TypeError, ValueError):
             pass
         self.min_mb.valueChanged.connect(lambda v: self.settings.setValue("min_mb", int(v)))
+        self.tag_edit = QLineEdit(str(self.settings.value(self._tags_key(), "") or ""))
+        self.tag_edit.setPlaceholderText("Tags to put on by the posts' words — e.g. beach, gym, red dress")
+        self.tag_edit.setToolTip("Each tag is also the word (or words) looked for, separated by commas. A download "
+                                 "gets the tag when its post says the word — in a post with several links, near "
+                                 "that link (the text just before it, its own words, a caption after the last one). "
+                                 "Remembered for this folder.")
+        self.tag_edit.textChanged.connect(lambda t: self.settings.setValue(self._tags_key(), t))
         login = QPushButton("Log In to SimpCity")
         login.clicked.connect(lambda: self.view.load(QUrl(LOGIN)))
         back = QPushButton("Back")
@@ -251,6 +258,9 @@ class SimpCityWindow(QMainWindow):
         row2.addStretch(1)
         row2.addWidget(back)
         row2.addWidget(login)
+        row3 = QHBoxLayout()
+        row3.addWidget(QLabel("Tags:"))
+        row3.addWidget(self.tag_edit, 1)
         self.status = QLabel(f"Saves into “{self.person.name}/{sc.FOLDER}”. Log in to SimpCity below if you haven't; "
                              "if a site asks whether you're human, answer it below — the download carries on by itself.")
         self.status.setWordWrap(True)
@@ -268,6 +278,7 @@ class SimpCityWindow(QMainWindow):
         lay = QVBoxLayout(box)
         lay.addLayout(top)
         lay.addLayout(row2)
+        lay.addLayout(row3)
         progress = QHBoxLayout()                     # status and bar side by side: neither can squeeze the other
         progress.addWidget(self.status, 1)
         progress.addWidget(self.bar, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -284,9 +295,10 @@ class SimpCityWindow(QMainWindow):
             n = len(rec.threads) if rec else 0
             self.address.setText(", ".join(sorted(rec.threads)) if rec else "")
             self.status.setText(f"Reads every page of the {n} thread{'s' if n != 1 else ''} “{self.person.name}/{sc.FOLDER}” "
-                                "was downloaded from, for each post's reactions — nothing is downloaded. Log in to "
-                                "SimpCity below if you haven't.")
-            QTimer.singleShot(400, self.start)       # chosen from the menu: under way at once
+                                "was downloaded from, for each post's reactions — and, with tags typed below, puts them "
+                                "on the files already downloaded whose posts say them. Nothing is downloaded. Log in "
+                                "to SimpCity below if you haven't, then press Start.")
+            self.go_btn.setText("Start")
         if not self.exiftool:
             self._log("ExifTool isn't installed, so a file without its own date only gets the post's date as its "
                       "file date (install it with: brew install exiftool).")
@@ -316,9 +328,15 @@ class SimpCityWindow(QMainWindow):
         return "; ".join(f"{k}={v}" for k, v in pairs.items())
 
     # ------------------------------------------------------------------ run / stop
+    def _tags_key(self) -> str:
+        return f"autotags/{self.person}"
+
     def start(self) -> None:
         if self.running:
             return
+        self.tag_list = sc.tag_words(self.tag_edit.text())
+        self.extra_tags: dict[str, list[str]] = {}       # saved file → the tags its post's words gave
+        self.auto_tagged = 0
         if self.scores_only:
             self._start_scores()
             return
@@ -333,12 +351,15 @@ class SimpCityWindow(QMainWindow):
         kind = list(KINDS)[self.kinds.currentIndex()]
         self.want_videos = kind != "photos"
         self.want_photos = kind != "videos"
-        self.min_bytes = int(self.min_mb.value()) * 1048576
+        self.min_bytes = int(self.min_mb.value()) * sc.MB
         self.present: sc.FolderVideos | None = None     # the videos already in the person's folder
         self.go_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.kinds.setEnabled(False)
         self.min_mb.setEnabled(False)
+        self.tag_edit.setEnabled(False)
+        if self.tag_list:
+            self._log("Tags by the posts' words: " + ", ".join(self.tag_list))
         self.bar.setVisible(True)
         self.bar.setRange(0, 0)
         self.written: list[str] = []
@@ -384,6 +405,7 @@ class SimpCityWindow(QMainWindow):
             return
         self.running, self.stopping = True, False
         self.go_btn.setEnabled(False)
+        self.tag_edit.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.bar.setVisible(True)
         self.bar.setRange(0, 0)
@@ -396,17 +418,26 @@ class SimpCityWindow(QMainWindow):
         self.record = sc.Record.load(self.dest)
         wanted = self.record.posts()
         scored: dict[str, int] = {}
+        items: dict[str, sc.Item] = {}
+        links: dict[str, fh.Link] = {}
+        gals: dict[str, dict] = {}
+        if self.tag_list:
+            self._log("Looking for these words beside the downloads' links: " + ", ".join(self.tag_list))
         problems: list[str] = []
         for i, base in enumerate(bases):
             if self.stopping:
                 break
-            first = max(1, int(self.settings.value(self._resume_key(base), 1) or 1))
+            # (tags are looked for on every page — a stopped scores run's place is only for the scores alone)
+            first = 1 if self.tag_list else max(1, int(self.settings.value(self._resume_key(base), 1) or 1))
             if first > 1:
                 self._log(f"Carrying on from page {first} of {base}.")
             fresh: dict[str, int] = {}
             pages = [0]
 
             def on_page(_n: int, page: dict, fresh=fresh, pages=pages) -> None:
+                if self.tag_list:
+                    sc.collect(page.get("posts") or [], items, links)
+                    sc.galleries(page.get("posts") or [], gals)
                 got = sc.reactions(page.get("posts") or [])
                 fresh.update(got)
                 self.record.note_reactions(got)
@@ -431,6 +462,27 @@ class SimpCityWindow(QMainWindow):
                       + f", {len(fresh):,} posts' reactions.")
         self._save_scores()
         have = sum(1 for p in wanted if p in self.record.reactions)
+        self.retro_tagged = 0
+        if self.tag_list and (items or links or gals):
+            # (on a worker thread: each file is looked for on the drive)
+            found = yield ("thread", lambda: sc.downloaded_tags(self.record, self.dest, items, links, gals,
+                                                                 self.tag_list), "the files to tag")
+            if isinstance(found, Exception):
+                problems.append(f"couldn't work out the tags ({found})")
+            elif found and self.tags is None:
+                self._log(f"{len(found):,} file(s) would be tagged, but there's no tag store here (run from Photo "
+                          "Browser for Mac).")
+            elif found:
+                try:
+                    self.retro_tagged = self.tags.add_each(found)
+                except OSError as e:
+                    problems.append(f"couldn't tag the files ({e})")
+                counts: dict[str, int] = {}
+                for got in found.values():
+                    for t in got:
+                        counts[t] = counts.get(t, 0) + 1
+                self._log("Tags by the posts' words: " + ", ".join(f"{t} ×{n:,}" for t, n in counts.items())
+                          + f" — {self.retro_tagged:,} file(s) got a tag they didn't have.")
         return len(scored), have, len(wanted), problems
 
     def _save_scores(self) -> None:
@@ -442,6 +494,8 @@ class SimpCityWindow(QMainWindow):
 
     def _scored(self, error, result) -> None:
         self.running = False
+        self.tag_edit.setEnabled(True)
+        self.go_btn.setText("Start Again")
         self.go_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.bar.setVisible(False)
@@ -455,8 +509,12 @@ class SimpCityWindow(QMainWindow):
             else:
                 msg = (f"Read the reactions of {read:,} post{'s' if read != 1 else ''}; {have:,} of the {wanted:,} posts "
                        f"the downloads came from now have a score. In Photo Browser for Mac, sort “{sc.FOLDER}” by Reaction Score.")
+                if self.tag_list:
+                    msg += (f" {self.retro_tagged:,} downloaded file{'s' if self.retro_tagged != 1 else ''} got tags from "
+                            "the words in their posts." if self.retro_tagged else
+                            " No downloaded file's post had those words (or every one had its tags already).")
             if problems:
-                msg += " Stopped short — " + "; ".join(problems) + " (press Get Reaction Scores again to carry on)."
+                msg += " Stopped short — " + "; ".join(problems) + " (press Start Again to carry on)."
         self._say(msg)
         self._log(msg)
         self.finished.emit(str(self.dest), [])
@@ -893,9 +951,12 @@ class SimpCityWindow(QMainWindow):
                 self.from_hosts += 1
             stood_in = self.stand_ins.pop(item.key, [])
             self.failed -= len(stood_in)          # a copy that failed first is done: it's this
+            near = list(item.near)
             for twin in self.dedup.settle(item.key, ok=True) + stood_in:
                 self.record.add_same(twin, item.key)
                 self.same += 1
+                near += twin.near                 # the same video posted elsewhere: its words count too
+            self._tag_by_words(str(final), near)
             self.written.append(str(final))
             self.untagged.append(str(final))
             if upscaled:
@@ -1051,7 +1112,15 @@ class SimpCityWindow(QMainWindow):
         for f in saved:
             self.written.append(str(f))
             self.untagged.append(str(f))
+            self._tag_by_words(str(f), item.near)
         self.upscaled += [str(f) for f in upscaled]
+
+    def _tag_by_words(self, path: str, near: list[str]) -> None:
+        """The tags the words beside a download give (`simpcity.tags_in`), put on with the next save."""
+        got = sc.tags_in(near, getattr(self, "tag_list", []))
+        if got:
+            self.extra_tags[path] = got
+            self.auto_tagged += 1
 
     def _settle_zip(self, path: str, item: sc.Item):
         """On a worker thread: the zip unpacked into a work folder and each photo/video settled like a
@@ -1092,6 +1161,10 @@ class SimpCityWindow(QMainWindow):
                         p, how = sc.prepare_video(p)
                         if how in ("converted", "renamed"):
                             self.webm_done += 1
+                    if self.min_bytes and not up and os.path.getsize(p) < self.min_bytes:
+                        small += 1                 # (its MP4 came out under the minimum)
+                        os.remove(p)
+                        continue
                     outcome = sc.apply_date(p, item.posted, self.exif)
                     if outcome == "kept":
                         self.kept += 1
@@ -1140,12 +1213,17 @@ class SimpCityWindow(QMainWindow):
                     return sc.InFolder(*hit)
                 self.dedup.note_size(item.key, size)
             path, upscaled = sc.prepare_image(path)
+            how = ""
             if self.webm:
                 path, how = sc.prepare_video(path)
                 if how in ("converted", "renamed"):
                     self.webm_done += 1
                 elif how == "failed":
                     self.webm_failed.append(item.key)
+            if self.min_bytes and not upscaled and (got := os.path.getsize(path)) < self.min_bytes:
+                # (a WebM above the minimum can come out of its conversion to MP4 below it — what's saved counts)
+                os.remove(path)
+                return sc.TooSmall(got, "as an MP4" if how == "converted" else "")
             outcome = sc.apply_date(path, item.posted, self.exif)
             if outcome == "kept":
                 self.kept += 1
@@ -1176,6 +1254,8 @@ class SimpCityWindow(QMainWindow):
                 wanted: dict[str, list[str]] = {p: [sc.TAG] for p in self.untagged}
                 for p in self.upscaled:
                     wanted.setdefault(p, []).append(sc.UPSCALED_TAG)
+                for p in self.untagged:
+                    wanted[p] += self.extra_tags.pop(p, [])
                 self.tags.add_each(wanted)
                 self.untagged, self.upscaled = [], []
         except OSError as e:
@@ -1219,6 +1299,7 @@ class SimpCityWindow(QMainWindow):
         n = len(getattr(self, "written", []))
         self.kinds.setEnabled(True)
         self.min_mb.setEnabled(True)
+        self.tag_edit.setEnabled(True)
         if problem:
             msg = problem
         elif n == 0 and not self.failed and not getattr(self, "person_left", 0):
@@ -1239,6 +1320,9 @@ class SimpCityWindow(QMainWindow):
         if not problem and self.person_left:
             msg += (f" {self.person_left:,} locked pixeldrain video{'s wait' if self.person_left != 1 else ' waits'} for you to "
                     "press Download on pixeldrain — run Get New again when you're at the Mac.")
+        if not problem and getattr(self, "auto_tagged", 0):
+            msg += (f" {self.auto_tagged:,} download{'s' if self.auto_tagged != 1 else ''} tagged by "
+                    "the words in their posts.")
         if not problem and (getattr(self, "small", 0) or getattr(self, "in_folder", 0) or getattr(self, "zips_later", 0)):
             if self.in_folder:
                 msg += (f" {self.in_folder:,} video{'s were' if self.in_folder != 1 else ' was'} already in the folder "
@@ -1377,7 +1461,7 @@ class SimpCityWindow(QMainWindow):
             self._say("SimpCity is checking that a person is asking — answer it in the window below; the download "
                       "carries on by itself.")
 
-        self._poll(self.view.page(), sc.EXTRACT_POSTS_JS, accept, cb, 90, on_challenge=checking)
+        self._poll(self.view.page(), sc.POSTS_JS, accept, cb, 90, on_challenge=checking)
 
     def _ask_login(self, cb) -> None:
         """No links on the first page and not logged in: SimpCity shows links to members only."""

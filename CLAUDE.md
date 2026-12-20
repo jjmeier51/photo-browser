@@ -599,7 +599,11 @@ Python. **Paced from each request's start** (`tiktok.Resolver.pace`, SimpCity `_
 written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. Mac only: **Download: Everything / Photos only / Videos only**
 (left-out kinds noted in `failed`, zips wait with the photos), a **Smallest file** size (`TooSmall`; left out =
 `failed` + `small`, not fetched again while the minimum stays), and videos **already anywhere in the person folder**
-skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_present`) — §7.4d-3. (`SimpCityService`,
+skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_present`) — §7.4d-3. The minimum is
+checked again on the file as saved (a WebM's MP4) and in Finder's megabytes (`sc.MB`). **Tags by the posts' words**
+(Tags line; `POSTS_JS` = the shared script + `parts`, `near_texts`, `tags_in`) on new downloads, and on earlier ones
+by **Get Reaction Scores and Tags…** (`downloaded_tags`). Pixeldrain's hotlink captcha is the person's — never solved
+in code. (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
   `mac/simpcity_downloader.py`; `docs/feature-notes.md` §7.4d)
 - **Download from a Link (Mac)** — right-click a folder ▸ Download ▸ Download from a Link… (`mac/link_download.py`,

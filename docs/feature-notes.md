@@ -6998,6 +6998,28 @@ only** (`KINDS`, setting `kinds`; an old `videos=false` reads as Photos only) an
   with the file it matched. Videos saved during the run join (`FolderVideos.add`), so two copies in one run
   are compared too. A WebM already converted to MP4 isn't caught (the sizes differ) — that's `Dedup`'s record.
 
+**Dec 20 — the minimum, again; tags from the posts' words; hotlinked pixeldrain.**
+- **Files under the minimum got through**: a WebM above it was converted to an MP4 below it. The size is now checked
+  once more on the file as it will be saved (after WebP → JPEG and WebM → MP4; `TooSmall(size, "as an MP4")`, zip
+  members too), and the box counts megabytes as Finder does (`simpcity.MB` = 1,000,000 — it was 1,048,576).
+- **Tags by the posts' words** (the window's Tags line, remembered per person folder — `autotags/<folder>`): each tag
+  is also the word or phrase looked for (`tag_words`; whole words, case- and accent-blind — `tags_in`). The Mac
+  reads pages with `POSTS_JS` = the shared `EXTRACT_POSTS_JS` (unchanged, still identical to the iPhone's) plus each
+  post's `parts` — its text and links in order, quotes and signatures left out, a link's own words as `l`.
+  `near_texts`: one group of links (nothing written between them) takes the whole post; with several groups each
+  takes the text just before it (a label), a first group with nothing before it the text after it, the last group
+  also the caption after it — within `NEAR_CHARS` — and always its link's own words. Carried on `Item.near` /
+  `Link.near` / a gallery's `near` (several posts of one file add up; a copy of the same video posted elsewhere adds
+  its words too) and put on with the `simpcity` tag at the next save.
+- **Get Reaction Scores and Tags…** (was Get Reaction Scores): the window waits for Start so tags can be typed; with
+  tags it reads every page from 1 (the scores run's saved place is for scores alone), collects the same words and
+  maps them onto the files already downloaded through the record (`downloaded_tags`: a media key's file, a link's
+  `files`, a gallery's `files`, a zip's files, `same_as`, `same_file`), then one `add_each`. Tags are only added,
+  never taken off. The scores are read and saved as before.
+- **Hotlinked pixeldrain files stay the person's to fetch.** Their captcha is pixeldrain asking that a person is
+  downloading; it is never answered in code (the same rule as every check page). Each opens in the window; the
+  download it starts is caught (`_person`).
+
 ### 7.4c taylorpictures.net — `TaylorGallery.swift` / `TaylorBrowserView.swift` (Oct 21, 2026)
 Listing: the first page's pager gives the page count (`pageCount(in:pattern:)`), and the rest of a
 section's album pages or an album's image pages are fetched six at a time (`fetchPages`) in page
