@@ -1488,6 +1488,165 @@ def ssl_context():
 BUSY_WAITS = (5, 15, 40)          # seconds before asking a busy server again (503, 429, 502, 504)
 
 
+# ----------------------------------------------------------------------------- how many downloads per site
+
+ALL_AT_ONCE = 14          # downloads under way at once, every site together (Dec 21; was 8 lanes that each
+                          # also resolved, so fewer were really downloading)
+
+# Per site: (downloads at once to start with, the most it may grow to, seconds between two starts). The file
+# hosts that limit hardest start low; image CDNs, whose files are small, start higher. Keyed by `Item.kind`.
+SITE_POLICY: dict[str, tuple[int, int, float]] = {
+    "goonbox": (6, 12, 0.12), "pixhost": (4, 8, 0.25), "turbo": (4, 8, 0.4),
+    "pixeldrain": (2, 3, 1.0), "gofile": (1, 2, 2.0), "bunkr": (2, 4, 0.75), "cyberdrop": (2, 4, 0.75),
+    "filester": (2, 3, 1.0), "fileditch": (2, 3, 1.0),
+}
+SITE_DEFAULT = (2, 4, 0.5)
+COOL_FIRST, COOL_MOST = 10.0, 120.0      # seconds a site is left alone after it says it's busy (doubling)
+RATE_WINDOW = 90.0                       # seconds of finished downloads a site's speed is measured over
+
+
+class _Site:
+    def __init__(self, policy: tuple[int, int, float]) -> None:
+        self.limit, self.most, self.gap = policy
+        self.active = 0
+        self.last_start = 0.0
+        self.cool_until = 0.0
+        self.cool = COOL_FIRST
+        self.streak = 0                  # good downloads since the limit last changed
+        self.fails = 0                   # failures in a row that weren't "busy"
+        self.ceiling: int | None = None  # where more at once stopped adding speed
+        self.rate_at: dict[int, float] = {}
+        self.done: list[tuple[float, float, int]] = []   # (finished, took, bytes)
+
+    def rate(self, now: float) -> float:
+        """Bytes a second this site has delivered lately, all its downloads together."""
+        recent = [(t, took, n) for t, took, n in self.done if now - t <= RATE_WINDOW]
+        self.done = recent
+        if len(recent) < 2:
+            return 0.0
+        start = min(t - took for t, took, _n in recent)
+        span = max(1.0, now - start)
+        return sum(n for _t, _took, n in recent) / span
+
+
+class SiteGates:
+    """How many files each site downloads at once, learnt as the run goes (Dec 21) — the reading of SimpCity's
+    pages isn't touched; this is only the downloads once their addresses are known.
+
+    - **Per site, not overall**: goonbox's image CDN, turbo, pixeldrain, gofile… each its own number at once and
+      its own least gap between two starts (`SITE_POLICY`), with `ALL_AT_ONCE` over them all. The scheduler
+      starts whatever site has room, so one slow host never holds up the others.
+    - **Grows while it pays**: after 3 × its number of downloads in a row with no "busy", a site gets one more —
+      but only while its speed (bytes a second over the last `RATE_WINDOW`, every download of it together) went
+      up by a tenth with the last one added; when it didn't, that number is its ceiling for the run (the link or
+      the host is full, and more would only risk its limit).
+    - **Backs off at once**: a "busy" answer (429, 503, 502, 504 — `is_busy`), even one the download then got
+      past, halves the site's number and leaves it alone for `cool` seconds (10, doubling to 120), its ceiling
+      lowered to what it had; three other failures in a row take one away.
+    Thread-safe: a download on a worker thread reports "busy" as it's met (`busy`)."""
+
+    def __init__(self, policy: dict[str, tuple[int, int, float]] | None = None, at_once: int = ALL_AT_ONCE) -> None:
+        self.policy = SITE_POLICY if policy is None else policy
+        self.at_once = at_once
+        self.lock = threading.Lock()
+        self.sites: dict[str, _Site] = {}
+        self.notes: list[str] = []       # what changed, for the log (taken by the window's thread)
+
+    def _site(self, name: str) -> _Site:
+        s = self.sites.get(name)
+        if s is None:
+            s = self.sites[name] = _Site(self.policy.get(name, SITE_DEFAULT))
+        return s
+
+    def active(self) -> int:
+        with self.lock:
+            return sum(s.active for s in self.sites.values())
+
+    def limit(self, name: str) -> int:
+        with self.lock:
+            return self._site(name).limit
+
+    def wait(self, name: str, now: float) -> float:
+        """0: a download of `name` may start now; else seconds until it may (inf: when one of it finishes)."""
+        with self.lock:
+            if sum(s.active for s in self.sites.values()) >= self.at_once:
+                return float("inf")
+            s = self._site(name)
+            if now < s.cool_until:
+                return s.cool_until - now
+            if s.active >= s.limit:
+                return float("inf")
+            return max(0.0, s.last_start + s.gap - now)
+
+    def started(self, name: str, now: float) -> None:
+        with self.lock:
+            s = self._site(name)
+            s.active += 1
+            s.last_start = now
+
+    def busy(self, name: str, now: float | None = None) -> None:
+        """`name` said it's busy or limiting: half as many at once, and a pause."""
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            s = self._site(name)
+            if now < s.cool_until:                 # (the same burst: one halving)
+                return
+            before = s.limit
+            s.ceiling = min(s.ceiling or before, before)
+            s.limit = max(1, before // 2)
+            s.cool_until = now + s.cool
+            s.cool = min(COOL_MOST, s.cool * 2)
+            s.streak = 0
+            self.notes.append(f"{name} asked to slow down — {s.limit} at a time from now, after a {int(s.cool_until - now)} s pause.")
+
+    def finished(self, name: str, ok: bool, busy: bool = False, nbytes: int = 0, took: float = 0.0,
+                 now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        if busy:
+            self.busy(name, now)
+        with self.lock:
+            s = self._site(name)
+            s.active = max(0, s.active - 1)
+            if busy:
+                return
+            if not ok:
+                s.fails += 1
+                s.streak = 0
+                if s.fails >= 3 and s.limit > 1:
+                    s.limit -= 1
+                    s.fails = 0
+                    self.notes.append(f"{name}: several failures in a row — {s.limit} at a time.")
+                return
+            s.fails = 0
+            s.cool = max(COOL_FIRST, s.cool * 0.75)
+            if nbytes > 0:
+                s.done.append((now, max(0.05, took), int(nbytes)))
+            s.streak += 1
+            if s.streak < 3 * s.limit or s.limit >= s.most or (s.ceiling is not None and s.limit >= s.ceiling):
+                return
+            rate = s.rate(now)
+            s.rate_at[s.limit] = rate
+            before = s.rate_at.get(s.limit - 1)
+            if before and rate and rate < before * 1.1:
+                s.ceiling = s.limit                # one more didn't make it faster: this is enough
+                self.notes.append(f"{name}: {s.limit} at a time is as fast as it goes ({rate / 1e6:,.1f} MB/s).")
+                return
+            s.limit += 1
+            s.streak = 0
+            self.notes.append(f"{name}: going well — {s.limit} at a time" +
+                              (f" ({rate / 1e6:,.1f} MB/s so far)." if rate else "."))
+
+    def take_notes(self) -> list[str]:
+        with self.lock:
+            out, self.notes = self.notes, []
+            return out
+
+    def summary(self) -> str:
+        with self.lock:
+            busy = [(n, s) for n, s in self.sites.items() if s.active]
+            return ", ".join(f"{n} {s.active}/{s.limit}" for n, s in sorted(busy, key=lambda kv: -kv[1].active))
+
+
 def is_busy(why: str) -> bool:
     """A plain download refused because the server is busy or limiting — worth asking again shortly."""
     return why.startswith(("HTTP 503", "HTTP 429", "HTTP 502", "HTTP 504"))

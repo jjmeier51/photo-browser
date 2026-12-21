@@ -7020,6 +7020,28 @@ only** (`KINDS`, setting `kinds`; an old `videos=false` reads as Photos only) an
   downloading; it is never answered in code (the same rule as every check page). Each opens in the window; the
   download it starts is caught (`_person`).
 
+**Dec 21 — downloads per site, as fast as each allows** (`simpcity.SiteGates`, `SimpCityWindow._pump`). Reading the
+thread's pages is unchanged (paced, one browser — SimpCity limits it). What changed is everything after:
+- **Lanes only resolve.** Each of the 8 lanes (a hidden page) works out a file's full-size address and hands it to
+  the scheduler (`_enqueue`), then takes the next — it used to wait out the whole download, so a lane on a long
+  turbo video held up eight photos behind it. A lane runs ahead only so far: a site's resolved files waiting to
+  start are kept to its number at once + 2 (`_ready_room`; some hosts' addresses don't last).
+- **Each site its own number at once and its own gap between starts** (`SITE_POLICY`: goonbox 6→12 at 0.12 s, pixhost
+  4→8, turbo 4→8, pixeldrain 2→3 at 1 s, gofile 1→2 at 2 s, bunkr / cyberdrop 2→4, filester / fileditch 2→3; others
+  2→4), and `ALL_AT_ONCE` (14) over them all. `_pump` starts whatever has room, oldest first, so sites take turns.
+- **Learnt as it goes (AIMD + a speed check):** after 3 × its number of good downloads in a row a site gets one more
+  — only while its measured speed (bytes a second over 90 s, all its downloads together) rose by a tenth with the
+  last one added; when it didn't, that's its ceiling for the run. A "busy" answer (429 / 503 / 502 / 504), even one
+  a retry got past (`_download` reports it as met), halves the site's number, lowers its ceiling and pauses it
+  10 s (doubling to 120); three other failures in a row take one away. What changes is logged.
+- Measured with stand-in sites (120 files in post order — photos, turbo videos, pixeldrain and bunkr — goonbox's
+  API at 0.3–0.9 s, videos 4–8 s): **45.9 s before, 27.3 s after**, with fewer at once on the strict hosts. A
+  stand-in pixeldrain answering 429 twice was backed off to 1 at a time with a pause, and the run ended clean.
+  Not run against the real sites — their real limits are what the starting numbers guess.
+- Not done, on purpose: splitting one file into ranges fetched side by side (aria2-style) — it multiplies the
+  requests a host sees per file, the surest way into its limits.
+
+
 ### 7.4c taylorpictures.net — `TaylorGallery.swift` / `TaylorBrowserView.swift` (Oct 21, 2026)
 Listing: the first page's pager gives the page count (`pageCount(in:pattern:)`), and the rest of a
 section's album pages or an album's image pages are fetched six at a time (`fetchPages`) in page

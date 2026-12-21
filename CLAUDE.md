@@ -614,7 +614,9 @@ skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_pr
 checked again on the file as saved (a WebM's MP4) and in Finder's megabytes (`sc.MB`). **Tags by the posts' words**
 (Tags line; `POSTS_JS` = the shared script + `parts`, `near_texts`, `tags_in`) on new downloads, and on earlier ones
 by **Get Reaction Scores and Tags…** (`downloaded_tags`). Pixeldrain's hotlink captcha is the person's — never solved
-in code. (`SimpCityService`,
+in code. **Downloads per site** (Dec 21): lanes only resolve and hand files to `_pump`, which starts
+them through `simpcity.SiteGates` — each site its own number at once and gap between starts (`SITE_POLICY`), grown
+while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
   `mac/simpcity_downloader.py`; `docs/feature-notes.md` §7.4d)
 - **Download from a Link (Mac)** — right-click a folder ▸ Download ▸ Download from a Link… (`mac/link_download.py`,

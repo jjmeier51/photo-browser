@@ -64,7 +64,8 @@ from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 import filehosts as fh  # noqa: E402
 import simpcity as sc  # noqa: E402
 
-LANES = 8                 # files resolved + downloaded at once (was 6)
+LANES = 8                 # files being resolved at once (each lane's hidden page); the downloads themselves are
+                          # started by the scheduler, per site (simpcity.SiteGates — Dec 21)
 SAVE_EVERY = 300          # the record is saved and the new files tagged after this many files…
 SAVE_SECONDS = 60         # …or this long after the last save (each save writes the record and the drive's tag table)
 KINDS = {"all": "Photos, videos and zips", "photos": "Photos only", "videos": "Videos only"}
@@ -172,6 +173,13 @@ class SimpCityWindow(QMainWindow):
         self.cookies: dict[str, dict[str, str]] = {}
         self.bridge = _Bridge()
         self.bridge.done.connect(lambda cb, result: cb(result))
+        self.ready: list = []
+        self.gates = sc.SiteGates()
+        self.direct_why: dict[str, str] = {}
+        self.resolving = self.keeping = 0
+        self._pump_timer = QTimer(self)
+        self._pump_timer.setSingleShot(True)
+        self._pump_timer.timeout.connect(self._pump)
         self.tmp = Path(tempfile.mkdtemp(prefix="simpcity-"))
         self.setWindowTitle(f"SimpCity — {self.person.name}" + (" — Reaction Scores and Tags" if scores_only else ""))
         self.resize(1180, 900)
@@ -380,6 +388,10 @@ class SimpCityWindow(QMainWindow):
         self.dedup = sc.Dedup()
         self.click_wait = {}
         self.queue: deque = deque()
+        self.ready: list[tuple[sc.Item, str, str]] = []  # resolved, waiting for their site to have room
+        self.gates = sc.SiteGates()
+        self.direct_why: dict[str, str] = {}              # why a plain download of a file failed (busy or not)
+        self.resolving = self.keeping = 0
         self.from_hosts = self.same = self.not_video = self.zips = 0
         self.small = self.in_folder = self.zips_later = 0
         self.links_failed: list[str] = []
@@ -889,35 +901,126 @@ class SimpCityWindow(QMainWindow):
             self.bar.setValue(min(self.total, self.processed))
 
     def _lane(self, page: QWebEnginePage):
-        """Takes files off the queue one by one: resolve → download → date → into the folder. A locked
-        pixeldrain video (its hotlink captcha) is set aside for the person (`_person`)."""
-        while self.queue and not self.stopping:
-            item = self.queue.popleft()
+        """Resolves files — the full-size address behind each link, in this lane's hidden page or a host's API —
+        and hands each to the download scheduler (`_enqueue`), then goes straight on to the next: a lane no
+        longer waits out a download (Dec 21). It only runs ahead of the downloads so far: a site's resolved files
+        waiting to start are kept to its number at once + 2 (`_ready_room`) — resolved addresses on some hosts
+        don't last, and a site already at its limit gains nothing from more. A locked pixeldrain video (its
+        hotlink captcha) is set aside for the person (`_person`)."""
+        while not self.stopping:
+            item = self._next_to_resolve()
+            if item is None:
+                if self.queue or self.ready or self.gates.active() or self.keeping or self.resolving:
+                    yield ("sleep", 0.3)               # downloads still going (a failure may queue its twin)
+                    continue
+                break
             if item.remote and item.remote.locked:
                 self.person_queue.append(item)
                 continue
-            if item.remote:
-                url = yield from self._host_url(page, item)
-            else:
-                url = yield ("resolve", page, item)
-                if not url:
-                    self._log(f"{item.link}: couldn't find the full-size file.")
+            self.resolving += 1
+            try:
+                if item.remote:
+                    url = yield from self._host_url(page, item)
+                else:
+                    url = yield ("resolve", page, item)
+                    if not url:
+                        self._log(f"{item.link}: couldn't find the full-size file.")
+            finally:
+                self.resolving -= 1
             if url and self.shown < 3:                 # what the first files resolve to, for the log
                 self.shown += 1
                 self._log(f"{item.stem} → {url[:140]}")
             if not url:
                 self._lost(item)
-            else:
-                ext = sc.extension(url, item.kind, item.remote.name if item.remote else "")
-                if item.remote:
-                    self._log(f"↓ {item.stem}" + (f" “{item.remote.name}”" if item.remote.name else "")
-                              + (f", {item.remote.size / 1048576:,.0f} MB" if item.remote.size else "") + f" from {item.kind}…")
-                path = yield ("download", page, url, item, ext)
-                yield from self._keep(item, path)
-            self.processed += 1
-            self.bar.setValue(min(self.total, self.processed))
-            self._say(f"Downloading — {len(self.written):,} saved, {self.failed:,} failed, "
-                      f"{len(self.queue):,} waiting.")
+                self._count_done()
+                continue
+            ext = sc.extension(url, item.kind, item.remote.name if item.remote else "")
+            if item.remote:
+                self._log(f"↓ {item.stem}" + (f" “{item.remote.name}”" if item.remote.name else "")
+                          + (f", {item.remote.size / 1048576:,.0f} MB" if item.remote.size else "") + f" from {item.kind}…")
+            self._enqueue(item, url, ext)
+        while self.gates.active() or self.keeping:           # (stopped: the downloads under way end first)
+            yield ("sleep", 0.3)
+
+    # -- the downloads: per site, as fast as each site allows (simpcity.SiteGates)
+
+    def _ready_room(self, kind: str) -> bool:
+        waiting = sum(1 for job in self.ready if job[0].kind == kind)
+        return waiting < self.gates.limit(kind) + 2 and len(self.ready) < 3 * sc.ALL_AT_ONCE
+
+    def _next_to_resolve(self) -> sc.Item | None:
+        """The oldest queued file whose site has room for one more resolved and waiting."""
+        for i, item in enumerate(self.queue):
+            if self._ready_room(item.kind):
+                del self.queue[i]
+                return item
+        return None
+
+    def _enqueue(self, item: sc.Item, url: str, ext: str) -> None:
+        self.ready.append((item, url, ext))
+        self._pump()
+
+    def _pump(self) -> None:
+        """Starts every waiting download whose site has room now (the oldest first, so sites take turns);
+        comes back when the next one's gap or pause is over."""
+        for note in self.gates.take_notes():
+            self._log(note)
+        if self.stopping:
+            return
+        now = time.monotonic()
+        soonest = None
+        i = 0
+        while i < len(self.ready):
+            item, url, ext = self.ready[i]
+            wait = self.gates.wait(item.kind, now)
+            if wait == 0:
+                del self.ready[i]
+                self.gates.started(item.kind, now)
+                self._start_job(item, url, ext, now)
+                continue
+            if wait != float("inf"):
+                soonest = wait if soonest is None else min(soonest, wait)
+            i += 1
+        if soonest is not None:
+            self._pump_timer.start(int(soonest * 1000) + 15)
+        self._say_progress()
+
+    def _start_job(self, item: sc.Item, url: str, ext: str, began: float) -> None:
+        def done(path) -> None:
+            why = self.direct_why.pop(item.key, "")
+            nbytes = 0
+            if isinstance(path, str) and path:
+                try:
+                    nbytes = os.path.getsize(path)
+                except OSError:
+                    pass
+            busy = not path and sc.is_busy(why)
+            self.gates.finished(item.kind, ok=bool(path), busy=busy, nbytes=nbytes, took=time.monotonic() - began)
+            self.keeping += 1
+
+            def kept(error, _r) -> None:
+                self.keeping -= 1
+                if error:
+                    self._log(f"{item.stem}: {error}")
+                self._count_done()
+                self._pump()
+            _Runner(self, self._keep(item, path), kept).start()
+            self._pump()
+        self._download(None, url, item, ext, done)
+
+    def _count_done(self) -> None:
+        self.processed += 1
+        self.bar.setValue(min(self.total, self.processed))
+        self._say_progress()
+
+    def _say_progress(self) -> None:
+        now = time.monotonic()
+        if now - getattr(self, "_said_at", 0.0) < 0.4:
+            return
+        self._said_at = now
+        sites = self.gates.summary()
+        self._say(f"Downloading — {len(self.written):,} saved, {self.failed:,} failed, "
+                  f"{len(self.queue) + len(self.ready):,} waiting" + (f" · now: {sites}" if sites else "") + ".")
 
     def _keep(self, item: sc.Item, path):
         """A download's outcome: a file to date and put in the folder, a copy of a video already in (or
@@ -1279,10 +1382,11 @@ class SimpCityWindow(QMainWindow):
     def _finish(self) -> None:
         """The run's end: what a stop left in the queue (and copies still waiting on another) is kept for
         the next run, each file-host link is marked done if everything in it is, then the record and tags."""
-        for item in list(self.queue) + self.person_queue + self.dedup.left_waiting():
+        for item in list(self.queue) + [job[0] for job in self.ready] + self.person_queue + self.dedup.left_waiting():
             if not self.record.has(item.key):
                 self.record.note_failed(item)
         self.queue.clear()
+        self.ready = []
         self.person_queue = []
         self.record.settle_links()
         self._save_and_tag()
@@ -1654,6 +1758,7 @@ class SimpCityWindow(QMainWindow):
             if path:
                 cb(path)
                 return
+            self.direct_why[item.key] = why or ""
             if self.direct_noted < 3:
                 self.direct_noted += 1
                 self._log(f"{item.stem}: a plain download didn't work ({why}) — trying the browser.")
@@ -1661,6 +1766,7 @@ class SimpCityWindow(QMainWindow):
 
         limit = 4 * 3600 if item.video else 600
         target = os.path.join(str(self.tmp), name)
+        gates = self.gates
 
         def fetch() -> tuple:
             # A busy server (turbo's CDN answers 503 under load) is asked again after a pause, before the
@@ -1671,6 +1777,8 @@ class SimpCityWindow(QMainWindow):
                 # (busy=False: a busy server's waits are the tuned ones here; cut-off transfers and resets are
                 # still resumed and retried inside)
                 got = sc.fetch(url, headers, target, limit=limit, check=check, busy=False, stop=stop)
+                if not got[0] and sc.is_busy(got[1]):
+                    gates.busy(item.kind)                 # its site halves its downloads at once, now
                 if got[0] or wait is None or self.stopping or not sc.is_busy(got[1]):
                     return got
                 try:
