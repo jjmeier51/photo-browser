@@ -269,6 +269,12 @@ class SimpCityWindow(QMainWindow):
         row3 = QHBoxLayout()
         row3.addWidget(QLabel("Tags:"))
         row3.addWidget(self.tag_edit, 1)
+        self.get_tags_btn = QPushButton("Get Tags")
+        self.get_tags_btn.setToolTip("Reads every page of the thread above (or, with none, every thread this folder was "
+                                     "downloaded from) for these words, and tags the files already downloaded whose "
+                                     "posts say them. Nothing is downloaded; the reaction scores are read again too.")
+        self.get_tags_btn.clicked.connect(self.get_tags)
+        row3.addWidget(self.get_tags_btn)
         self.status = QLabel(f"Saves into “{self.person.name}/{sc.FOLDER}”. Log in to SimpCity below if you haven't; "
                              "if a site asks whether you're human, answer it below — the download carries on by itself.")
         self.status.setWordWrap(True)
@@ -298,7 +304,7 @@ class SimpCityWindow(QMainWindow):
         if scores_only:
             self.address.setReadOnly(True)
             self.full.setVisible(False)
-            for w in (self.kinds, self.min_mb):
+            for w in (self.kinds, self.min_mb, self.get_tags_btn):     # (Start does Get Tags here)
                 w.setVisible(False)
             n = len(rec.threads) if rec else 0
             self.address.setText(", ".join(sorted(rec.threads)) if rec else "")
@@ -366,6 +372,7 @@ class SimpCityWindow(QMainWindow):
         self.kinds.setEnabled(False)
         self.min_mb.setEnabled(False)
         self.tag_edit.setEnabled(False)
+        self.get_tags_btn.setEnabled(False)
         if self.tag_list:
             self._log("Tags by the posts' words: " + ", ".join(self.tag_list))
         self.bar.setVisible(True)
@@ -407,6 +414,62 @@ class SimpCityWindow(QMainWindow):
 
     def _resume_key(self, base: str) -> str:
         return "scores/" + str(self.dest).replace("/", "|") + "|" + sc.thread_id(base)
+
+    def get_tags(self) -> None:
+        """Get Tags: the thread read from page 1 for the Tags line's words, and the files already downloaded from it
+        tagged by them (`_score_crawl` → `simpcity.downloaded_tags`) — nothing downloaded. The pages are read at the
+        usual pace (`_pages`)."""
+        if self.running:
+            return
+        self.tag_list = sc.tag_words(self.tag_edit.text())
+        if not self.tag_list:
+            QMessageBox.information(self, "Get Tags", "Type the tags to look for in the Tags line first — e.g. beach, "
+                                    "gym, red dress. Each is also the word looked for in the posts.")
+            return
+        base = sc.thread_base(self.address.text())
+        rec = sc.Record.load(self.dest) if self.dest.is_dir() else None
+        bases = [base] if base else (sorted(rec.threads) if rec else [])
+        if not bases:
+            QMessageBox.information(self, "Get Tags", "Paste the thread's address above — or download from one first.")
+            return
+        if base and rec is not None and base not in rec.threads:
+            self._log("Nothing in this folder's record came from that thread yet — its pages are read, but there may "
+                      "be no downloaded files to tag.")
+        if base:
+            self.address.setText(base)
+        self._ask_cookies_again()
+        self.extra_tags, self.auto_tagged = {}, 0
+        self.running, self.stopping = True, False
+        for w in (self.go_btn, self.get_tags_btn, self.tag_edit, self.kinds, self.min_mb):
+            w.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+        self.bar.setVisible(True)
+        self.bar.setRange(0, 0)
+        self._log(f"Get Tags: reading {'the thread' if len(bases) == 1 else f'{len(bases)} threads'} for "
+                  + ", ".join(self.tag_list) + " — nothing will be downloaded.")
+        _Runner(self, self._score_crawl(bases), self._tags_done).start()
+
+    def _tags_done(self, error, result) -> None:
+        self.running = False
+        for w in (self.go_btn, self.get_tags_btn, self.tag_edit, self.kinds, self.min_mb):
+            w.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+        self.bar.setVisible(False)
+        if error:
+            msg = f"Get Tags stopped: {error}"
+        else:
+            _read, _have, _wanted, problems = result
+            found, tagged = getattr(self, "retro_found", 0), getattr(self, "retro_tagged", 0)
+            msg = (f"Get Tags: {found:,} downloaded file{'s' if found != 1 else ''} had a post with those words — "
+                   f"{tagged:,} got a tag {'they' if tagged != 1 else 'it'} didn't have. Nothing was downloaded."
+                   if found else "Get Tags: no downloaded file's post had those words. Nothing was downloaded.")
+            if self.stopping:
+                msg += " (Stopped part way — only the pages read so far were looked at.)"
+            if problems:
+                msg += " Stopped short — " + "; ".join(problems) + "."
+        self._say(msg)
+        self._log(msg)
+        self.finished.emit(str(self.dest), [])
 
     def _start_scores(self) -> None:
         rec = sc.Record.load(self.dest) if self.dest.is_dir() else None
@@ -474,7 +537,7 @@ class SimpCityWindow(QMainWindow):
                       + f", {len(fresh):,} posts' reactions.")
         self._save_scores()
         have = sum(1 for p in wanted if p in self.record.reactions)
-        self.retro_tagged = 0
+        self.retro_tagged = self.retro_found = 0
         if self.tag_list and (items or links or gals):
             # (on a worker thread: each file is looked for on the drive)
             found = yield ("thread", lambda: sc.downloaded_tags(self.record, self.dest, items, links, gals,
@@ -485,6 +548,7 @@ class SimpCityWindow(QMainWindow):
                 self._log(f"{len(found):,} file(s) would be tagged, but there's no tag store here (run from Photo "
                           "Browser for Mac).")
             elif found:
+                self.retro_found = len(found)
                 try:
                     self.retro_tagged = self.tags.add_each(found)
                 except OSError as e:
@@ -1404,6 +1468,7 @@ class SimpCityWindow(QMainWindow):
         self.kinds.setEnabled(True)
         self.min_mb.setEnabled(True)
         self.tag_edit.setEnabled(True)
+        self.get_tags_btn.setEnabled(True)
         if problem:
             msg = problem
         elif n == 0 and not self.failed and not getattr(self, "person_left", 0):

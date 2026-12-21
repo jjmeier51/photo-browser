@@ -613,7 +613,7 @@ written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. Mac only: **
 skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_present`) — §7.4d-3. The minimum is
 checked again on the file as saved (a WebM's MP4) and in Finder's megabytes (`sc.MB`). **Tags by the posts' words**
 (Tags line; `POSTS_JS` = the shared script + `parts`, `near_texts`, `tags_in`) on new downloads, and on earlier ones
-by **Get Reaction Scores and Tags…** (`downloaded_tags`). Pixeldrain's hotlink captcha is the person's — never solved
+by **Get Reaction Scores and Tags…** or the window's **Get Tags** button (`get_tags`; `downloaded_tags` — never a download). Pixeldrain's hotlink captcha is the person's — never solved
 in code. **Downloads per site** (Dec 21): lanes only resolve and hand files to `_pump`, which starts
 them through `simpcity.SiteGates` — each site its own number at once and gap between starts (`SITE_POLICY`), grown
 while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. (`SimpCityService`,

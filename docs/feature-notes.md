@@ -7041,6 +7041,14 @@ thread's pages is unchanged (paced, one browser — SimpCity limits it). What ch
 - Not done, on purpose: splitting one file into ranges fetched side by side (aria2-style) — it multiplies the
   requests a host sees per file, the surest way into its limits.
 
+**Dec 21 — Get Tags** (the button beside the Tags line; `SimpCityWindow.get_tags` → `_score_crawl` → `_tags_done`):
+the thread in the address box (or, with none, every thread in the folder's record) read from page 1 at the usual
+pace, its posts' words matched (`near_texts` / `tags_in`) and the files **already downloaded** tagged through the
+record (`downloaded_tags`) — nothing is downloaded or fetched but the pages. The reaction scores are noted on the
+way, as Get Reaction Scores and Tags does (that window keeps its own Start). Tags are only added. Checked offscreen
+with a stand-in thread page and a stand-in tag store: three files tagged, no download made.
+
+
 
 ### 7.4c taylorpictures.net — `TaylorGallery.swift` / `TaylorBrowserView.swift` (Oct 21, 2026)
 Listing: the first page's pager gives the page count (`pageCount(in:pattern:)`), and the rest of a
