@@ -943,8 +943,11 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   and keyworded inside (`describe`), tagged "hotwiferio" + the site's tags; into `<folder>/<YYYY-MM-DD> <Title>/`,
   record `.hotwiferio.json` (`key_of`: set id or slug). **The login goes only to hotwiferio.com over https.** Read by
   what things are — the members' pages have never been seen; Save Page Report… is how it gets fitted. The site's
-  caption replaces one the file carried; the update's picture becomes the folder's cover (`_cover`, never over a
-  chosen one); `SCROLL_FIX_JS` gives a page its scrolling back. **The Mac viewer's Info reads a video's caption and
+  caption replaces one the file carried; **the listing's picture** (a tile's `img.update_thumb` — not the update
+  page's large one; `note_thumbs` / `thumb_seen`) becomes the folder's cover (`_cover`; never over a chosen one, its
+  own earlier covers replaced — `cover_at`); an update's page is read whole too, skipping other updates' tiles
+  (`own_update`, `TILES`); a folder already downloaded is reused (`folder_of`); `SCROLL_FIX_JS` gives a page its
+  scrolling back. **The Mac viewer's Info reads a video's caption and
   title** (`media_info` — QuickTime keys, `ilst`, `©des`/`dscp` user data).
 - **Caitlin Clark photos (Mac, §7.4k-3)** — File ▸ Download ▸ / a folder's Download ▸ **Download Caitlin Clark
   Photos…**: the Nebraska engine and window run as **collections** (`nebraska_volleyball.Collection`: `NEBRASKA`,

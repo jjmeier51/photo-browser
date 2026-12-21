@@ -77,6 +77,19 @@ AUTO_LOGINS = 4               # the remembered login is given this many times in
 AUTO_WINDOW = 15.0
 KEY = Qt.ItemDataRole.UserRole
 KEYCHAIN = app_identity.keychain_services("HotWifeRio")[0]
+UNNOTED_COVERS_FROM = 1797886800.0   # Dec 21 2026 21:00 UTC: the version that set covers without noting them in the
+                                     # record (a cover of a recorded folder set since then is taken to be its)
+
+
+def _cover_stamp(covers, folder: str) -> float:
+    """When the folder's chosen cover was set (the cover store's own stamp), 0 when it has none."""
+    import folder_covers
+    folder = os.path.abspath(folder)
+    with covers._lock:
+        base = covers._base(folder)
+        entry = covers._local().get(folder) if base is None else \
+            covers._read(base, fresh=True).get(folder_covers._rel(base, folder))
+    return float(entry[1]) if entry and entry[0] else 0.0
 
 _PROFILE: QWebEngineProfile | None = None
 _WAITING: list = []           # the browser download asked for and not yet begun — one at a time (GUI thread only)
@@ -489,6 +502,7 @@ class HotWifeRioWindow(QMainWindow):
             self._fill()
             return
         listed, nxt = H.read_listing(page)
+        self.record.note_thumbs(listed)                    # (the listing's pictures, for the covers later)
         self.here = H.own_update(page)
         if self.here is not None:
             listed = [self.here] + [u for u in listed if u.key != self.here.key]
@@ -721,7 +735,9 @@ class HotWifeRioWindow(QMainWindow):
             self._log("ExifTool isn't installed (brew install exiftool): files get their post date as their file "
                       "dates, and tags in Photo Browser, but nothing is written inside them.")
         self.running, self.stopping = True, False
+        seen = dict(self.record.data.get("thumbs") or {})
         self.record = H.Record(self.folder)
+        self.record.data.setdefault("thumbs", {}).update(seen)   # (pictures met in listings since it was read)
         self._buttons()
         want = (self.videos_box.isChecked(), self.photos_box.isChecked())
         threading.Thread(target=self._run, args=(list(updates), follow, tool_path, again, want), daemon=True,
@@ -747,6 +763,7 @@ class HotWifeRioWindow(QMainWindow):
                     emit(self._log, f"A listing page couldn't be read: {nxt}")
                     break
                 more, nxt2 = H.read_listing(page)
+                self.record.note_thumbs(more)
                 fresh = [u for u in more if u.key not in seen]
                 seen.update(u.key for u in fresh)
                 updates.extend(fresh)
@@ -792,18 +809,28 @@ class HotWifeRioWindow(QMainWindow):
             self._fill(force=True)
             self.read_page()
 
-    def _settle(self, path: str, u: H.Update, tool) -> None:
+    @staticmethod
+    def _day(ts: float) -> str:
+        from datetime import datetime
+        return datetime.fromtimestamp(ts).strftime("%b %-d, %Y") if ts else ""
+
+    def _settle(self, path: str, u: H.Update, tool) -> bool:
         """A downloaded file given the update's metadata (before it goes onto the drive): its post date, unless it
-        has a date of its own, then the caption, title and keywords."""
+        has a date of its own, then the caption, title and keywords. Whether the file now carries the caption."""
         with self._exif_lock:
             try:
                 sc.apply_date(path, u.date, tool)
             except Exception:  # noqa: BLE001 — metadata that couldn't be written doesn't lose the file
                 pass
-            try:
-                H.describe(path, u, tool)
-            except Exception:  # noqa: BLE001
-                pass
+            return self._described(path, u, tool)
+
+    @staticmethod
+    def _described(path: str, u: H.Update, tool) -> bool:
+        try:
+            H.describe(path, u, tool)
+            return H.says(path, u, tool)
+        except Exception:  # noqa: BLE001
+            return False
 
     def _take(self, u: H.Update, tool, totals: dict, again: bool, want: tuple[bool, bool]) -> None:
         """One update: its page (and its other pages) read, its best video and its photos downloaded, given their
@@ -826,7 +853,6 @@ class HotWifeRioWindow(QMainWindow):
         own.caption = own.caption if len(own.caption) >= len(u.caption) else u.caption
         own.tags = own.tags or u.tags
         own.setid = own.setid or u.setid
-        own.thumb = own.thumb or u.thumb
         own.url = u.url if u.url else own.url
         videos, zips, photos = H.candidates(page)
         for extra in H.related(page, own):
@@ -838,8 +864,11 @@ class HotWifeRioWindow(QMainWindow):
             v2, z2, ph2 = H.candidates(p2)
             videos += v2
             zips += z2
-            more_tags = (H.own_update(p2) or H.Update("")).tags
-            own.tags = own.tags or more_tags
+            other = H.own_update(p2) or H.Update("")      # (its videos or photos page may say more of it)
+            own.tags = own.tags or other.tags
+            own.date = own.date or other.date
+            if len(other.caption) > len(own.caption):
+                own.caption = other.caption
             gallery = [p2]
             n = 0
             while ph2 and not z2 and (nxt := H.gallery_next(gallery[-1])) and n < H.MOST_PHOTO_PAGES \
@@ -861,21 +890,30 @@ class HotWifeRioWindow(QMainWindow):
             emit(self._log, f"✗ {own.title or own.url}: nothing to download was found on its page — are you signed "
                             "in? (Save Page Report… shows what the page held)")
             return
-        folder = Path(self.folder) / own.folder_name()
+        # the picture the site's listings show for it: one met in a listing, else this tile's, else its page's
+        own.thumb = self.record.thumb_seen(own) or self.record.thumb_seen(u) or \
+            (u.thumb if u.from_tile else "") or own.thumb or u.thumb
+        emit(self._log, f"• {own.title or own.key} — read: date {self._day(own.date) or 'none found'}; caption "
+                        + (f"“{own.caption[:70]}{'…' if len(own.caption) > 70 else ''}”" if own.caption
+                           else "none found (the title is used)")
+                        + (f"; tags {', '.join(own.tags)}" if own.tags else "; no tags")
+                        + ("" if own.thumb else "; no picture for the cover"))
+        # an update already here stays in its folder (an earlier version may have named it differently) — a
+        # different name would mean downloading it all again
+        was = self.record.folder_of(own) or self.record.folder_of(u)
+        folder = Path(was) if was and os.path.isdir(was) else Path(self.folder) / own.folder_name()
         kept = self.record.files(own)
+        said = {"n": 0}                                    # files that carry the caption now
         if self.record.done(own) and kept and all((folder / n).exists() for n in kept):
             totals["skipped"] += 1                          # (asked for again, and every file is still there:
             for n in kept:                                  # its words and tags put on again, as they are now)
                 if self.stopping or self.closed:
                     break
                 with self._exif_lock:
-                    try:
-                        H.describe(str(folder / n), own, tool)
-                    except Exception:  # noqa: BLE001
-                        pass
+                    said["n"] += self._described(str(folder / n), own, tool)
             covered = self._cover(folder, own)
-            emit(self._log, f"✓ {own.title or own.key}: already here, every file — caption and tags written again" +
-                            (", cover set" if covered else ""))
+            emit(self._log, f"✓ {own.title or own.key}: already here, every file — the caption is in {said['n']:,} of "
+                            f"{len(kept):,}" + (", cover set" if covered else ""))
             emit(self._placed, (str(folder), [str(folder / n) for n in kept], ["hotwiferio", *own.tags]))
             return
         before = set() if again else set(kept)
@@ -888,7 +926,9 @@ class HotWifeRioWindow(QMainWindow):
         def put(f: str, name: str) -> None:
             if name in before or (folder / name).exists():
                 return
-            self._settle(f, own, tool)
+            if self._settle(f, own, tool):
+                with lock:
+                    said["n"] += 1
             try:
                 size = os.path.getsize(f)
             except OSError:
@@ -996,7 +1036,11 @@ class HotWifeRioWindow(QMainWindow):
             what.append(f"{len(loose):,} photo link{'s' if len(loose) != 1 else ''}")
         emit(self._log, ("✓ " if not failed else "• ") + f"{own.title or own.key}: {len(placed):,} file"
                         f"{'s' if len(placed) != 1 else ''}" + (f" ({'; '.join(what)})" if what else "") +
-                        ("" if placed or failed else " — already here"))
+                        ("" if placed or failed else " — already here") +
+                        (f"; the caption is in {said['n']:,}" if placed else ""))
+        if placed and not said["n"]:
+            emit(self._log, "    the caption couldn't be written into the files" +
+                 (" — ExifTool isn't installed (brew install exiftool)" if tool is None else ""))
         for f in failed[:6]:
             emit(self._log, f"    couldn't download {f}")
         if placed or folder.is_dir():
@@ -1012,9 +1056,15 @@ class HotWifeRioWindow(QMainWindow):
             return False
         import folder_covers
         covers = folder_covers.default()
+        entry = self.record.entry(u)
         try:
             if covers.chosen(str(folder)):
-                return False
+                # someone's choice stays; a cover this downloader set is replaced when the picture should differ
+                stamp = _cover_stamp(covers, str(folder))
+                ours = (entry.get("cover_at") and abs(stamp - float(entry["cover_at"])) < 5) or \
+                    (not entry.get("cover_at") and entry and stamp >= UNNOTED_COVERS_FROM)
+                if not ours or entry.get("cover") == u.thumb:
+                    return False
         except Exception:  # noqa: BLE001 — a cover store that can't be read: try to set it anyway
             pass
         tmp = tempfile.mkdtemp(prefix="cover-", dir=self._tmp)
@@ -1029,6 +1079,12 @@ class HotWifeRioWindow(QMainWindow):
                 im.load()
                 pic = ImageOps.exif_transpose(im)
             covers.set(str(folder), pic)
+            with self._record_lock:
+                self.record.note_cover(u, u.thumb, _cover_stamp(covers, str(folder)))
+                try:
+                    self.record.save()
+                except OSError:
+                    pass
         except Exception as e:  # noqa: BLE001 — a cover that can't be made doesn't stop anything
             self.bridge.call.emit(self._log, f"    the cover couldn't be set ({e or type(e).__name__})")
             return False

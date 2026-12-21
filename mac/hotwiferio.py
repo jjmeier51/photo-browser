@@ -55,7 +55,19 @@ NOT_TAGS = {"updates", "categories", "tags", "models", "home", "more", "all", "s
 HARVEST_JS = r"""
 (function(){
   function txt(el){ return el ? (el.textContent||'').replace(/\s+/g,' ').trim() : ''; }
-  function first(root, sels){ for (var i=0;i<sels.length;i++){ var e=root.querySelector(sels[i]); if (e && txt(e)) return txt(e); } return ''; }
+  var TILES='.update_details, [data-setid], .category_listing_wrapper_updates, .updateItem, .update_item';
+  function first(root, sels){
+    // on the whole page, other updates' tiles ("More Updates") are never this update's words
+    for (var i=0;i<sels.length;i++){
+      var es=root.querySelectorAll(sels[i]);
+      for (var j=0;j<es.length;j++){
+        var e=es[j];
+        if (root===document && e.closest(TILES)) continue;
+        if (txt(e)) return txt(e);
+      }
+    }
+    return '';
+  }
   function abs(h){ try { return new URL(h, location.href).href; } catch(e){ return ''; } }
   function tagsIn(root){
     var out=[], seen={};
@@ -70,25 +82,32 @@ HARVEST_JS = r"""
     }
     return out;
   }
+  function bestSrc(im){
+    for (var n=6;n>=1;n--){ var v=im.getAttribute('src0_'+n+'x'); if (v) return v; }
+    return im.getAttribute('data-src') || im.getAttribute('data-original') || im.getAttribute('src') || '';
+  }
+  function usable(s){ return s && !/^data:/i.test(s) && !/(logo|banner|icon|spacer|blank|button)/i.test(s); }
   function thumbIn(root){
-    // the update's picture: an Elevated X thumbnail keeps its sizes in src0_1x … src0_4x (set into src by script);
-    // a fancybox link round it names the large one
+    // The picture the site shows for an update in its listings: a tile's `img.update_thumb` (Elevated X keeps its
+    // sizes in src0_1x … src0_4x; the largest is taken). An update's own page draws a different, larger picture
+    // first (`large_update_thumb`) — only when there's no tile picture is that one (or the large image a fancybox
+    // link round it names) used.
+    var tile = root.querySelector('img.update_thumb, img[id^="set-target-"]:not([class*="large_update"]):not([class*="small_update"])');
+    if (tile) { var s=bestSrc(tile); if (usable(s)) return abs(s); }
     var imgs = root.querySelectorAll('img[id^="set-target-"], img[class*="update_thumb"], img.stdimage, img[class*="thumb"], img');
     for (var i=0;i<imgs.length;i++){
       var im=imgs[i], best='';
       if (im.closest('nav, header, footer, [class*="logo"], [class*="banner"]')) continue;
-      var wrap = im.closest('a');
-      var wh = wrap ? (wrap.getAttribute('href')||'') : '';
-      if (/\.(jpe?g|png|webp)(\?|$)/i.test(wh)) best = wh;
-      if (!best) { for (var n=6;n>=1 && !best;n--) best = im.getAttribute('src0_'+n+'x') || ''; }
-      if (!best) best = im.getAttribute('data-src') || im.getAttribute('data-original') || im.getAttribute('src') || '';
-      if (best && !/^data:/i.test(best) && !/(logo|banner|icon|spacer|blank|button)/i.test(best)) return abs(best);
+      best = bestSrc(im);
+      var wrap = im.closest('a'), wh = wrap ? (wrap.getAttribute('href')||'') : '';
+      if (!best && /\.(jpe?g|png|webp)(\?|$)/i.test(wh)) best = wh;
+      if (usable(best)) return abs(best);
     }
     return '';
   }
   function info(root){
     return { thumb: root === document ? '' : thumbIn(root),
-             title: first(root, ['.update_title','[class*="update_title"]','a.upmg','.title','h1','h2']),
+             title: first(root, ['.update_title','[class*="update_title"]','a.upmg','h1','.title','h2']),
              date: first(root, ['.update_date','[class*="update_date"]','[class*="date"]']),
              desc: first(root, ['.update_description','[class*="update_description"]','.latest_update_description',
                                 '[class*="description"]']),
@@ -248,6 +267,7 @@ class Update:
     setid: str = ""
     counts: str = ""
     thumb: str = ""                           # the site's own picture for it (the folder's cover)
+    from_tile: bool = False                   # read off a listing's tile (so `thumb` is the listing's picture)
 
     @property
     def key(self) -> str:
@@ -317,6 +337,7 @@ def read_listing(page: dict) -> tuple[list[Update], str]:
         if u.key in seen:
             continue
         seen.add(u.key)
+        u.from_tile = True
         out.append(u)
     nxt = page.get("next") or ""
     return out, nxt if nxt and bare(nxt) != bare(page.get("url") or "") else ""
@@ -330,22 +351,30 @@ def own_update(page: dict) -> Update | None:
     mine = [b for b in blocks if not b.get("url") or bare(b.get("url")) == bare(url)]
     ids = {b.get("setid") or b.get("title") or "" for b in mine}
     vids, zips, _photos = candidates(page)
+    doc = page.get("own") or {}
     if mine and len(ids) == 1:
         # (an update's page draws it once in full and often again as a tile: the fuller of the two)
         u = _update(max(mine, key=lambda b: (len(b.get("desc") or ""), len(b.get("tags") or []))), url)
         if not u.setid:
             u.setid = next((str(b.get("setid")) for b in mine if b.get("setid")), "")
+        # the tile of itself (a block that links to this page) carries the listing's picture
+        tile = next((b.get("thumb") for b in mine if b.get("url") and b.get("thumb")), "")
+        u.thumb = tile or u.thumb
     elif vids or zips:
-        u = _update(page.get("own") or {}, url)
+        u = _update(doc, url)
     else:
         return None
     u.url = url
-    if not u.title:
-        u.title = clean_caption(re.sub(r"\s*[-|–].*$", "", page.get("title") or ""))
-    if not u.tags:
-        u.tags = _tags((page.get("own") or {}).get("tags") or [])
-    if not u.thumb:
-        u.thumb = next((b.get("thumb") for b in mine if b.get("thumb")), "")
+    # what the page says outside its block fills what the block doesn't: the members' pages put the description
+    # (`update_description`) and the date where they like
+    whole = _update(doc, url)
+    if len(whole.caption) > len(u.caption):
+        u.caption = whole.caption
+    u.date = u.date or whole.date
+    u.title = u.title or whole.title or clean_caption(re.sub(r"\s*[-|–].*$", "", page.get("title") or ""))
+    u.tags = u.tags or whole.tags
+    u.thumb = u.thumb or next((b.get("thumb") for b in mine if b.get("thumb")), "")   # (never the page's
+    # first picture at large: on an update's page that may be another update's tile)
     return u
 
 
@@ -569,9 +598,32 @@ class Record:
             if k != key:
                 aliases[k] = key
         self.data["updates"][key] = {
+            **{k: was[k] for k in ("cover", "cover_at") if k in was},
             "url": u.url, "title": u.title, "date": u.date, "caption": u.caption, "tags": u.tags,
+            "thumb": u.thumb or was.get("thumb", ""),
             "folder": folder, "files": names, "complete": complete or bool(was.get("complete")),
             "failed": failed, "at": time.time()}
+
+    def entry(self, u: Update) -> dict:
+        return self.data["updates"].get(self.key_of(u)) or {}
+
+    def note_cover(self, u: Update, url: str, at: float) -> None:
+        key = self.key_of(u)
+        if key in self.data["updates"]:
+            self.data["updates"][key].update({"cover": url, "cover_at": at})
+
+    def note_thumbs(self, updates: list[Update]) -> None:
+        """The listing's picture of each update met, by every name it may have — so an update downloaded from its
+        own page later still gets the picture the listing showed."""
+        seen = self.data.setdefault("thumbs", {})
+        for u in updates:
+            if u.thumb:
+                for k in u.keys():
+                    seen[k] = u.thumb
+
+    def thumb_seen(self, u: Update) -> str:
+        seen = self.data.get("thumbs") or {}
+        return next((seen[k] for k in u.keys() if seen.get(k)), "") or self.entry(u).get("thumb", "")
 
     def save(self) -> None:
         import net_fetch
@@ -646,6 +698,16 @@ def describe(path: str, u: Update, tool) -> list[str]:
         except OSError:
             pass
     return wrote if "1 image files updated" in out else []
+
+
+def says(path: str, u: Update, tool) -> bool:
+    """Whether the file carries the update's caption (or, with none, its title) where the Info panels read it."""
+    text = clean_caption(u.caption) or clean_caption(u.title)
+    if not text or tool is None:
+        return False
+    out = tool.run("-s3", "-m", "-q", "-EXIF:ImageDescription", "-IPTC:Caption-Abstract", "-XMP-dc:Description",
+                   "-Keys:Description", "-ItemList:Description", "-UserData:Description", path)
+    return text.lower()[:60] in out.lower()
 
 
 def report(page: dict | None) -> dict:

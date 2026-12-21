@@ -7531,6 +7531,29 @@ from the site as the folder's thumbnail."
   box (`_auth`). Save Page Report… now carries the page's scroll state (`scroll`: heights, position, overflow of
   html/body, frames) — if it still won't scroll, that report says why.
 
+**Dec 21, later still — "the caption in `update_description` still isn't in Info; the folder's thumbnail isn't the
+one on the site".** The person's folder was named "ITALY TRIP #2" with no date in front: the update's own page had
+been read for nothing — no date, no caption. A members' update page needn't hold an `.update_block`; its words sit
+loose on the page, and below them are other updates' tiles ("More Updates"). Now:
+- **An update's own page is read whole as well as by its block** (`own_update`): the page's own date, description
+  (`.update_description` first) and tags fill whatever the block lacks — the longer caption wins — and **page-wide
+  reads skip other updates' tiles** (`first` with `TILES` in `HARVEST_JS`), so a tile's longer description below
+  is never taken. Its other pages (videos / photos page) can add date and caption too (`_take`).
+- **The cover is the listing's picture**: on the site an update's tile and its own page show *different* pictures
+  (the tour: tile 5517, page's large 5513). `thumbIn` takes a tile's `img.update_thumb` (largest `src0_Nx`) before
+  anything; every listing read notes its tiles' pictures in the record (`note_thumbs` → `thumbs`), and an update gets
+  the one a listing showed (`thumb_seen`) before its own page's.
+- **Covers this downloader set are replaced, chosen ones never**: the record notes the cover's URL and the cover
+  store's stamp (`note_cover`: `cover`, `cover_at`); a chosen cover is ours when its stamp matches — or, for the
+  version that didn't note them, when its folder is in the record and it was set after `UNNOTED_COVERS_FROM`.
+- **A folder already downloaded stays where it is** (`Record.folder_of`): the dated name is only for new folders —
+  otherwise a corrected date would have meant downloading the update again into a new folder.
+- **The log says what was read and written**: per update the date, the caption's start, the tags (or "none
+  found"), then "the caption is in N" files (`says` reads it back) — and why when none (no ExifTool).
+Tested on a pretend page shaped like that (no block, words loose, a "More Updates" tile with a longer description,
+a large picture of its own): date, caption and tags right, the old folder kept (nothing downloaded), the caption
+written and read back by the viewer's Info (`media_info`), the wrong cover replaced by the listing's picture.
+
 
 
 ---
