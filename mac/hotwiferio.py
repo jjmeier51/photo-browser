@@ -1,0 +1,623 @@
+"""HotWifeRio — what a page of hotwiferio.com's members area holds, which files are the best ones, where they go,
+and what is written into them. (`hotwiferio_downloader.py` is the window: the browser, the sign-in, the runs.)
+
+**The site** (learned from its public tour, Dec 21 2026): an Elevated X site. The tour is `/newtour/`, the members'
+area `/newmembers/` behind an HTTP **Basic** sign-in (realm "RESTRICTED" — the old-style username and password box).
+An update is drawn as `.update_block` (its own page) or `.update_details[data-setid]` (a listing's tile): a title
+(`.update_title` / `a.upmg`), a date (`.update_date`, "12/13/2026"), a description (`.update_description` /
+`.latest_update_description`), the counts ("131 Photos, 6 min of video") and — in the members' pages — its tags,
+links to `categories/<tag>.html` (or `category.php?id=…`). Listings go on in `updates/page_N.html` ("See More").
+
+**The members' pages have never been seen here.** So a page is read by *what things are*, not by one layout:
+every link, every `<option>` of a download menu, every `<video>`/`<source>`; a file is a video, a zip or a photo by
+its extension, and how good it is from its words and its address (`rank`: 2160 / 4K > 1080 / Full HD > 720 / HD >
+480 / SD > mobile; then the size the link states; then MP4 over MOV over WMV…). Trailers and previews come last.
+An update's other pages (its videos page, its photos page — Elevated X's `…_vids.html` / `…_highres.html`, or
+`gallery.php?id=…&type=…`) are found by sharing its slug or set id and read too (`related`).
+
+**The record** is the chosen folder's `.hotwiferio.json`: each update by its set id (else its address's slug) →
+title, date, caption, tags, its folder and files, and whether it was taken whole. An update taken whole is skipped
+by Download All; asked for by name it's looked at again and only what isn't in its folder is fetched.
+"""
+from __future__ import annotations
+
+import html as _html
+import json
+import os
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
+
+import app_identity
+
+SITE = "hotwiferio.com"
+START = "https://hotwiferio.com/newmembers/"
+TAG = "hotwiferio"
+RECORD = ".hotwiferio.json"
+HEAD = {"User-Agent": f"{app_identity.APP_NAME.replace(' ', '')}/1.0 (personal downloader)", "Accept": "*/*"}
+
+VIDEO_EXT = (".mp4", ".m4v", ".mov", ".wmv", ".avi", ".mkv", ".mpg", ".mpeg", ".webm", ".flv")
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".heic")
+ZIP_EXT = (".zip",)
+EXT_PREF = {".mp4": 6, ".m4v": 5, ".mov": 5, ".mkv": 4, ".webm": 3, ".wmv": 2, ".avi": 2, ".mpg": 1, ".mpeg": 1,
+            ".flv": 0}
+MOST_PAGES = 400              # listing pages followed by Download All (the site has a few thousand updates)
+MOST_RELATED = 8              # an update's other pages read
+MOST_PHOTO_PAGES = 40         # pages of one photo gallery followed when it has no zip
+NOT_TAGS = {"updates", "categories", "tags", "models", "home", "more", "all", "see more", "next", "previous", "back"}
+
+
+# ----------------------------------------------------------------------------- what a page holds
+
+HARVEST_JS = r"""
+(function(){
+  function txt(el){ return el ? (el.textContent||'').replace(/\s+/g,' ').trim() : ''; }
+  function first(root, sels){ for (var i=0;i<sels.length;i++){ var e=root.querySelector(sels[i]); if (e && txt(e)) return txt(e); } return ''; }
+  function abs(h){ try { return new URL(h, location.href).href; } catch(e){ return ''; } }
+  function tagsIn(root){
+    var out=[], seen={};
+    var boxes = root.querySelectorAll('[class*="tag"]:not([class*="listing"]):not([class*="nav"]), [class*="categor"]:not([class*="listing"]):not([class*="nav"]), [class*="niche"]');
+    function take(a){ var t=txt(a); if(!t||t.length>40||seen[t.toLowerCase()]) return;
+                      if (a.closest('nav, [class*="nav"], [class*="menu"], header, footer')) return;
+                      seen[t.toLowerCase()]=1; out.push(t); }
+    for (var i=0;i<boxes.length;i++){ var as=boxes[i].querySelectorAll('a'); for (var j=0;j<as.length;j++) take(as[j]); }
+    if (root !== document) {   // (a whole page's category links are its menus: only an update's own count)
+      var cats = root.querySelectorAll('a[href*="categories/"], a[href*="category.php"], a[href*="tag="], a[href*="/tags/"]');
+      for (var k=0;k<cats.length;k++) take(cats[k]);
+    }
+    return out;
+  }
+  function info(root){
+    return { title: first(root, ['.update_title','[class*="update_title"]','a.upmg','.title','h1','h2']),
+             date: first(root, ['.update_date','[class*="update_date"]','[class*="date"]']),
+             desc: first(root, ['.update_description','[class*="update_description"]','.latest_update_description',
+                                '[class*="description"]']),
+             counts: first(root, ['.update_counts','[class*="update_counts"]']),
+             tags: tagsIn(root) };
+  }
+  var blocks=[], seenB=[];
+  var bs = document.querySelectorAll('.update_details, [data-setid], .update_block, .updateItem, .update_item');
+  for (var i=0;i<bs.length;i++){
+    var b=bs[i]; if (seenB.some(function(o){ return o.contains(b); })) continue; seenB.push(b);
+    var d=info(b);
+    var link = b.querySelector('a.upmg') || b.querySelector('a[href*="/updates/"], a[href*="/scenes/"], a[href*="gallery.php"], a[href*="update.php"], a[href*="set.php"]');
+    d.url = link ? abs(link.getAttribute('href')) : '';
+    var sid = b.getAttribute('data-setid') || '';
+    if (!sid){ var im=b.querySelector('[id^="set-target-"]'); if (im) sid=im.id.replace('set-target-',''); }
+    d.setid = sid;
+    blocks.push(d);
+  }
+  var links=[], as=document.querySelectorAll('a[href]');
+  for (var j=0;j<as.length && links.length<4000;j++){
+    var a=as[j], h=a.getAttribute('href')||'';
+    if (!h || h.charAt(0)=='#' || /^(javascript|mailto):/i.test(h)) continue;
+    var row=a.closest('li, tr, p, div');
+    links.push({href: abs(h), text: txt(a).slice(0,160), title: (a.getAttribute('title')||'').slice(0,160),
+                ctx: txt(row).slice(0,200), img: a.querySelector('img') ? 1 : 0,
+                download: a.hasAttribute('download') ? 1 : 0});
+  }
+  var options=[], os_=document.querySelectorAll('option[value], [data-href], [data-url], [data-file]');
+  for (var k=0;k<os_.length && options.length<1000;k++){
+    var o=os_[k], v=o.getAttribute('value')||o.getAttribute('data-href')||o.getAttribute('data-url')||o.getAttribute('data-file')||'';
+    if (v && /[\/.]/.test(v)) options.push({href: abs(v), text: txt(o).slice(0,160)});
+  }
+  var media=[], vs=document.querySelectorAll('video[src], video source[src], source[src]');
+  for (var m=0;m<vs.length;m++){ media.push({href: abs(vs[m].getAttribute('src')), text: (vs[m].getAttribute('label')||vs[m].getAttribute('res')||vs[m].getAttribute('title')||'')}); }
+  var next='', all=document.querySelectorAll('a[href]');
+  for (var n=0;n<all.length && !next;n++){
+    var a2=all[n], t=txt(a2).toLowerCase(), cls=(a2.className||'')+' '+(a2.getAttribute('aria-label')||'');
+    if (a2.getAttribute('rel')=='next' || /(^|\s)next(\s|$)/i.test(cls) || a2.querySelector('.see_more_button') ||
+        /^(next|next page|see more|more updates|›|»|>|>>|next ›|next »|next >|next >>)$/.test(t))
+      next=abs(a2.getAttribute('href'));
+  }
+  var scripts=[], ss=document.querySelectorAll('script:not([src])');
+  for (var s=0;s<ss.length;s++){ var c=ss[s].textContent||''; var re=/["'](https?:\/\/[^"'\s]+?\.(?:mp4|m4v|mov|wmv|zip)(?:\?[^"'\s]*)?|\/[^"'\s]+?\.(?:mp4|m4v|mov|wmv|zip)(?:\?[^"'\s]*)?)["']/gi, mm;
+    while ((mm=re.exec(c)) && scripts.length<200) scripts.push({href: abs(mm[1]), text: ''}); }
+  return JSON.stringify({url: location.href, title: document.title, own: info(document), blocks: blocks,
+                         links: links, options: options, media: media.concat(scripts), next: next,
+                         text: txt(document.body).slice(0, 600)});
+})()
+"""
+
+
+def is_site(url: str) -> bool:
+    host = (urlsplit(url or "").hostname or "").lower()
+    return host == SITE or host.endswith("." + SITE)
+
+
+def members(url: str) -> bool:
+    return is_site(url) and "/newmembers" in (urlsplit(url).path or "").lower()
+
+
+def bare(url: str) -> str:
+    """An address without its fragment (and without a trailing "index.html"), for telling pages apart."""
+    u = (url or "").split("#", 1)[0]
+    return re.sub(r"/index\.(html?|php)$", "/", u)
+
+
+def ext_of(url: str) -> str:
+    """A file's extension from its address — or, for a download script (`download.php?file=…/x.mp4`), from the
+    file its query names."""
+    parts = urlsplit(url or "")
+    ext = os.path.splitext(unquote(parts.path))[1].lower()
+    if ext in VIDEO_EXT + IMAGE_EXT + ZIP_EXT:
+        return ext
+    if m := re.search(r"\.(mp4|m4v|mov|wmv|avi|mkv|mpg|mpeg|webm|flv|zip|jpe?g|png)(?=$|[&#])", unquote(parts.query), re.I):
+        return "." + m[1].lower()
+    return ext
+
+
+def clean(name: str, fallback: str = "Untitled", limit: int = 110) -> str:
+    """A title as a folder or file name."""
+    import unicodedata
+    name = unicodedata.normalize("NFC", _html.unescape(name or ""))
+    name = re.sub(r'[/\\:?%*|"<>\x00-\x1f]', " ", name)
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    if len(name) > limit:
+        name = name[:limit].rstrip(" .")
+    return name or fallback
+
+
+def file_name(url: str, fallback: str) -> str:
+    """The file's own name, from its address — or from the query of a download script that names it."""
+    parts = urlsplit(url)
+    base = clean(unquote(parts.path.rsplit("/", 1)[-1]), "", 150)
+    if os.path.splitext(base)[1].lower() not in VIDEO_EXT + IMAGE_EXT + ZIP_EXT:
+        named = re.findall(r"([^/=&?]+\.(?:mp4|m4v|mov|wmv|avi|mkv|mpg|mpeg|webm|flv|zip|jpe?g|png))(?=$|&)",
+                           unquote(parts.query), re.I)
+        base = clean(named[-1], "", 150) if named else base
+    return base if base and "." in base else fallback
+
+
+# ----------------------------------------------------------------------------- dates and captions
+
+def parse_date(raw: str) -> float:
+    """The date a page prints → a timestamp (0 when there's none). "06/30/2003" (the site's), "2003-06-30",
+    "June 30, 2003"; a clock time after it ("01:59pm") is kept, else local noon — a calendar day that doesn't move
+    with the time zone (the iPhone's `parseCaptureDate`)."""
+    raw = (raw or "").strip()
+    if not raw:
+        return 0.0
+    day = None
+    if m := re.search(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", raw):
+        mo, d, y = int(m[1]), int(m[2]), int(m[3])
+        day = (y, mo, d)
+    elif m := re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", raw):
+        day = (int(m[1]), int(m[2]), int(m[3]))
+    elif m := re.search(r"\b([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b", raw):
+        for fmt in ("%B %d %Y", "%b %d %Y"):
+            try:
+                dt = datetime.strptime(f"{m[1]} {m[2]} {m[3]}", fmt)
+                day = (dt.year, dt.month, dt.day)
+                break
+            except ValueError:
+                pass
+    if day is None:
+        return 0.0
+    hour, minute = 12, 0
+    if t := re.search(r"\b(\d{1,2}):(\d{2})\s*([ap]m)?\b", raw, re.I):
+        hour, minute = int(t[1]) % 24, int(t[2]) % 60
+        if t[3]:
+            hour = hour % 12 + (12 if t[3].lower() == "pm" else 0)
+    try:
+        ts = datetime(day[0], day[1], day[2], hour, minute).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return 0.0
+    return ts if 0 < ts < time.time() + 86400 else 0.0
+
+
+def clean_caption(text: str) -> str:
+    text = _html.unescape(text or "").replace("\xa0", " ")
+    text = re.sub(r"[ \t]+", " ", text).strip()
+    return text[:2000]
+
+
+# ----------------------------------------------------------------------------- updates
+
+@dataclass
+class Update:
+    url: str
+    title: str = ""
+    date: float = 0.0
+    caption: str = ""
+    tags: list[str] = field(default_factory=list)
+    setid: str = ""
+    counts: str = ""
+
+    @property
+    def key(self) -> str:
+        return self.keys()[0]
+
+    def keys(self) -> list[str]:
+        """Every name the update may be known by in the record: its set id's, and its page's (the slug without
+        `_vids` / `_highres`) — a listing's tile gives the set id, an update's own page often doesn't."""
+        out = ["set-" + self.setid] if self.setid else []
+        slug = self._slug()
+        if slug and slug not in out:
+            out.append(slug)
+        return out or ["?"]
+
+    def _slug(self) -> str:
+        path = urlsplit(self.url).path.rstrip("/")
+        stem = path.rsplit("/", 1)[-1]
+        stem = re.sub(r"\.(html?|php)$", "", stem)
+        stem = re.sub(r"_(vids|highres|hd|pics|photos|video|gallery)$", "", stem, flags=re.I)
+        q = urlsplit(self.url).query
+        if m := re.search(r"(?:^|&)(?:id|set|setid|gid)=(\d+)", q):
+            return "set-" + m[1]
+        return (stem or path).lower()
+
+    def folder_name(self) -> str:
+        day = datetime.fromtimestamp(self.date).strftime("%Y-%m-%d") + " " if self.date else ""
+        return clean(day + clean(self.title or self.key, "Untitled Update"), "Untitled Update")
+
+    def line(self) -> str:
+        bits = [self.title or self.key]
+        if self.date:
+            bits.append(datetime.fromtimestamp(self.date).strftime("%b %-d, %Y"))
+        if self.counts:
+            bits.append(self.counts)
+        return " — ".join(bits)
+
+
+def _tags(raw: list) -> list[str]:
+    out: list[str] = []
+    for t in raw or []:
+        t = clean_caption(str(t)).strip(" ,;:#")
+        if not t or len(t) > 40 or t.lower() in NOT_TAGS or t.lower().startswith("tags"):
+            continue
+        if t.lower() not in (o.lower() for o in out):
+            out.append(t)
+    return out
+
+
+def _update(d: dict, url: str = "") -> Update:
+    title = clean_caption(d.get("title") or "")
+    desc = clean_caption(d.get("desc") or "")
+    return Update(url=d.get("url") or url, title=title, date=parse_date(d.get("date") or ""),
+                  caption=desc, tags=_tags(d.get("tags") or []), setid=str(d.get("setid") or "").strip(),
+                  counts=clean_caption(d.get("counts") or ""))
+
+
+def read_listing(page: dict) -> tuple[list[Update], str]:
+    """The updates a listing page shows (its tiles, with what each says of itself), and its next page."""
+    out: list[Update] = []
+    seen: set[str] = set()
+    for b in page.get("blocks") or []:
+        u = _update(b)
+        if not u.url or not is_site(u.url):
+            continue
+        if bare(u.url) == bare(page.get("url") or ""):
+            continue                                    # (the page's own update: not a listing entry)
+        if u.key in seen:
+            continue
+        seen.add(u.key)
+        out.append(u)
+    nxt = page.get("next") or ""
+    return out, nxt if nxt and bare(nxt) != bare(page.get("url") or "") else ""
+
+
+def own_update(page: dict) -> Update | None:
+    """The update a page is about, when it's an update's own page: one `.update_block` on it, or a page that offers
+    a video or a zip to download."""
+    blocks = page.get("blocks") or []
+    url = page.get("url") or ""
+    mine = [b for b in blocks if not b.get("url") or bare(b.get("url")) == bare(url)]
+    ids = {b.get("setid") or b.get("title") or "" for b in mine}
+    vids, zips, _photos = candidates(page)
+    if mine and len(ids) == 1:
+        # (an update's page draws it once in full and often again as a tile: the fuller of the two)
+        u = _update(max(mine, key=lambda b: (len(b.get("desc") or ""), len(b.get("tags") or []))), url)
+        if not u.setid:
+            u.setid = next((str(b.get("setid")) for b in mine if b.get("setid")), "")
+    elif vids or zips:
+        u = _update(page.get("own") or {}, url)
+    else:
+        return None
+    u.url = url
+    if not u.title:
+        u.title = clean_caption(re.sub(r"\s*[-|–].*$", "", page.get("title") or ""))
+    if not u.tags:
+        u.tags = _tags((page.get("own") or {}).get("tags") or [])
+    return u
+
+
+# ----------------------------------------------------------------------------- which files are the best
+
+@dataclass
+class Cand:
+    url: str
+    label: str = ""
+
+    @property
+    def ext(self) -> str:
+        return ext_of(self.url)
+
+
+_HEIGHT_WORDS = [(r"\b(4k|uhd|2160p?)\b", 2160), (r"\b1440p?\b", 1440), (r"\b(full ?hd|fhd|1080[pi]?)\b", 1080),
+                 (r"\b(720[pi]?|hd)\b", 720), (r"\b(540p?|qhd)\b", 540), (r"\b(480p?|sd|dvd)\b", 480),
+                 (r"\b360p?\b", 360), (r"\b(240p?|mobile|ipod|iphone|phone|3gp|small|low|lo)\b", 240)]
+_SIZE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(gb|mb|kb|gigs?|megs?)\b", re.I)
+_LOWER = re.compile(r"\b(trailer|preview|teaser|sample|promo|clip ?preview|thumb|thumbs|tour)\b", re.I)
+
+
+def size_of(text: str) -> int:
+    best = 0
+    for m in _SIZE.finditer(text or ""):
+        n = float(m[1].replace(",", "."))
+        unit = m[2].lower()
+        mult = 1024 ** 3 if unit.startswith("g") else 1024 ** 2 if unit.startswith("m") else 1024
+        best = max(best, int(n * mult))
+    return best
+
+
+def height_of(text: str) -> int:
+    t = (text or "").lower().replace("_", " ").replace("-", " ")
+    if m := re.search(r"\b(\d{3,4})\s*x\s*(\d{3,4})\b", t):
+        return min(int(m[1]), int(m[2])) if int(m[1]) >= int(m[2]) else int(m[1])
+    if m := re.search(r"\b(\d{3,4})\s*p\b", t):
+        return int(m[1])
+    for pat, h in _HEIGHT_WORDS:
+        if re.search(pat, t):
+            return h
+    if re.search(r"\b(high|hi|hq|best|original|full|large|big|highres|hi ?res)\b", t):
+        return 900                                       # "high" with no number: above HD's 720, below a real 1080
+    if re.search(r"\b(med|medium|mid)\b", t):
+        return 400
+    return 0
+
+
+def rank(c: Cand) -> tuple:
+    """How good a file looks: not a trailer, its height, the size its link says, its kind of file. Words of the
+    link and its address both count; a size in the words breaks a tie in height."""
+    words = f"{c.label} {unquote(urlsplit(c.url).path)}"
+    return (0 if _LOWER.search(words) else 1, height_of(words), size_of(c.label), EXT_PREF.get(c.ext, 0))
+
+
+def _parts_like(cands: list[Cand]) -> bool:
+    return any(re.search(r"\b(part|pt|clip|scene|disc|cd)\s*\.?\s*\d", f"{c.label} {unquote(c.url)}", re.I)
+               for c in cands)
+
+
+def best(cands: list[Cand]) -> list[Cand]:
+    """The best of several versions of one thing — or, when the best quality comes in parts ("Part 1", "Part 2"),
+    every part at that quality."""
+    uniq: dict[str, Cand] = {}
+    for c in cands:
+        k = bare(c.url)
+        if k not in uniq or (len(c.label) > len(uniq[k].label)):
+            uniq[k] = c
+    pool = list(uniq.values())
+    if not pool:
+        return []
+    top = max(rank(c)[:2] + rank(c)[3:] for c in pool)
+    level = [c for c in pool if rank(c)[:2] + rank(c)[3:] == top]
+    if len(level) > 1 and _parts_like(level):
+        return sorted(level, key=lambda c: _natural(c.label + " " + c.url))
+    return [max(level, key=rank)]
+
+
+def _natural(s: str) -> list:
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", s)]
+
+
+def _photo_link(href: str) -> bool:
+    if ext_of(href) not in IMAGE_EXT:
+        return False
+    path = unquote(urlsplit(href).path).lower()
+    return not re.search(r"(contentthumbs|/thumbs?/|_thumb|-thumb|thumb_|tour-|/tour/|/images?/(?:site|layout|template)|"
+                         r"banner|logo|icon|button|sprite|/newtour/)", path)
+
+
+def candidates(page: dict) -> tuple[list[Cand], list[Cand], list[str]]:
+    """(videos, zips, photos) a page offers. Links, download menus' options, `<video>` sources and addresses
+    written in its scripts — only the site's own and the files it serves (its hosts or links that say download)."""
+    videos: list[Cand] = []
+    zips: list[Cand] = []
+    photos: list[str] = []
+    seen_photo: set[str] = set()
+    items = [(x, "link") for x in page.get("links") or []] + [(x, "opt") for x in page.get("options") or []] + \
+            [(x, "media") for x in page.get("media") or []]
+    for x, _how in items:
+        href = (x.get("href") or "").strip()
+        if not href.lower().startswith(("http://", "https://")):
+            continue
+        label = " ".join(s for s in (x.get("text"), x.get("title"), x.get("ctx")) if s)[:300]
+        ext = ext_of(href)
+        if ext in VIDEO_EXT:
+            videos.append(Cand(href, label))
+        elif ext in ZIP_EXT or re.search(r"\bzip\b", (x.get("text") or "") + " " + href, re.I) and \
+                re.search(r"(download|zip)", href, re.I) and ext not in IMAGE_EXT + (".html", ".htm"):
+            zips.append(Cand(href, label))
+        elif _photo_link(href) and (x.get("img") or _how != "link"):
+            k = bare(href)
+            if k not in seen_photo:
+                seen_photo.add(k)
+                photos.append(href)
+    return videos, zips, photos
+
+
+def related(page: dict, update: Update) -> list[str]:
+    """An update's other pages on the site: its videos page, its photos page, its download page — links on its
+    page sharing its slug or set id, and saying what they are."""
+    me = bare(page.get("url") or "")
+    path = urlsplit(me).path
+    stem = re.sub(r"(_(vids|highres|hd|pics|photos|video|gallery))?\.(html?|php)$", "", path.rsplit("/", 1)[-1],
+                  flags=re.I).lower()
+    out: list[str] = []
+    for x in page.get("links") or []:
+        href = bare(x.get("href") or "")
+        if not href or href == me or not is_site(href) or ext_of(href) in VIDEO_EXT + ZIP_EXT + IMAGE_EXT:
+            continue
+        low = unquote(href).lower()
+        mine = (stem and len(stem) > 3 and stem in low) or (update.setid and re.search(
+            rf"(?:[?&](?:id|set|setid|gid)={re.escape(update.setid)}\b|/{re.escape(update.setid)}[/_.-])", low))
+        if not mine:
+            continue
+        words = f"{x.get('text') or ''} {low}"
+        if re.search(r"(vids|video|movie|highres|hi-?res|photos?|pics|pictures|gallery|images|download|zip|hd)",
+                     words, re.I) and href not in out:
+            out.append(href)
+    return out[:MOST_RELATED]
+
+
+def gallery_next(page: dict) -> str:
+    """A photo gallery's next page — the page's own Next, when it stays inside the same gallery."""
+    nxt = bare(page.get("next") or "")
+    me = bare(page.get("url") or "")
+    if not nxt or nxt == me or not is_site(nxt):
+        return ""
+    a, b = urlsplit(nxt), urlsplit(me)
+    return nxt if a.path.rsplit("/", 1)[0] == b.path.rsplit("/", 1)[0] else ""
+
+
+def looks_signed_out(page: dict) -> bool:
+    text = (page.get("text") or "").lower()
+    url = (page.get("url") or "").lower()
+    return "/newtour" in url or "join now" in text and not members(url) or "authorization required" in text
+
+
+# ----------------------------------------------------------------------------- the record
+
+class Record:
+    """The chosen folder's `.hotwiferio.json` (module notes). Read once, written after each update (backed up
+    first)."""
+
+    def __init__(self, folder: str) -> None:
+        self.path = Path(folder) / RECORD
+        import net_fetch
+        data, _why = net_fetch.load_json(self.path)
+        self.data = data if isinstance(data, dict) else {}
+        self.data.setdefault("updates", {})
+
+    def key_of(self, u: Update) -> str:
+        """The record's name for `u`: whichever of its names the record already has (a set id or a page name —
+        `aliases`), else its first."""
+        aliases = self.data.get("aliases") or {}
+        for k in u.keys():
+            if k in self.data["updates"]:
+                return k
+            if k in aliases and aliases[k] in self.data["updates"]:
+                return aliases[k]
+        return u.keys()[0]
+
+    def done(self, u: Update) -> bool:
+        return bool((self.data["updates"].get(self.key_of(u)) or {}).get("complete"))
+
+    def files(self, u: Update) -> list[str]:
+        return list((self.data["updates"].get(self.key_of(u)) or {}).get("files") or [])
+
+    def note(self, u: Update, folder: str, files: list[str], complete: bool, failed: list[str]) -> None:
+        key = self.key_of(u)
+        was = self.data["updates"].get(key) or {}
+        names = list(dict.fromkeys([*(was.get("files") or []), *files]))
+        aliases = self.data.setdefault("aliases", {})
+        for k in u.keys():
+            if k != key:
+                aliases[k] = key
+        self.data["updates"][key] = {
+            "url": u.url, "title": u.title, "date": u.date, "caption": u.caption, "tags": u.tags,
+            "folder": folder, "files": names, "complete": complete or bool(was.get("complete")),
+            "failed": failed, "at": time.time()}
+
+    def save(self) -> None:
+        import net_fetch
+        if self.path.exists():
+            net_fetch.keep_backup(self.path)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(self.data, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def summary(self) -> dict:
+        return {k: asdict(v) if hasattr(v, "__dataclass_fields__") else v for k, v in self.data.items()}
+
+
+# ----------------------------------------------------------------------------- written into the files
+
+def describe(path: str, u: Update, tool) -> list[str]:
+    """The update's caption, title and tags written into a file, where both apps read them — a caption the file
+    already has is left as it is. Photos: IPTC Caption-Abstract (JPEG/TIFF), EXIF ImageDescription, XMP
+    description / title / subject; videos: the QuickTime description and title (AVFoundation's common keys) and
+    XMP subject. Returns what was written ("caption", "title", "keywords")."""
+    if tool is None:
+        return []
+    import simpcity as sc
+    video = sc.is_video(path)
+    caption = clean_caption(u.caption) or ""
+    title = clean_caption(u.title) or ""
+    caption_is_title = bool(caption and title and caption.lower() == title.lower())
+    have = tool.run("-s3", "-m", "-q", "-f", "-EXIF:ImageDescription", "-IPTC:Caption-Abstract", "-XMP-dc:Description",
+                    "-QuickTime:Description", "-XMP-dc:Title", "-QuickTime:Title", path)
+    have_lines = [ln.strip() for ln in have.splitlines()]
+    has_caption = any(ln and ln != "-" for ln in have_lines[:4])
+    has_title = any(ln and ln != "-" for ln in have_lines[4:6])
+
+    def esc(s: str) -> str:
+        return _html.escape(s, quote=False).replace("\n", "&#xa;")
+
+    args: list[str] = []
+    wrote: list[str] = []
+    text = caption or title
+    if text and not has_caption:
+        if video:
+            args += [f"-Keys:Description={esc(text)}", f"-ItemList:Description={esc(text)}",
+                     f"-UserData:Description={esc(text)}"]
+        else:
+            args += [f"-EXIF:ImageDescription={esc(text)}", f"-XMP-dc:Description={esc(text)}"]
+            if path.lower().endswith((".jpg", ".jpeg", ".tif", ".tiff")):
+                args.append(f"-IPTC:Caption-Abstract={esc(text)}")
+        wrote.append("caption")
+    if title and not has_title and not caption_is_title:
+        args += [f"-Keys:Title={esc(title)}", f"-ItemList:Title={esc(title)}"] if video else [f"-XMP-dc:Title={esc(title)}"]
+        wrote.append("title")
+    if u.tags:
+        for t in u.tags:
+            args += [f"-XMP-dc:Subject-={esc(t)}", f"-XMP-dc:Subject+={esc(t)}"]
+            if not video and path.lower().endswith((".jpg", ".jpeg", ".tif", ".tiff")):
+                args += [f"-IPTC:Keywords-={esc(t)}", f"-IPTC:Keywords+={esc(t)}"]
+        wrote.append("keywords")
+    if not args:
+        return []
+    st = None
+    try:
+        st = os.stat(path)
+    except OSError:
+        pass
+    out = tool.run("-m", "-E", "-overwrite_original_in_place", "-codedcharacterset=utf8", "-api", "largefilesupport=1",
+                   *args, path)
+    if st is not None:
+        try:
+            os.utime(path, (st.st_atime, st.st_mtime))      # (the dates `apply_date` set stay)
+        except OSError:
+            pass
+    return wrote if "1 image files updated" in out else []
+
+
+def report(page: dict | None) -> dict:
+    """What a page was seen to hold, for Save Page Report… — what's needed to fit the reading to the members' pages."""
+    if not page:
+        return {}
+    v, z, p = candidates(page)
+    out = {"url": page.get("url"), "title": page.get("title"), "own": page.get("own"),
+           "blocks": (page.get("blocks") or [])[:60], "next": page.get("next"),
+           "videos": [asdict(c) | {"rank": list(rank(c))} for c in v][:80],
+           "zips": [asdict(c) | {"rank": list(rank(c))} for c in z][:80],
+           "photos": p[:40], "photos_total": len(p),
+           "options": (page.get("options") or [])[:120], "media": (page.get("media") or [])[:60],
+           "links": [{"href": x.get("href"), "text": x.get("text")} for x in (page.get("links") or [])][:600],
+           "text": page.get("text")}
+    own = own_update(page)
+    if own is not None:
+        out["update"] = asdict(own) | {"key": own.key}
+        out["related"] = related(page, own)
+    blocks, nxt = read_listing(page)
+    out["listing"] = [asdict(b) | {"key": b.key} for b in blocks][:60]
+    out["listing_next"] = nxt
+    return out
+
+
+def absolute(href: str, base: str) -> str:
+    return urljoin(base, href)

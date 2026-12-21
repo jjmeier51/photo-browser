@@ -675,6 +675,9 @@ def install(win, sf) -> None:
         "Your purchased content from Fanfix creators, into a folder for each creator")
     act(dl, "Download from WeAreHairy…", lambda: sf.open_wearehairy(folder_target(), win), None, folder_target,
         "A model's photo sets and movies from your own WeAreHairy membership, into this folder")
+    act(dl, "Download from HotWifeRio…", lambda: sf.open_hotwiferio(folder_target(), win), None, folder_target,
+        "Videos (the best quality offered) and photo sets (zips unpacked) from your own HotWifeRio membership, "
+        "with each update's date, caption and tags")
     act(dl, "Download from Depop…", lambda: sf.open_depop(folder_target(), win), None, folder_target,
         "A Depop shop's photos: pick the ones you want and they come down at their largest — upscaled 2× too, if "
         "you like")

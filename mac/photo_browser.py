@@ -1166,6 +1166,34 @@ def open_wearehairy(folder: str, parent: QWidget | None = None) -> None:
     win.show()
 
 
+_HOTWIFERIO_WINDOWS: list = []
+
+
+def open_hotwiferio(folder: str, parent: QWidget | None = None) -> None:
+    """Right-click a folder ▸ Download ▸ "Download from HotWifeRio…": the site in a browser (its members' area's
+    username-and-password box answered by the app, the login kept in the Keychain if asked), the updates the page
+    lists beside it, and the ones asked for downloaded into this folder — the best video, the photo zips unpacked,
+    with post date, caption and tags (hotwiferio_downloader.py)."""
+    try:
+        import hotwiferio_downloader
+    except ImportError as e:
+        QMessageBox.information(parent, "Download from HotWifeRio", f"This needs Qt WebEngine, which isn't installed here ({e}). "
+                                f"Quit {app_identity.APP_NAME} and open “{app_identity.APP_NAME}.command” again — it "
+                                "installs it.")
+        return
+    for w in _HOTWIFERIO_WINDOWS:
+        if w.folder == folder:
+            w.raise_()
+            w.activateWindow()
+            return
+    win = hotwiferio_downloader.HotWifeRioWindow(folder, tags=tag_store())
+    win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    win.finished.connect(lambda _dest, files: files and tags_changed())
+    win.destroyed.connect(lambda _=None, w=win: _HOTWIFERIO_WINDOWS.remove(w) if w in _HOTWIFERIO_WINDOWS else None)
+    _HOTWIFERIO_WINDOWS.append(win)
+    win.show()
+
+
 _GALLERY_WINDOWS: dict[str, list] = {}           # a gallery collection's key → its window (one at a time)
 
 
@@ -10393,6 +10421,7 @@ class Pane(QWidget):
         dl.addAction(fanfix_label(folder), lambda: open_fanfix(folder, self.window()))
         dl.addAction(depop_label(folder), lambda: open_depop(folder, self.window()))
         dl.addAction("Download from WeAreHairy…", lambda: open_wearehairy(folder, self.window()))
+        dl.addAction("Download from HotWifeRio…", lambda: open_hotwiferio(folder, self.window()))
         dl.addAction("Download from Google Drive…", lambda: open_gdrive(folder, self.window()))
         dl.addSeparator()
         dl.addAction("Browse taylorpictures.net…", lambda: self.open_taylor(folder))   # (→ the drive's Taylor Swift)

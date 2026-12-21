@@ -7441,6 +7441,70 @@ and a gofile folder, plain requests refused, one photo's server refusing its fir
 - **Each row shows its progress and speed** (`_download` — SimpCity's, with `progress`); "Downloading in the
   browser…" when it has gone to Chromium.
 
+### 7.4n HotWifeRio on the Mac — `mac/hotwiferio.py`, `mac/hotwiferio_downloader.py` (Dec 21, 2026)
+
+"The iOS app has specific download functionality for hotwiferio.com — build similar but more advanced into the Mac
+app: an in-app browser to log in (an old-school popup asks for the username and password), videos at the highest
+quality, the photos / gallery ZIPs (unpacked, the zip deleted), and all metadata — post date, caption, tags."
+
+**What the iPhone has** (`WebBrowserView.swift`): its general browser answers the Basic box (`didReceive
+challenge`), keeps the login per host for its own downloads, and reads hotwiferio's `.update_date` /
+`.update_description` to date and caption a long-pressed download (`pageMediaInfo`, `parseCaptureDate`). One file at a
+time, by hand; no tags.
+
+**The site, from its public pages** (the members' area was never seen — it needs the person's login): Elevated X.
+Tour `/newtour/`, members `/newmembers/` behind `WWW-Authenticate: Basic realm="RESTRICTED"`. An update is a
+`.update_block` (its own page) or `.update_details[data-setid]` tile (`set-target-<id>` on its pictures); title
+`.update_title` / `a.upmg`, date `.update_date` ("12/13/2026"), description `.update_description` /
+`.latest_update_description`, counts `.update_counts`; tags are `categories/<tag>.html` links (commented out on the
+tour); listings go on in `updates/page_N.html` behind a `.see_more_button`.
+
+**Built:**
+- **Sign-in.** QtWebEngine shows no box of its own for Basic auth — `authenticationRequired` is answered by the window
+  (`LoginBox`: username, password, **Remember on this Mac**). A remembered login (Keychain, service
+  `app_identity.keychain_services("HotWifeRio")`, account `login`, value JSON) is given at once, up to
+  `AUTO_LOGINS` times in `AUTO_WINDOW` s — asked more than that, it wasn't accepted, and the box comes up saying so.
+  The secret goes into `security -i` on its input as hex, never on a command line. Login… edits or forgets it.
+- **Reading by what things are** (`HARVEST_JS` → `read_listing`, `own_update`, `candidates`, `related`): every link,
+  download menu `<option>`, `<video>`/`<source>` and media address in a script; a file is a video / zip / photo by
+  its extension (a `download.php?file=…` script by the file its query names). An update's other pages (`_vids` /
+  `_highres`, `gallery.php?id=…`) share its slug or set id and are read too; a gallery's Next is followed when it has
+  no zip (`gallery_next`, ≤ `MOST_PHOTO_PAGES`). A page is an update's own only when the blocks without another
+  address are **one** update (`ids`), or it offers files — a listing with one tile isn't.
+- **Highest quality** (`rank`, `best`): not a trailer/preview → height from the words and address (2160/4K > 1440 >
+  1080/Full HD > 720/HD > 540 > 480/SD > 360 > mobile; "high"/"original" with no number = 900, "medium" 400) → the
+  size the link states → MP4 > MOV/M4V > MKV > WebM > WMV/AVI. Only the best is downloaded; when the best level is in
+  parts (Part 1, Part 2…) every part comes, in order. Zips the same way (high-res over low-res).
+- **Zips**: downloaded to the Mac, unpacked with `wearehairy.unpack` (photos and videos only, flat, names kept, never
+  outside its folder), **the zip deleted**, each file put into the update's folder.
+- **Metadata** (`_settle`): `simpcity.apply_date` (a photo's own EXIF date kept; else the post date into EXIF /
+  QuickTime; created + modified follow) then `hotwiferio.describe`: caption (description, else title) where both apps
+  read it — IPTC Caption-Abstract / EXIF ImageDescription / XMP description, a video's QuickTime description
+  (Keys / ItemList / UserData: AVFoundation's `commonKeyDescription`) — never over a caption the file has; the title
+  (XMP / QuickTime); the site's tags as XMP subject (+ IPTC keywords). Then Photo Browser tags: "hotwiferio" + the
+  site's (`tags.add`).
+- **Where**: `<folder>/<YYYY-MM-DD> <Title>/`, the video named like the folder (" - Part N"), photos under their own
+  names; nothing overwritten. Record `<folder>/.hotwiferio.json`: updates by set id (else slug) with url, title,
+  date, caption, tags, folder, files, complete, failed; `aliases` so a page without the set id finds the tile's
+  entry (`Record.key_of` — without it Download This Update fetched the zip again).
+- **Runs**: Download This Update / Selected (looked at again, only what's missing fetched; skipped outright when every
+  recorded file is there) / All (listing pages followed until one brings nothing new; whole updates skipped). Pages
+  one at a time, ≥ `PAGE_GAP` apart, in an unseen second page of the same profile; files three at a time through
+  `net_fetch.fetch_to_file` (resumable, length-checked) into the window's own `hotwiferio-` temp folder (emptied at
+  a run's end, removed on close / quit), then `social.place` onto the drive. **The login is sent only to
+  hotwiferio.com and only over https** (`_headers`; an http address of the site is upgraded — `SECURE`), and
+  `net_fetch` drops it on a redirect elsewhere. A 401/403 or a page where the file belongs → the browser's own
+  download (`_fetch_browser`, one begun at a time like WeAreHairy's).
+
+**Tested** against a pretend Elevated X members site on this machine (Basic auth, a listing with See More, a page with
+a 480p / 1080p download menu and a 1080p trailer, low- and high-res zips — one holding `../evil.jpg` and a text file —
+a video in two parts, a two-page gallery with no zip), through the real window offscreen: the box was asked once and
+the login kept; only the 1080p video, the high-res zip and both parts came down; the zip was unpacked (text left out,
+`evil.jpg` inside the folder) and gone; dates (a photo's own 2005 date kept), caption with quotes/accents, title and
+keywords inside the files; tags "hotwiferio" + the site's; Download This Update afterwards fetched nothing. **Never
+run against the real members' area** — if an update reads as empty or the wrong file is picked, Save Page Report…
+(the page's links and words, nothing of the account) is what's needed.
+
 
 ---
 

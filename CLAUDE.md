@@ -933,6 +933,16 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   been seen. §7.4k. **Three galleries at once** (`GALLERIES`, `Run.run`'s pool; pacing stays per host across all of
   them — never per worker), an `ExifPool` (one session per worker), `Record.saving`; the window's **up to three
   browsers** are `_Slot`s fed from one queue (`_dispatch`), downloads matched to the slot by their page — §7.4k-2.
+- **HotWifeRio in Photo Browser for Mac** (Mac only; the iPhone's general browser has its date/caption reading) —
+  right-click a folder ▸ Download ▸ Download from HotWifeRio… (`mac/hotwiferio.py`, `mac/hotwiferio_downloader.py`,
+  §7.4n): the site in a browser whose **Basic sign-in box the window answers** (`LoginBox`; Remember on this Mac → the
+  Keychain via `security -i`, never on a command line); the updates a page lists beside it; Download This Update /
+  Selected / All (See More followed). **Best video only** (`hotwiferio.rank` / `best`: height from words + address, then
+  stated size, then MP4; trailers last; every part when the best comes in parts), the best **zip unpacked and deleted**
+  (else the gallery's full-size photos); each file dated (own EXIF date kept, else the post date), captioned, titled
+  and keyworded inside (`describe`), tagged "hotwiferio" + the site's tags; into `<folder>/<YYYY-MM-DD> <Title>/`,
+  record `.hotwiferio.json` (`key_of`: set id or slug). **The login goes only to hotwiferio.com over https.** Read by
+  what things are — the members' pages have never been seen; Save Page Report… is how it gets fitted.
 - **Caitlin Clark photos (Mac, §7.4k-3)** — File ▸ Download ▸ / a folder's Download ▸ **Download Caitlin Clark
   Photos…**: the Nebraska engine and window run as **collections** (`nebraska_volleyball.Collection`: `NEBRASKA`,
   `CLARK` — folder, tag, record, list file, groups; Nebraska's values and settings keys unchanged) over

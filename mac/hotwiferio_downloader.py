@@ -1,0 +1,1016 @@
+"""Download from HotWifeRio… — the videos and photo sets of your own hotwiferio.com membership, into a folder.
+(`hotwiferio.py` reads the pages, picks the files and writes the metadata; this is the window.)
+
+**A browser you sign in to, and a list beside it.** The left side is the site. Its members' area asks for a
+username and password in the old-fashioned box (HTTP Basic) — the app puts that box up itself (Qt's browser
+doesn't), and **Remember on this Mac** keeps the login in the Keychain so the box is answered for you next time.
+The right side lists the updates the page shows:
+
+- **Download This Update** — on an update's own page: that one.
+- **Download Selected** — the ones picked in the list (double-click one to open it).
+- **Download All** — every update the listing shows, its further pages ("See More", Next) followed. Updates
+  already taken whole are skipped.
+
+**What's taken** (Videos / Photos boxes): the update's **best video** — every version the page offers is ranked by
+its words and address (4K over 1080p over 720p…, then the size it states, then MP4 first; trailers last) and only
+the best is downloaded; a video in parts at that quality comes down in all its parts. And its **photos**: the best
+**zip** (high-res over low-res), downloaded, **unpacked into the update's folder and the zip deleted** — or, with no
+zip, every full-size photo its gallery pages link. The update's other pages (videos page, photos page) are found and
+read too.
+
+**Metadata** — like the iPhone's browser, and more: every file gets the update's **post date** (a photo's own EXIF
+date is kept; one without gets the post date; created + modified dates follow), its **caption** (the description,
+else the title — written where both apps read one, never over a caption the file has) and title, and its **tags**
+(the site's, plus "hotwiferio") as Photo Browser tags and as keywords inside the file.
+
+**Where**: `<folder>/<YYYY-MM-DD> <Title>/`, the video named like the folder, the photos under their own names.
+Nothing is overwritten. The record is the folder's `.hotwiferio.json`.
+
+**How**: pages are read one at a time (no faster than one a second) in a second page of the same browser. Files come
+down with the login you gave the box — **only ever sent to hotwiferio.com, over https** — resumable and checked for
+length, three at a time, into a temporary folder on the Mac and then onto the drive; a file the site won't give that
+way is downloaded by the browser itself instead.
+
+**The members' pages have never been seen here.** If an update reads as empty or picks the wrong file, **Save Page
+Report…** writes what the page held (its links and words — nothing of your account): that's what's needed to fit it.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,  # noqa: E402
+                               QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
+                               QVBoxLayout, QWidget)
+from PySide6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile  # noqa: E402
+from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
+
+import app_identity  # noqa: E402
+import fanfix_downloader as fx  # noqa: E402 — its browser-download job (`_Job`, `_download_finished`) is reused
+import hotwiferio as H  # noqa: E402
+import net_fetch  # noqa: E402
+import simpcity as sc  # noqa: E402
+import social  # noqa: E402
+import wearehairy as W  # noqa: E402 — `unpack` (a zip's photos and videos, safely), `looks_whole`, `kind_of_file`
+
+LANES = 3                     # files downloaded at once
+PAGE_GAP = 1.0                # seconds between pages read, from each read's start
+SETTLE_MS = 700               # after a page says it's loaded, before it's read
+READ_S = 45                   # a page that hasn't loaded and been read in this long is given up
+WATCH_MS = 2500               # how often the page in the browser is read again
+AUTO_LOGINS = 4               # the remembered login is given this many times in AUTO_WINDOW s before the box is shown
+AUTO_WINDOW = 15.0
+KEY = Qt.ItemDataRole.UserRole
+KEYCHAIN = app_identity.keychain_services("HotWifeRio")[0]
+
+_PROFILE: QWebEngineProfile | None = None
+_WAITING: list = []           # the browser download asked for and not yet begun — one at a time (GUI thread only)
+
+
+def _on_download(req: QWebEngineDownloadRequest) -> None:
+    """Chromium is about to download something. Ours are asked for one at a time, so the one that's waiting is
+    this one. Anything else (a link the person clicked) is left to Chromium."""
+    if not _WAITING:
+        return
+    job = _WAITING.pop(0)
+    job.request, job.started, job.moved = req, True, time.monotonic()
+    req.setDownloadDirectory(job.folder)
+    req.setDownloadFileName(job.name)
+    req.receivedBytesChanged.connect(lambda: setattr(job, "moved", time.monotonic()))
+    req.isFinishedChanged.connect(lambda: fx._download_finished(job))
+    req.accept()
+
+
+def profile() -> QWebEngineProfile:
+    """The site's own lasting browser profile (its cookies survive restarts; a Basic login lasts the session)."""
+    global _PROFILE
+    if _PROFILE is None:
+        _PROFILE = QWebEngineProfile("hotwiferio", QApplication.instance())
+        _PROFILE.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        _PROFILE.setHttpCacheMaximumSize(128 * 1024 * 1024)
+        _PROFILE.downloadRequested.connect(_on_download)
+    return _PROFILE
+
+
+# ----------------------------------------------------------------------------- the login, kept in the Keychain
+
+def _security(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess | None:
+    try:
+        return subprocess.run(["security", *args], input=stdin, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def saved_login() -> tuple[str, str] | None:
+    """The login kept by Remember on this Mac — None when there isn't one (or not on a Mac)."""
+    if sys.platform != "darwin":
+        return None
+    r = _security("find-generic-password", "-s", KEYCHAIN, "-a", "login", "-w")
+    if r is None or r.returncode != 0:
+        return None
+    try:
+        d = json.loads(r.stdout.strip())
+        return (str(d["u"]), str(d["p"])) if d.get("u") else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def save_login(user: str, password: str) -> bool:
+    """Into the Keychain. The secret goes in as hex on `security`'s own input — never on a command line, where
+    any program on the Mac could read it."""
+    if sys.platform != "darwin":
+        return False
+    hexed = json.dumps({"u": user, "p": password}).encode("utf-8").hex()
+    r = _security("-i", stdin=f'add-generic-password -U -s "{KEYCHAIN}" -a login -X {hexed}\n')
+    return r is not None and r.returncode == 0 and saved_login() == (user, password)
+
+
+def forget_login() -> None:
+    if sys.platform == "darwin":
+        _security("delete-generic-password", "-s", KEYCHAIN, "-a", "login")
+
+
+class LoginBox(QDialog):
+    """The username-and-password box a Basic sign-in asks for (Qt's browser has none of its own)."""
+
+    def __init__(self, host: str, realm: str, user: str = "", failed: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Sign In")
+        v = QVBoxLayout(self)
+        said = f"“{host}” asks for a username and password" + (f" (“{realm}”)." if realm else ".")
+        if failed:
+            said = "That username and password weren't accepted. " + said
+        lab = QLabel(said)
+        lab.setWordWrap(True)
+        v.addWidget(lab)
+        form = QFormLayout()
+        self.user = QLineEdit(user)
+        self.password = QLineEdit()
+        self.password.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow("Username:", self.user)
+        form.addRow("Password:", self.password)
+        v.addLayout(form)
+        self.remember = QCheckBox("Remember on this Mac (in the Keychain)")
+        self.remember.setChecked(saved_login() is not None or not failed)
+        v.addWidget(self.remember)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Sign In")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        v.addWidget(buttons)
+        (self.password if user else self.user).setFocus()
+
+
+class _Page(QWebEnginePage):
+    """A page of the site's profile whose sign-in boxes the window answers. A link that opens a new window opens
+    here instead; the reader page passes over alerts and questions instead of putting them up unseen."""
+
+    said = Signal(str)
+
+    def __init__(self, prof, parent, owner, quiet: bool = False) -> None:
+        super().__init__(prof, parent)
+        self.quiet = quiet
+        self.authenticationRequired.connect(owner._auth)
+
+    def createWindow(self, _kind):  # noqa: N802
+        return self
+
+    def javaScriptAlert(self, origin, message) -> None:  # noqa: N802
+        if self.quiet:
+            self.said.emit(str(message)[:300])
+        else:
+            super().javaScriptAlert(origin, message)
+
+    def javaScriptConfirm(self, origin, message) -> bool:  # noqa: N802
+        if self.quiet:
+            self.said.emit(str(message)[:300])
+            return True
+        return super().javaScriptConfirm(origin, message)
+
+
+class _Bridge(QObject):
+    call = Signal(object, object)             # (function, argument) — run on the window's thread
+
+
+class _Ask:
+    """A page to be read by the unseen reader (asked from a worker thread, answered on the window's)."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.data: dict | None = None
+        self.done = threading.Event()
+
+
+class HotWifeRioWindow(QMainWindow):
+    finished = Signal(str, list)              # (the folder, the files written) after each update
+    SECURE = True                             # the site's own addresses are fetched over https (only a test says not)
+
+    def __init__(self, folder: str, start: str = "", tags=None, parent=None) -> None:
+        super().__init__(parent)
+        self.folder = folder
+        self.tags = tags
+        self.running = False                  # (MainWindow.busy_windows: Quit asks)
+        self.stopping = False
+        self.closed = False
+        self.loading = False
+        self.updates: list[H.Update] = []     # what the page in the browser lists
+        self.here: H.Update | None = None     # the page in the browser, when it's an update's own
+        self.listing_next = ""
+        self.last_page: dict | None = None
+        self.last_failed: dict | None = None
+        self._shown: tuple = ()
+        self.record = H.Record(folder)
+        self.creds: tuple[str, str] | None = saved_login()
+        self._auto: list[float] = []
+        self._asking: _Ask | None = None
+        self._read_lock = threading.Lock()
+        self._start_gate = threading.Lock()
+        self._exif_lock = threading.Lock()
+        self._record_lock = threading.Lock()
+        self._last_read = 0.0
+        self._tmp = tempfile.mkdtemp(prefix="hotwiferio-")
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._drop_tmp)
+        self.bridge = _Bridge()
+        self.bridge.call.connect(lambda fn, arg: fn(arg))
+        self.setWindowTitle("Download from HotWifeRio")
+        self.resize(1320, 860)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        v = QVBoxLayout(central)
+        v.setContentsMargins(10, 8, 10, 8)
+        v.setSpacing(6)
+        top = QHBoxLayout()
+        self.back_btn = QPushButton("‹")
+        self.back_btn.setFixedWidth(34)
+        self.back_btn.setToolTip("Back")
+        self.fwd_btn = QPushButton("›")
+        self.fwd_btn.setFixedWidth(34)
+        self.fwd_btn.setToolTip("Forward")
+        self.reload_btn = QPushButton("↻")
+        self.reload_btn.setFixedWidth(34)
+        self.reload_btn.setToolTip("Reload")
+        self.address = QLineEdit()
+        self.address.setPlaceholderText(H.START)
+        self.address.setClearButtonEnabled(True)
+        self.address.returnPressed.connect(self.open_address)
+        self.home_btn = QPushButton("Members")
+        self.home_btn.setToolTip("The members' area — signing in, if you aren't")
+        self.home_btn.clicked.connect(lambda: self.view.load(QUrl(H.START)))
+        self.login_btn = QPushButton("Login…")
+        self.login_btn.setToolTip("The username and password kept on this Mac")
+        self.login_btn.clicked.connect(self.edit_login)
+        for w in (self.back_btn, self.fwd_btn, self.reload_btn):
+            top.addWidget(w)
+        top.addWidget(self.address, 1)
+        top.addWidget(self.home_btn)
+        top.addWidget(self.login_btn)
+        v.addLayout(top)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        self.view = QWebEngineView()
+        self.view.setPage(_Page(profile(), self.view, self))
+        self.reader = _Page(profile(), self, self, quiet=True)      # updates' pages are read here, out of sight
+        self.reader.said.connect(lambda text: self._log(f"  The site said: “{text}”"))
+        self.reader.loadFinished.connect(self._reader_loaded)
+        split.addWidget(self.view)
+        side = QWidget()
+        sv = QVBoxLayout(side)
+        sv.setContentsMargins(8, 0, 0, 0)
+        sv.setSpacing(6)
+        self.headline = QLabel("Sign in to the members' area in the browser.")
+        self.headline.setWordWrap(True)
+        self.headline.setObjectName("SheetTitle")
+        sv.addWidget(self.headline)
+        self.where = QLabel(f"Into: {folder}")
+        self.where.setObjectName("SheetSub")
+        self.where.setWordWrap(True)
+        sv.addWidget(self.where)
+        self.page_btn = QPushButton("Download This Update")
+        self.page_btn.setToolTip("The update the browser is showing — its best video and its photos")
+        self.page_btn.clicked.connect(self.download_this)
+        sv.addWidget(self.page_btn)
+        frow = QHBoxLayout()
+        self.videos_box = QCheckBox("Videos")
+        self.photos_box = QCheckBox("Photos")
+        for box, tip in ((self.videos_box, "The best video of each update (its parts, if it comes in parts)"),
+                         (self.photos_box, "Each update's photos — its best zip, unpacked (the zip deleted), else "
+                                           "its gallery's full-size photos")):
+            box.setChecked(True)
+            box.setToolTip(tip)
+            box.toggled.connect(lambda _on: self._buttons())
+            frow.addWidget(box)
+        frow.addStretch(1)
+        sv.addLayout(frow)
+        self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.list.setWordWrap(True)
+        self.list.setToolTip("The updates this page lists — double-click one to open it")
+        self.list.itemDoubleClicked.connect(lambda it: self.view.load(QUrl(it.data(KEY + 1))))
+        self.list.itemSelectionChanged.connect(self._buttons)
+        sv.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        self.sel_btn = QPushButton("Download Selected")
+        self.sel_btn.clicked.connect(self.download_selected)
+        self.all_btn = QPushButton("Download All")
+        self.all_btn.setObjectName("Primary")
+        self.all_btn.setToolTip("Every update this listing shows — its further pages too. Updates already taken "
+                                "whole are skipped.")
+        self.all_btn.clicked.connect(self.download_all)
+        row.addWidget(self.sel_btn)
+        row.addWidget(self.all_btn)
+        sv.addLayout(row)
+        self.progress = QLabel("")
+        self.progress.setObjectName("SheetSub")
+        self.progress.setWordWrap(True)
+        sv.addWidget(self.progress)
+        prow = QHBoxLayout()
+        self.bar = QProgressBar()
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.clicked.connect(self.stop)
+        prow.addWidget(self.bar, 1)
+        prow.addWidget(self.stop_btn)
+        sv.addLayout(prow)
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(1000)
+        self.log.setFixedHeight(170)
+        sv.addWidget(self.log)
+        lrow = QHBoxLayout()
+        self.report_btn = QPushButton("Save Page Report…")
+        self.report_btn.setToolTip("What this page was seen to hold, as a file — for when an update reads as "
+                                   "empty or the wrong file is picked")
+        self.report_btn.clicked.connect(self.save_report)
+        self.folder_btn = QPushButton("Show Folder")
+        self.folder_btn.clicked.connect(self._show_folder)
+        lrow.addWidget(self.report_btn)
+        lrow.addStretch(1)
+        lrow.addWidget(self.folder_btn)
+        sv.addLayout(lrow)
+        split.addWidget(side)
+        split.setStretchFactor(0, 3)
+        split.setStretchFactor(1, 1)
+        split.setSizes([900, 420])
+        v.addWidget(split, 1)
+
+        self.back_btn.clicked.connect(self.view.back)
+        self.fwd_btn.clicked.connect(self.view.forward)
+        self.reload_btn.clicked.connect(self.view.reload)
+        self.view.urlChanged.connect(lambda url: self.address.setText(url.toString()))
+        self.view.loadStarted.connect(self._leaving)
+        self.view.loadFinished.connect(self._arrived)
+        self.watch = QTimer(self)
+        self.watch.setInterval(WATCH_MS)
+        self.watch.timeout.connect(lambda: None if (self.loading or self.running) else self.read_page())
+        self.watch.start()
+        self._buttons()
+        self.view.load(QUrl(start if H.is_site(start) else H.START))
+
+    # ------------------------------------------------------------------ saying things
+    def _log(self, line: str) -> None:
+        self.log.appendPlainText(line)
+
+    def _say(self, line: str) -> None:
+        self.progress.setText(line)
+
+    def _show_folder(self) -> None:
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder))
+
+    # ------------------------------------------------------------------ signing in
+    def _auth(self, url: QUrl, auth) -> None:
+        """A Basic sign-in asked for (either page). The remembered login is given straight away — a few times; asked
+        again and again, it wasn't accepted, and the box is shown."""
+        host = url.host()
+        now = time.monotonic()
+        self._auto = [t for t in self._auto if now - t < AUTO_WINDOW]
+        failed = len(self._auto) >= AUTO_LOGINS
+        if self.creds and not failed and H.is_site(url.toString()):
+            self._auto.append(now)
+            auth.setUser(self.creds[0])
+            auth.setPassword(self.creds[1])
+            return
+        box = LoginBox(host, auth.realm(), self.creds[0] if self.creds else "", failed=failed, parent=self)
+        if box.exec() != QDialog.DialogCode.Accepted or not box.user.text().strip():
+            return                                        # (left unanswered: the request is cancelled)
+        user, password = box.user.text().strip(), box.password.text()
+        auth.setUser(user)
+        auth.setPassword(password)
+        self._auto = [now]
+        if H.is_site(url.toString()):
+            self.creds = (user, password)
+            if box.remember.isChecked():
+                if not save_login(user, password):
+                    self._log("The login couldn't be kept in the Keychain — you'll be asked again next time.")
+            else:
+                forget_login()
+
+    def edit_login(self) -> None:
+        box = LoginBox(H.SITE, "", self.creds[0] if self.creds else "", parent=self)
+        box.setWindowTitle("HotWifeRio Login")
+        forget = box.findChild(QDialogButtonBox).addButton("Forget", QDialogButtonBox.ButtonRole.DestructiveRole)
+        forget.clicked.connect(lambda: (forget_login(), setattr(self, "creds", None), box.reject(),
+                                        self._say("The login was forgotten on this Mac.")))
+        if box.exec() == QDialog.DialogCode.Accepted and box.user.text().strip():
+            self.creds = (box.user.text().strip(), box.password.text())
+            self._auto = []
+            if box.remember.isChecked():
+                save_login(*self.creds)
+            self._say("Login set — open the members' area.")
+
+    # ------------------------------------------------------------------ the page in the browser
+    def open_address(self) -> None:
+        text = self.address.text().strip()
+        if not text:
+            return
+        if "://" not in text:
+            text = "https://" + (text if "." in text.split("/", 1)[0] else H.SITE + "/" + text.lstrip("/"))
+        self.view.load(QUrl(text))
+
+    def read_page(self) -> None:
+        if not self.closed:
+            self.view.page().runJavaScript(H.HARVEST_JS, 0, self._page_read)
+
+    def _leaving(self) -> None:
+        self.loading = True
+        if self.running:
+            return
+        self.updates, self.here, self.listing_next = [], None, ""
+        self._fill(force=True)
+        self.headline.setText("Reading the page…")
+
+    def _arrived(self, _ok: bool) -> None:
+        self.loading = False
+        QTimer.singleShot(SETTLE_MS, self.read_page)
+
+    def _page_read(self, raw) -> None:
+        if self.closed or self.loading:
+            return
+        try:
+            page = json.loads(raw) if raw else None
+        except ValueError:
+            page = None
+        if page is not None and H.bare(page.get("url") or "") != H.bare(self.view.url().toString()):
+            return                                         # (an answer about a page already left)
+        self.last_page = page
+        if self.running:
+            return
+        if not page or not H.is_site(page.get("url") or ""):
+            self.updates, self.here, self.listing_next = [], None, ""
+            self._fill()
+            return
+        listed, nxt = H.read_listing(page)
+        self.here = H.own_update(page)
+        if self.here is not None:
+            listed = [self.here] + [u for u in listed if u.key != self.here.key]
+        self.updates, self.listing_next = listed, nxt
+        self._fill()
+
+    def _fill(self, force: bool = False) -> None:
+        rows = []
+        for u in self.updates:
+            done = self.record.done(u)
+            rows.append((u.key, u.url, u.line() + ("\n✓ here" if done else "") + (
+                "\n(this page)" if self.here is not None and u.key == self.here.key else ""), done))
+        shown = tuple(rows)
+        if force or shown != self._shown:
+            self._shown = shown
+            picked = {it.data(KEY) for it in self.list.selectedItems()}
+            self.list.blockSignals(True)
+            self.list.clear()
+            for key, url, text, _done in rows:
+                it = QListWidgetItem(text)
+                it.setData(KEY, key)
+                it.setData(KEY + 1, url)
+                it.setToolTip(url)
+                self.list.addItem(it)
+                it.setSelected(key in picked)
+            self.list.blockSignals(False)
+        url = self.view.url().toString()
+        have = sum(1 for r in rows if r[3])
+        if self.here is not None:
+            self.headline.setText(self.here.line())
+        elif rows:
+            self.headline.setText(f"{len(rows):,} update{'s' if len(rows) != 1 else ''} on this page" +
+                                  (f", {have:,} already here" if have else ""))
+        elif self.loading:
+            self.headline.setText("Reading the page…")
+        elif H.is_site(url) and not H.members(url):
+            self.headline.setText("This is the public tour. Press Members to sign in to the members' area.")
+        else:
+            self.headline.setText("Sign in to the members' area in the browser.")
+        self._buttons()
+
+    def _buttons(self) -> None:
+        idle = not self.running
+        picked = len(self.list.selectedItems())
+        some = self.videos_box.isChecked() or self.photos_box.isChecked()
+        self.sel_btn.setText(f"Download {picked:,} Selected" if picked else "Download Selected")
+        self.sel_btn.setEnabled(idle and some and picked > 0)
+        self.all_btn.setEnabled(idle and some and bool(self.updates))
+        self.page_btn.setEnabled(idle and some and self.here is not None)
+        self.stop_btn.setVisible(self.running)
+        self.bar.setVisible(self.running)
+        for w in (self.videos_box, self.photos_box, self.login_btn):
+            w.setEnabled(idle)
+
+    def save_report(self) -> None:
+        page = self.last_page
+        if not page:
+            self._say("There's no page to report yet.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Save Page Report", str(Path.home() / "Desktop" /
+                                                                             "hotwiferio-page-report.json"),
+                                              "JSON (*.json)")
+        if not path:
+            return
+        doc = {"app": app_identity.APP_NAME, "page": H.report(page), "failed_update_page": H.report(self.last_failed)}
+        try:
+            Path(path).write_text(json.dumps(doc, indent=1, default=str), encoding="utf-8")
+            self._say(f"Saved {os.path.basename(path)} — this page's links and words (nothing of your account).")
+        except OSError as e:
+            self._say(f"Couldn't save the report: {e}")
+
+    # ------------------------------------------------------------------ reading a page out of sight
+    def _begin_read(self, ask: _Ask) -> None:
+        if self.closed:
+            ask.done.set()
+            return
+        self._asking = ask
+        self.reader.load(QUrl(ask.url))
+
+    def _reader_loaded(self, ok: bool) -> None:
+        ask = self._asking
+        if ask is None:
+            return
+        if not ok:
+            self._give_up_read(ask)
+            return
+        QTimer.singleShot(SETTLE_MS, lambda: self._reader_harvest(ask))
+
+    def _reader_harvest(self, ask: _Ask) -> None:
+        if self._asking is ask and not self.closed:
+            self.reader.runJavaScript(H.HARVEST_JS, 0, lambda raw: self._reader_got(ask, raw))
+
+    def _reader_got(self, ask: _Ask, raw) -> None:
+        if self._asking is ask:
+            self._asking = None
+        try:
+            ask.data = json.loads(raw) if raw else None
+        except ValueError:
+            ask.data = None
+        ask.done.set()
+
+    def _give_up_read(self, ask: _Ask) -> None:
+        if self._asking is ask:
+            self._asking = None
+        ask.done.set()
+
+    def _read(self, url: str) -> dict | None:
+        """A page's facts (worker threads): one at a time, no faster than one every PAGE_GAP seconds."""
+        with self._read_lock:
+            wait = self._last_read + PAGE_GAP - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            if self.closed or self.stopping:
+                return None
+            self._last_read = time.monotonic()
+            ask = _Ask(url)
+            self.bridge.call.emit(self._begin_read, ask)
+            end = time.monotonic() + READ_S
+            while not ask.done.wait(0.25):
+                if self.closed or self.stopping or time.monotonic() > end:
+                    self.bridge.call.emit(self._give_up_read, ask)
+                    return None
+            return ask.data
+
+    # ------------------------------------------------------------------ fetching a file
+    def _headers(self, url: str, referer: str) -> dict[str, str]:
+        """What goes with a request: who's asking, the page it came from, and — **only to the site itself, only
+        over https** — the login."""
+        h = dict(H.HEAD)
+        if referer and H.is_site(referer):
+            h["Referer"] = referer
+        if self.creds and H.is_site(url) and url.lower().startswith("https://"):
+            token = base64.b64encode(f"{self.creds[0]}:{self.creds[1]}".encode("utf-8")).decode("ascii")
+            h["Authorization"] = "Basic " + token
+        return h
+
+    def _get(self, url: str, folder: str, name: str, referer: str, note=None) -> tuple[str | None, str]:
+        """`url` into `folder` under `name` → (path, "") or (None, why). Directly (resumable, checked), and by the
+        browser's own download when the site won't give it that way."""
+        if self.closed or self.stopping:
+            return None, "stopped"
+        if self.SECURE and url.lower().startswith("http://") and H.is_site(url):
+            url = "https://" + url[7:]                       # (the login never goes in the clear)
+        path = os.path.join(folder, name)
+        last = [0.0]
+
+        def progress(have: int, total: int | None) -> None:
+            if note is not None and time.monotonic() - last[0] > 0.5:
+                last[0] = time.monotonic()
+                note(have, total)
+
+        got, why = net_fetch.fetch_to_file(url, self._headers(url, referer), path, limit=900, attempts=3,
+                                           stop=lambda: self.closed or self.stopping, progress=progress)
+        if got:
+            return got, ""
+        if why == "stopped" or self.closed or self.stopping:
+            return None, "stopped"
+        if why.startswith(("HTTP 401", "HTTP 403")) or "page" in why:
+            got2, why2 = self._fetch_browser(url, folder, name)
+            if got2:
+                return got2, ""
+            return None, f"{why}; by the browser: {why2}"
+        return None, why
+
+    def _begin_download(self, job) -> None:
+        if self.closed:
+            job.why = "the window was closed"
+            job.done.set()
+            return
+        _WAITING.append(job)
+        self.reader.download(QUrl(job.url), job.name)
+
+    def _cancel_download(self, job) -> None:
+        if job in _WAITING:
+            _WAITING.remove(job)
+        if job.request is not None and not job.request.isFinished():
+            job.request.cancel()
+        job.why = job.why or "stopped"
+        job.done.set()
+
+    def _fetch_browser(self, url: str, folder: str, name: str) -> tuple[str | None, str]:
+        """By the browser's own download (its sign-in, its cookies) → (path, "") or (None, why)."""
+        job = fx._Job(url, folder, name, owner=self)
+        with self._start_gate:                             # one download is *begun* at a time (see _on_download)
+            self.bridge.call.emit(self._begin_download, job)
+            asked = time.monotonic()
+            while not job.started and not job.done.is_set():
+                if self.closed or self.stopping or time.monotonic() - asked > fx.NO_START_S:
+                    self.bridge.call.emit(self._cancel_download, job)
+                    job.done.wait(10)
+                    return None, "stopped" if (self.closed or self.stopping) else "the browser didn't download it"
+                time.sleep(0.05)
+        while not job.done.wait(0.5):
+            if self.closed or self.stopping or time.monotonic() - job.moved > fx.STALL_S:
+                self.bridge.call.emit(self._cancel_download, job)
+                job.done.wait(10)
+                return None, "stopped" if (self.closed or self.stopping) else "the download stalled"
+        if not job.path:
+            return None, job.why or "it couldn't be downloaded"
+        wrong = W.looks_whole(job.path)
+        if wrong:
+            try:
+                os.remove(job.path)
+            except OSError:
+                pass
+            return None, wrong
+        return job.path, ""
+
+    # ------------------------------------------------------------------ the three buttons
+    def download_this(self) -> None:
+        if self.here is not None:
+            self._start([self.here], follow="", again=True)
+
+    def download_selected(self) -> None:
+        keys = {it.data(KEY) for it in self.list.selectedItems()}
+        self._start([u for u in self.updates if u.key in keys], follow="", again=True)
+
+    def download_all(self) -> None:
+        listed = [u for u in self.updates if self.here is None or u.key != self.here.key]
+        self._start(listed, follow=self.listing_next)
+
+    def _start(self, updates: list[H.Update], follow: str, again: bool = False) -> None:
+        if self.running or not (updates or follow):
+            return
+        if not self.creds:
+            self._say("Sign in first — the members' area asks for your username and password (or use Login…).")
+            return
+        tool_path = sc.find_exiftool()
+        if not tool_path:
+            self._log("ExifTool isn't installed (brew install exiftool): files get their post date as their file "
+                      "dates, and tags in Photo Browser, but nothing is written inside them.")
+        self.running, self.stopping = True, False
+        self.record = H.Record(self.folder)
+        self._buttons()
+        want = (self.videos_box.isChecked(), self.photos_box.isChecked())
+        threading.Thread(target=self._run, args=(list(updates), follow, tool_path, again, want), daemon=True,
+                         name="hotwiferio").start()
+
+    def stop(self) -> None:
+        self.stopping = True
+        self._say("Stopping…")
+
+    # ------------------------------------------------------------------ the run (a worker thread)
+    def _run(self, updates: list[H.Update], follow: str, tool_path, again: bool, want: tuple[bool, bool]) -> None:
+        emit = self.bridge.call.emit
+        tool = sc.ExifSession(tool_path) if tool_path else None
+        totals = {"updates": 0, "files": 0, "skipped": 0, "failed": 0, "bytes": 0}
+        try:
+            seen = {u.key for u in updates}
+            pages = 0
+            nxt = follow
+            while nxt and not (self.stopping or self.closed) and pages < H.MOST_PAGES:
+                pages += 1
+                page = self._read(nxt)
+                if not page:
+                    emit(self._log, f"A listing page couldn't be read: {nxt}")
+                    break
+                more, nxt2 = H.read_listing(page)
+                fresh = [u for u in more if u.key not in seen]
+                seen.update(u.key for u in fresh)
+                updates.extend(fresh)
+                emit(self._say, f"Listing updates — {len(updates):,} so far (page {pages + 1:,})…")
+                if not fresh:
+                    break                                   # a page with nothing new: the end
+                nxt = nxt2
+            emit(lambda n: (self.bar.setRange(0, max(1, n)), self.bar.setValue(0)), len(updates))
+            for i, u in enumerate(updates):
+                if self.stopping or self.closed:
+                    break
+                if self.record.done(u) and not again:
+                    totals["skipped"] += 1
+                else:
+                    emit(self._say, f"{i + 1:,} of {len(updates):,} — {u.title or u.key}")
+                    self._take(u, tool, totals, again, want)
+                emit(self.bar.setValue, i + 1)
+        except Exception as e:  # noqa: BLE001 — whatever went wrong is said; the window is never left "running"
+            emit(self._log, f"The run stopped: {e or type(e).__name__}")
+        finally:
+            if tool is not None:
+                tool.close()
+            emit(self._finished, totals)
+
+    def _finished(self, t: dict) -> None:
+        self.running = False
+        bits = [f"{t['files']:,} file{'s' if t['files'] != 1 else ''} from {t['updates']:,} "
+                f"update{'s' if t['updates'] != 1 else ''}"]
+        if t["bytes"]:
+            bits.append(f"{t['bytes'] / 1e9:,.1f} GB" if t["bytes"] >= 1e9 else
+                        f"{t['bytes'] / 1e6:,.1f} MB" if t["bytes"] >= 1e5 else f"{t['bytes'] / 1e3:,.0f} KB")
+        if t["skipped"]:
+            bits.append(f"{t['skipped']:,} already here")
+        if t["failed"]:
+            bits.append(f"{t['failed']:,} with something that couldn't be downloaded (see below)")
+        self._say(("Stopped — " if self.stopping else "Done — ") + ", ".join(bits) + ".")
+        self.stopping = False
+        sc.empty_dir(self._tmp)                             # (nothing of a run is left on the Mac)
+        if not self.closed:
+            self._fill(force=True)
+            self.read_page()
+
+    def _settle(self, path: str, u: H.Update, tool) -> None:
+        """A downloaded file given the update's metadata (before it goes onto the drive): its post date, unless it
+        has a date of its own, then the caption, title and keywords."""
+        with self._exif_lock:
+            try:
+                sc.apply_date(path, u.date, tool)
+            except Exception:  # noqa: BLE001 — metadata that couldn't be written doesn't lose the file
+                pass
+            try:
+                H.describe(path, u, tool)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _take(self, u: H.Update, tool, totals: dict, again: bool, want: tuple[bool, bool]) -> None:
+        """One update: its page (and its other pages) read, its best video and its photos downloaded, given their
+        metadata and put into its folder."""
+        emit = self.bridge.call.emit
+        page = self._read(u.url)
+        if not page:
+            if not (self.stopping or self.closed):
+                totals["failed"] += 1
+                emit(self._log, f"✗ {u.title or u.url}: its page couldn't be read")
+            return
+        if H.looks_signed_out(page) and not H.members(page.get("url") or ""):
+            emit(self._log, f"✗ {u.title or u.url}: the page is the public tour — sign in to the members' area")
+            totals["failed"] += 1
+            return
+        own = H.own_update(page) or u
+        # what the listing said of it fills what its own page doesn't
+        own.title = own.title or u.title
+        own.date = own.date or u.date
+        own.caption = own.caption if len(own.caption) >= len(u.caption) else u.caption
+        own.tags = own.tags or u.tags
+        own.setid = own.setid or u.setid
+        own.url = u.url if u.url else own.url
+        videos, zips, photos = H.candidates(page)
+        for extra in H.related(page, own):
+            if self.stopping or self.closed:
+                return
+            p2 = self._read(extra)
+            if not p2:
+                continue
+            v2, z2, ph2 = H.candidates(p2)
+            videos += v2
+            zips += z2
+            more_tags = (H.own_update(p2) or H.Update("")).tags
+            own.tags = own.tags or more_tags
+            gallery = [p2]
+            n = 0
+            while ph2 and not z2 and (nxt := H.gallery_next(gallery[-1])) and n < H.MOST_PHOTO_PAGES \
+                    and not (self.stopping or self.closed):
+                n += 1
+                p3 = self._read(nxt)
+                if not p3:
+                    break
+                gallery.append(p3)
+                ph2 += H.candidates(p3)[2]
+            photos += [x for x in ph2 if x not in photos]
+        want_video, want_photos = want
+        best_videos = H.best(videos) if want_video else []
+        best_zips = H.best(zips) if want_photos else []
+        loose = photos if want_photos and not best_zips else []
+        if not (best_videos or best_zips or loose):
+            self.last_failed = page
+            totals["failed"] += 1
+            emit(self._log, f"✗ {own.title or own.url}: nothing to download was found on its page — are you signed "
+                            "in? (Save Page Report… shows what the page held)")
+            return
+        folder = Path(self.folder) / own.folder_name()
+        kept = self.record.files(own)
+        if self.record.done(own) and kept and all((folder / n).exists() for n in kept):
+            totals["skipped"] += 1                          # (asked for again, and every file is still there)
+            emit(self._log, f"✓ {own.title or own.key}: already here, every file")
+            return
+        before = set() if again else set(kept)
+        work = tempfile.mkdtemp(prefix="update-", dir=self._tmp)
+        placed: list[str] = []
+        failed: list[str] = []
+        lock = threading.Lock()
+        sizes = {"bytes": 0}
+
+        def put(f: str, name: str) -> None:
+            if name in before or (folder / name).exists():
+                return
+            self._settle(f, own, tool)
+            try:
+                size = os.path.getsize(f)
+            except OSError:
+                size = 0
+            dest = social.place(f, folder, name)
+            if dest:
+                with lock:
+                    placed.append(dest)
+                    sizes["bytes"] += size
+
+        def one_video(i: int, c: H.Cand) -> None:
+            ext = c.ext if c.ext in H.VIDEO_EXT else ".mp4"
+            stem = own.folder_name() + (f" - Part {i + 1}" if len(best_videos) > 1 else "")
+            name = H.clean(stem, "Video", 180) + ext
+            if name in before or (folder / name).exists():
+                return
+            emit(self._say, f"{own.title} — video{f' {i + 1}' if len(best_videos) > 1 else ''}: "
+                            f"{H.clean(c.label, '', 60) or H.file_name(c.url, '')}…")
+
+            def note(have: int, total: int | None, title=own.title) -> None:
+                emit(self._say, f"{title} — video {have / 1e6:,.0f} MB" + (f" of {total / 1e6:,.0f} MB" if total else ""))
+
+            got, why = self._get(c.url, work, name, own.url, note)
+            if not got:
+                failed.append(f"video ({why})")
+                return
+            if W.kind_of_file(got) not in ("video", ""):
+                failed.append("video (what came down wasn't a video)")
+                return
+            put(got, name)
+
+        def one_zip(i: int, c: H.Cand) -> None:
+            emit(self._say, f"{own.title} — photos zip{f' {i + 1}' if len(best_zips) > 1 else ''}…")
+            got, why = self._get(c.url, work, f"photos-{i + 1}.zip", own.url,
+                                 lambda have, total: emit(self._say, f"{own.title} — zip {have / 1e6:,.0f} MB" +
+                                                          (f" of {total / 1e6:,.0f} MB" if total else "")))
+            if not got:
+                failed.append(f"zip ({why})")
+                return
+            inner = os.path.join(work, f"unpacked-{i + 1}")
+            os.makedirs(inner, exist_ok=True)
+            try:
+                kind = W.kind_of_file(got)
+                if kind in ("image", "video"):                # (a "zip" link that was one file)
+                    single = os.path.join(inner, H.file_name(c.url, f"photo-{i + 1}.jpg"))
+                    os.replace(got, single)
+                    files = [single]
+                else:
+                    files = W.unpack(got, inner)
+            except (OSError, ValueError, W.zipfile.BadZipFile) as e:
+                failed.append(f"zip (couldn't be opened: {e})")
+                return
+            finally:
+                try:
+                    if os.path.exists(got):
+                        os.remove(got)                        # the zip is deleted once it's unpacked
+                except OSError:
+                    pass
+            for f in sorted(files, key=lambda p: H._natural(os.path.basename(p))):
+                if self.stopping or self.closed:
+                    return
+                put(f, os.path.basename(f))
+
+        def one_photo(url: str) -> None:
+            name = H.file_name(url, "")
+            if not name or name in before or (folder / name).exists():
+                return
+            got, why = self._get(url, work, name, own.url)
+            if not got:
+                failed.append(f"{name} ({why})")
+                return
+            put(got, name)
+
+        try:
+            with ThreadPoolExecutor(max_workers=LANES) as pool:
+                jobs = [pool.submit(one_video, i, c) for i, c in enumerate(best_videos)]
+                jobs += [pool.submit(one_zip, i, c) for i, c in enumerate(best_zips)]
+                jobs += [pool.submit(one_photo, x) for x in loose]
+                for j in jobs:
+                    try:
+                        j.result()
+                    except Exception as e:  # noqa: BLE001 — one file's trouble doesn't lose the others
+                        failed.append(f"{type(e).__name__}: {e}")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        stopped = self.stopping or self.closed
+        complete = not failed and not stopped
+        with self._record_lock:
+            self.record.note(own, str(folder), [os.path.basename(p) for p in placed], complete, failed)
+            try:
+                self.record.save()
+            except OSError as e:
+                emit(self._log, f"  The record couldn't be saved: {e}")
+        totals["updates"] += 1 if placed else 0
+        totals["files"] += len(placed)
+        totals["bytes"] += sizes["bytes"]
+        if failed and not stopped:
+            totals["failed"] += 1
+        what = []
+        if best_videos:
+            what.append("best video: " + (H.clean(best_videos[0].label, "", 50) or H.file_name(best_videos[0].url, "?")))
+        if best_zips:
+            what.append(f"{len(best_zips)} zip{'s' if len(best_zips) != 1 else ''}")
+        elif loose:
+            what.append(f"{len(loose):,} photo link{'s' if len(loose) != 1 else ''}")
+        emit(self._log, ("✓ " if not failed else "• ") + f"{own.title or own.key}: {len(placed):,} file"
+                        f"{'s' if len(placed) != 1 else ''}" + (f" ({'; '.join(what)})" if what else "") +
+                        ("" if placed or failed else " — already here"))
+        for f in failed[:6]:
+            emit(self._log, f"    couldn't download {f}")
+        if placed:
+            emit(self._placed, (str(folder), placed, ["hotwiferio", *own.tags]))
+
+    def _placed(self, got) -> None:
+        folder, files, tags = got
+        if self.tags is not None:
+            try:
+                self.tags.add(files, list(dict.fromkeys(t for t in tags if t)))
+            except OSError as e:
+                self._log(f"  The files couldn't be tagged: {e}")
+        self.finished.emit(folder, files)
+
+    # ------------------------------------------------------------------ closing
+    def _drop_tmp(self) -> None:
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt override
+        self.closed = True
+        self.stopping = True
+        for job in list(_WAITING):
+            if getattr(job, "owner", None) is self:
+                self._cancel_download(job)
+        if self._asking is not None:
+            self._asking.done.set()
+        if not self.running:
+            self._drop_tmp()
+        super().closeEvent(event)
+
+
+def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description="Download from HotWifeRio (your own membership)")
+    ap.add_argument("folder")
+    ap.add_argument("--start", default="")
+    args = ap.parse_args()
+    app = QApplication(sys.argv)
+    win = HotWifeRioWindow(args.folder, start=args.start)
+    win.show()
+    app.exec()
+
+
+if __name__ == "__main__":
+    main()
