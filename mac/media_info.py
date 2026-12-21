@@ -130,10 +130,15 @@ def _read_meta(f, a: int, b: int, out: dict) -> None:
     f.seek(a)
     head = f.read(12)
     start = a + 4 if head[8:12] == b"hdlr" and head[4:8] != b"hdlr" else a
-    items = _quicktime_items(f, start, b, (CREATION_KEY, LOCATION_KEY) + tuple(CAMERA_KEYS))
+    items = _quicktime_items(f, start, b, (CREATION_KEY, LOCATION_KEY) + tuple(CAMERA_KEYS) + tuple(TEXT_KEYS))
     for key, name in CAMERA_KEYS.items():           # which camera took it (media_types.py: selfies, recordings)
         if items.get(key):
             out[name] = items[key]
+    for key, name in TEXT_KEYS.items():             # caption and title (the QuickTime keys come first)
+        if items.get(key) and not out.get(name):
+            out[name] = items[key]
+    for name, text in _itunes_items(f, start, b).items():
+        out.setdefault(name, text)
     when = _parse_iso(items[CREATION_KEY]) if CREATION_KEY in items else None
     if when:
         out["created"] = when
@@ -148,6 +153,20 @@ def _read_udta(f, a: int, b: int, out: dict) -> None:
     for kind, ia, ib in _boxes(f, a, b):
         if kind == "meta":
             _read_meta(f, ia, ib, out)
+        elif kind in ("\xa9des", "\xa9cmt", "\xa9nam") and ib - ia > 4:   # text length (2), language (2), text
+            f.seek(ia)
+            n = struct.unpack(">H", f.read(2))[0]
+            f.read(2)
+            text = f.read(min(n, ib - ia - 4, 8192)).decode("utf-8", "replace").strip("\0 ").strip()
+            if text:
+                out.setdefault(ITUNES_TEXT[kind], text)
+        elif kind in ("dscp", "titl") and ib - ia > 6:         # 3GPP: version/flags (4), language (2), text
+            f.seek(ia + 6)
+            raw = f.read(min(ib - ia - 6, 8192))
+            text = (raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else
+                    raw.decode("utf-8", "replace")).strip("\0 ").strip()
+            if text:
+                out.setdefault("caption" if kind == "dscp" else "title", text)
         elif "place" in out:
             continue
         elif kind == "\xa9xyz" and ib - ia > 4:          # text length (2), language (2), text
@@ -265,6 +284,10 @@ CREATION_KEY = "com.apple.quicktime.creationdate"
 LOCATION_KEY = "com.apple.quicktime.location.ISO6709"
 CAMERA_KEYS = {"com.apple.quicktime.make": "make", "com.apple.quicktime.camera.lens_model": "lens",
                "com.apple.quicktime.camera.identifier": "camera_id"}
+# A video's caption and title, where AVFoundation's common keys (the iPhone's Info) find them: QuickTime keys, the
+# iTunes-style item list, and the older user-data text atoms — first found wins, in that order.
+TEXT_KEYS = {"com.apple.quicktime.description": "caption", "com.apple.quicktime.title": "title"}
+ITUNES_TEXT = {"desc": "caption", "ldes": "caption", "\xa9des": "caption", "\xa9cmt": "caption", "\xa9nam": "title"}
 
 
 def _quicktime_items(f, a: int, b: int, wanted: tuple[str, ...]) -> dict[str, str]:
@@ -290,6 +313,26 @@ def _quicktime_items(f, a: int, b: int, wanted: tuple[str, ...]) -> dict[str, st
         if data:
             f.seek(data[0] + 8)
             out[name] = f.read(max(0, min(data[1] - data[0] - 8, 4096))).decode("utf-8", "replace").strip()
+    return out
+
+
+def _itunes_items(f, a: int, b: int) -> dict[str, str]:
+    """Caption and title from an iTunes-style item list (`ilst` whose items are named atoms — `desc`, `©des`,
+    `©cmt`, `©nam` — each with a `data` box: type (4), locale (4), text)."""
+    ilst = _find(f, a, b, "ilst")
+    out: dict[str, str] = {}
+    if not ilst:
+        return out
+    for kind, ia, ib in _boxes(f, *ilst):
+        name = ITUNES_TEXT.get(kind)
+        if name is None or name in out:
+            continue
+        data = _find(f, ia, ib, "data")
+        if data:
+            f.seek(data[0] + 8)
+            text = f.read(max(0, min(data[1] - data[0] - 8, 8192))).decode("utf-8", "replace").strip("\0 ").strip()
+            if text:
+                out[name] = text
     return out
 
 
@@ -319,7 +362,7 @@ def _parse_iso(text: str) -> float | None:
 
 def video_info(path: str) -> dict:
     """{duration (s), width, height (as shown), rotation, fps, created (unix), place (lat, lng), make, lens,
-    camera_id} — whatever the file says; {}
+    camera_id, caption, title} — whatever the file says; {}
     for a file that isn't an MP4/MOV or can't be read."""
     if os.path.splitext(path)[1].lower() not in VIDEO_EXTS:
         return {}

@@ -1189,6 +1189,7 @@ def open_hotwiferio(folder: str, parent: QWidget | None = None) -> None:
     win = hotwiferio_downloader.HotWifeRioWindow(folder, tags=tag_store())
     win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     win.finished.connect(lambda _dest, files: files and tags_changed())
+    win.covered.connect(lambda _folder: covers_changed())
     win.destroyed.connect(lambda _=None, w=win: _HOTWIFERIO_WINDOWS.remove(w) if w in _HOTWIFERIO_WINDOWS else None)
     _HOTWIFERIO_WINDOWS.append(win)
     win.show()

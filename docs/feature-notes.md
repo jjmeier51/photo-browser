@@ -7505,6 +7505,33 @@ keywords inside the files; tags "hotwiferio" + the site's; Download This Update 
 run against the real members' area** — if an update reads as empty or the wrong file is picked, Save Page Report…
 (the page's links and words, nothing of the account) is what's needed.
 
+**Dec 21, later — scrolling, captions in the viewer, folder covers.** "The scrolling doesn't work on the in-app
+browser. I'm not seeing the caption downloaded or displayed in the video viewer's Info. Use the update's thumbnail
+from the site as the folder's thumbnail."
+- **Captions in the Mac viewer's Info**: `media_info.video_info` read no caption at all (only size, length, dates,
+  place) — so no video's caption ever showed. It now reads `caption` / `title` where AVFoundation's common keys find
+  them: QuickTime keys (`com.apple.quicktime.description` / `.title`), an iTunes-style `ilst` (`desc`, `ldes`,
+  `©des`, `©cmt`, `©nam` — `_itunes_items`), the user-data text atoms (`©des`, `©cmt`, `©nam`) and 3GPP's
+  `dscp` / `titl` (what ExifTool writes for `UserData:Description`). Info shows Title too when it differs. Each place
+  tested alone.
+- **The site's caption wins** (`describe`): a file's own caption was being kept — a video that came with an
+  encoder's or camera's description never got the update's. Now the update's words replace whatever the file
+  carried, unless the file already says them. **Download This Update / Selected on an update already here writes the
+  caption and tags again** on every file (and sets the cover) — how earlier downloads are brought up to date.
+- **Folder covers** (`_cover`): the update's picture is read off the page — the large picture a fancybox link round
+  its thumbnail names, else the largest of Elevated X's `src0_1x … src0_4x` (`thumbIn` in `HARVEST_JS`,
+  `Update.thumb`; a listing tile's carries over when the update's own page has none), downloaded with the login and
+  set as the folder's cover through `folder_covers.set` (so the iPhone shows it too, `folder-covers.json`) — never
+  over a cover someone chose (`chosen`). Download All gives updates downloaded before this their cover from the
+  listing's tile without reading their pages or fetching any file again. `covered` → `covers_changed()`.
+- **Scrolling**: not reproduced (the harvest every 2.5 s measures 3–9 ms even on a 300-tile page; the tour's age
+  popup is `display:none!important`). Two likely causes are covered: `SCROLL_FIX_JS` (a profile script, application
+  world, every frame) gives `overflow-y:auto` back to an `html` / `body` that switched scrolling off while the page is
+  taller than the window — tested on a page locked that way; and the browser gets its focus back after the sign-in
+  box (`_auth`). Save Page Report… now carries the page's scroll state (`scroll`: heights, position, overflow of
+  html/body, frames) — if it still won't scroll, that report says why.
+
+
 
 ---
 

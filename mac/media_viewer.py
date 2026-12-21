@@ -3140,6 +3140,8 @@ class MediaViewer(QWidget):
             row("Place", f"{lat:.5f}, {lng:.5f}", f"https://maps.apple.com/?ll={lat},{lng}&q=Photo")
         if meta.get("caption", "") != meta.get("ai_prompt", ""):
             row("Caption", meta.get("caption", ""))
+        if video and meta.get("title") and meta.get("title") != meta.get("caption"):
+            row("Title", meta["title"])
         # What Edit / Create with AI wrote into the file (either app): the model and the prompt it was made from
         row("AI Model", meta.get("ai_model", "") or ("AI-generated" if meta.get("ai") and not meta.get("ai_prompt") else ""))
         row("AI Prompt", meta.get("ai_prompt", ""))

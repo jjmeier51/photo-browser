@@ -70,8 +70,25 @@ HARVEST_JS = r"""
     }
     return out;
   }
+  function thumbIn(root){
+    // the update's picture: an Elevated X thumbnail keeps its sizes in src0_1x … src0_4x (set into src by script);
+    // a fancybox link round it names the large one
+    var imgs = root.querySelectorAll('img[id^="set-target-"], img[class*="update_thumb"], img.stdimage, img[class*="thumb"], img');
+    for (var i=0;i<imgs.length;i++){
+      var im=imgs[i], best='';
+      if (im.closest('nav, header, footer, [class*="logo"], [class*="banner"]')) continue;
+      var wrap = im.closest('a');
+      var wh = wrap ? (wrap.getAttribute('href')||'') : '';
+      if (/\.(jpe?g|png|webp)(\?|$)/i.test(wh)) best = wh;
+      if (!best) { for (var n=6;n>=1 && !best;n--) best = im.getAttribute('src0_'+n+'x') || ''; }
+      if (!best) best = im.getAttribute('data-src') || im.getAttribute('data-original') || im.getAttribute('src') || '';
+      if (best && !/^data:/i.test(best) && !/(logo|banner|icon|spacer|blank|button)/i.test(best)) return abs(best);
+    }
+    return '';
+  }
   function info(root){
-    return { title: first(root, ['.update_title','[class*="update_title"]','a.upmg','.title','h1','h2']),
+    return { thumb: root === document ? '' : thumbIn(root),
+             title: first(root, ['.update_title','[class*="update_title"]','a.upmg','.title','h1','h2']),
              date: first(root, ['.update_date','[class*="update_date"]','[class*="date"]']),
              desc: first(root, ['.update_description','[class*="update_description"]','.latest_update_description',
                                 '[class*="description"]']),
@@ -118,7 +135,11 @@ HARVEST_JS = r"""
     while ((mm=re.exec(c)) && scripts.length<200) scripts.push({href: abs(mm[1]), text: ''}); }
   return JSON.stringify({url: location.href, title: document.title, own: info(document), blocks: blocks,
                          links: links, options: options, media: media.concat(scripts), next: next,
-                         text: txt(document.body).slice(0, 600)});
+                         text: txt(document.body).slice(0, 600),
+                         scroll: (function(){ var se=document.scrollingElement||document.documentElement, b=document.body;
+                           function ov(el){ if(!el) return ''; var c=getComputedStyle(el); return c.overflowX+'/'+c.overflowY+' '+c.position+' '+c.height; }
+                           return {height: se.scrollHeight, view: innerHeight, at: se.scrollTop, html: ov(document.documentElement),
+                                   body: ov(b), frames: frames.length, framesets: document.getElementsByTagName('frameset').length}; })()});
 })()
 """
 
@@ -226,6 +247,7 @@ class Update:
     tags: list[str] = field(default_factory=list)
     setid: str = ""
     counts: str = ""
+    thumb: str = ""                           # the site's own picture for it (the folder's cover)
 
     @property
     def key(self) -> str:
@@ -279,7 +301,7 @@ def _update(d: dict, url: str = "") -> Update:
     desc = clean_caption(d.get("desc") or "")
     return Update(url=d.get("url") or url, title=title, date=parse_date(d.get("date") or ""),
                   caption=desc, tags=_tags(d.get("tags") or []), setid=str(d.get("setid") or "").strip(),
-                  counts=clean_caption(d.get("counts") or ""))
+                  counts=clean_caption(d.get("counts") or ""), thumb=d.get("thumb") or "")
 
 
 def read_listing(page: dict) -> tuple[list[Update], str]:
@@ -322,7 +344,32 @@ def own_update(page: dict) -> Update | None:
         u.title = clean_caption(re.sub(r"\s*[-|–].*$", "", page.get("title") or ""))
     if not u.tags:
         u.tags = _tags((page.get("own") or {}).get("tags") or [])
+    if not u.thumb:
+        u.thumb = next((b.get("thumb") for b in mine if b.get("thumb")), "")
     return u
+
+
+SCROLL_FIX_JS = r"""
+(function(){
+  // A page that turned its own scrolling off (an age gate's or a pop-up's overflow:hidden left behind) is given it
+  // back — only when there is more page than window, and only on the page itself (html / body).
+  function unlock(){
+    var se=document.scrollingElement||document.documentElement, b=document.body;
+    if (!b) return;
+    var tall = Math.max(se.scrollHeight, b.scrollHeight) > innerHeight + 20;
+    if (!tall) return;
+    [document.documentElement, b].forEach(function(el){
+      var c=getComputedStyle(el);
+      if (c.overflowY==='hidden' || c.overflowY==='clip') el.style.setProperty('overflow-y','auto','important');
+      if (el===b && c.position==='fixed') el.style.setProperty('position','static','important');
+      if (c.height===innerHeight+'px' && el===b && c.overflowY!=='visible') el.style.setProperty('height','auto','important');
+    });
+  }
+  addEventListener('load', unlock);
+  addEventListener('DOMContentLoaded', unlock);
+  var n=0, t=setInterval(function(){ unlock(); if (++n>20) clearInterval(t); }, 1500);
+})();
+"""
 
 
 # ----------------------------------------------------------------------------- which files are the best
@@ -507,6 +554,9 @@ class Record:
     def done(self, u: Update) -> bool:
         return bool((self.data["updates"].get(self.key_of(u)) or {}).get("complete"))
 
+    def folder_of(self, u: Update) -> str:
+        return str((self.data["updates"].get(self.key_of(u)) or {}).get("folder") or "")
+
     def files(self, u: Update) -> list[str]:
         return list((self.data["updates"].get(self.key_of(u)) or {}).get("files") or [])
 
@@ -538,8 +588,8 @@ class Record:
 # ----------------------------------------------------------------------------- written into the files
 
 def describe(path: str, u: Update, tool) -> list[str]:
-    """The update's caption, title and tags written into a file, where both apps read them — a caption the file
-    already has is left as it is. Photos: IPTC Caption-Abstract (JPEG/TIFF), EXIF ImageDescription, XMP
+    """The update's caption, title and tags written into a file, where both apps read them — over whatever caption
+    the file carried (the site's words are the caption; a file that already says them isn't written again). Photos: IPTC Caption-Abstract (JPEG/TIFF), EXIF ImageDescription, XMP
     description / title / subject; videos: the QuickTime description and title (AVFoundation's common keys) and
     XMP subject. Returns what was written ("caption", "title", "keywords")."""
     if tool is None:
@@ -552,15 +602,17 @@ def describe(path: str, u: Update, tool) -> list[str]:
     have = tool.run("-s3", "-m", "-q", "-f", "-EXIF:ImageDescription", "-IPTC:Caption-Abstract", "-XMP-dc:Description",
                     "-QuickTime:Description", "-XMP-dc:Title", "-QuickTime:Title", path)
     have_lines = [ln.strip() for ln in have.splitlines()]
-    has_caption = any(ln and ln != "-" for ln in have_lines[:4])
-    has_title = any(ln and ln != "-" for ln in have_lines[4:6])
+    text = caption or title
+    # the update's own words win over what a file carried (an encoder's or camera's leftover); a file that already
+    # says them (written before) isn't written again
+    has_caption = bool(text) and any(ln and ln != "-" and text.lower() in ln.lower() for ln in have_lines[:4])
+    has_title = any(ln and ln != "-" and ln.lower() == title.lower() for ln in have_lines[4:6]) if title else True
 
     def esc(s: str) -> str:
         return _html.escape(s, quote=False).replace("\n", "&#xa;")
 
     args: list[str] = []
     wrote: list[str] = []
-    text = caption or title
     if text and not has_caption:
         if video:
             args += [f"-Keys:Description={esc(text)}", f"-ItemList:Description={esc(text)}",
@@ -608,7 +660,7 @@ def report(page: dict | None) -> dict:
            "photos": p[:40], "photos_total": len(p),
            "options": (page.get("options") or [])[:120], "media": (page.get("media") or [])[:60],
            "links": [{"href": x.get("href"), "text": x.get("text")} for x in (page.get("links") or [])][:600],
-           "text": page.get("text")}
+           "text": page.get("text"), "scroll": page.get("scroll")}
     own = own_update(page)
     if own is not None:
         out["update"] = asdict(own) | {"key": own.key}

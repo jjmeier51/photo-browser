@@ -20,7 +20,7 @@ read too.
 
 **Metadata** — like the iPhone's browser, and more: every file gets the update's **post date** (a photo's own EXIF
 date is kept; one without gets the post date; created + modified dates follow), its **caption** (the description,
-else the title — written where both apps read one, never over a caption the file has) and title, and its **tags**
+else the title — written where both apps read one, over anything the file carried) and title, and its **tags**
 (the site's, plus "hotwiferio") as Photo Browser tags and as keywords inside the file.
 
 **Where**: `<folder>/<YYYY-MM-DD> <Title>/`, the video named like the folder, the photos under their own names.
@@ -56,7 +56,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDial
                                QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
                                QVBoxLayout, QWidget)
-from PySide6.QtWebEngineCore import QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile  # noqa: E402
+from PySide6.QtWebEngineCore import (QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile,  # noqa: E402
+                                     QWebEngineScript)
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 
 import app_identity  # noqa: E402
@@ -101,6 +102,13 @@ def profile() -> QWebEngineProfile:
     if _PROFILE is None:
         _PROFILE = QWebEngineProfile("hotwiferio", QApplication.instance())
         _PROFILE.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        script = QWebEngineScript()                       # a page that switched its own scrolling off gets it back
+        script.setName("photobrowser-scroll")
+        script.setSourceCode(H.SCROLL_FIX_JS)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+        script.setRunsOnSubFrames(True)
+        _PROFILE.scripts().insert(script)
         _PROFILE.setHttpCacheMaximumSize(128 * 1024 * 1024)
         _PROFILE.downloadRequested.connect(_on_download)
     return _PROFILE
@@ -217,6 +225,7 @@ class _Ask:
 
 class HotWifeRioWindow(QMainWindow):
     finished = Signal(str, list)              # (the folder, the files written) after each update
+    covered = Signal(str)                     # a folder given the site's picture as its cover
     SECURE = True                             # the site's own addresses are fetched over https (only a test says not)
 
     def __init__(self, folder: str, start: str = "", tags=None, parent=None) -> None:
@@ -407,7 +416,11 @@ class HotWifeRioWindow(QMainWindow):
             auth.setPassword(self.creds[1])
             return
         box = LoginBox(host, auth.realm(), self.creds[0] if self.creds else "", failed=failed, parent=self)
-        if box.exec() != QDialog.DialogCode.Accepted or not box.user.text().strip():
+        answered = box.exec() == QDialog.DialogCode.Accepted
+        # the browser gets its keyboard and scrolling back once the box has gone (a box shown from inside the
+        # browser's own sign-in request can otherwise leave it without them)
+        QTimer.singleShot(0, lambda: (self.activateWindow(), self.view.setFocus()))
+        if not answered or not box.user.text().strip():
             return                                        # (left unanswered: the request is cancelled)
         user, password = box.user.text().strip(), box.password.text()
         auth.setUser(user)
@@ -747,6 +760,9 @@ class HotWifeRioWindow(QMainWindow):
                     break
                 if self.record.done(u) and not again:
                     totals["skipped"] += 1
+                    where = self.record.folder_of(u)          # (taken before this cover was: given it now)
+                    if where and u.thumb:
+                        self._cover(Path(where), u)
                 else:
                     emit(self._say, f"{i + 1:,} of {len(updates):,} — {u.title or u.key}")
                     self._take(u, tool, totals, again, want)
@@ -810,6 +826,7 @@ class HotWifeRioWindow(QMainWindow):
         own.caption = own.caption if len(own.caption) >= len(u.caption) else u.caption
         own.tags = own.tags or u.tags
         own.setid = own.setid or u.setid
+        own.thumb = own.thumb or u.thumb
         own.url = u.url if u.url else own.url
         videos, zips, photos = H.candidates(page)
         for extra in H.related(page, own):
@@ -847,8 +864,19 @@ class HotWifeRioWindow(QMainWindow):
         folder = Path(self.folder) / own.folder_name()
         kept = self.record.files(own)
         if self.record.done(own) and kept and all((folder / n).exists() for n in kept):
-            totals["skipped"] += 1                          # (asked for again, and every file is still there)
-            emit(self._log, f"✓ {own.title or own.key}: already here, every file")
+            totals["skipped"] += 1                          # (asked for again, and every file is still there:
+            for n in kept:                                  # its words and tags put on again, as they are now)
+                if self.stopping or self.closed:
+                    break
+                with self._exif_lock:
+                    try:
+                        H.describe(str(folder / n), own, tool)
+                    except Exception:  # noqa: BLE001
+                        pass
+            covered = self._cover(folder, own)
+            emit(self._log, f"✓ {own.title or own.key}: already here, every file — caption and tags written again" +
+                            (", cover set" if covered else ""))
+            emit(self._placed, (str(folder), [str(folder / n) for n in kept], ["hotwiferio", *own.tags]))
             return
         before = set() if again else set(kept)
         work = tempfile.mkdtemp(prefix="update-", dir=self._tmp)
@@ -971,8 +999,43 @@ class HotWifeRioWindow(QMainWindow):
                         ("" if placed or failed else " — already here"))
         for f in failed[:6]:
             emit(self._log, f"    couldn't download {f}")
+        if placed or folder.is_dir():
+            if self._cover(folder, own):
+                emit(self._log, "    cover: the site's picture")
         if placed:
             emit(self._placed, (str(folder), placed, ["hotwiferio", *own.tags]))
+
+    def _cover(self, folder: Path, u: H.Update) -> bool:
+        """The site's own picture of the update made its folder's cover (both apps) — unless the folder already has
+        one someone chose. A worker thread."""
+        if not u.thumb or not folder.is_dir() or self.closed:
+            return False
+        import folder_covers
+        covers = folder_covers.default()
+        try:
+            if covers.chosen(str(folder)):
+                return False
+        except Exception:  # noqa: BLE001 — a cover store that can't be read: try to set it anyway
+            pass
+        tmp = tempfile.mkdtemp(prefix="cover-", dir=self._tmp)
+        try:
+            ext = H.ext_of(u.thumb)
+            got, why = self._get(u.thumb, tmp, "cover" + (ext if ext in H.IMAGE_EXT else ".jpg"), u.url)
+            if not got:
+                self.bridge.call.emit(self._log, f"    the cover picture couldn't be downloaded ({why})")
+                return False
+            from PIL import Image, ImageOps
+            with Image.open(got) as im:
+                im.load()
+                pic = ImageOps.exif_transpose(im)
+            covers.set(str(folder), pic)
+        except Exception as e:  # noqa: BLE001 — a cover that can't be made doesn't stop anything
+            self.bridge.call.emit(self._log, f"    the cover couldn't be set ({e or type(e).__name__})")
+            return False
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        self.bridge.call.emit(self.covered.emit, str(folder))
+        return True
 
     def _placed(self, got) -> None:
         folder, files, tags = got
