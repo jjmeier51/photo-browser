@@ -62,7 +62,8 @@ def _rel(base: str, folder: str) -> str:
     return "" if rel == "." else unicodedata.normalize("NFC", rel)
 
 
-OPTIONS = ("videos_first", "highlight", "reviews")       # the keys in the file (each: {folder: stamp})
+OPTIONS = ("videos_first", "highlight", "reviews", "hidden")   # the keys in the file (each: {path: stamp});
+# "hidden" (Mac, Dec 21) is a file or folder hidden from the app — hidden_items.py; the iPhone keeps the key as it is
 
 
 class FolderOptions:
@@ -199,6 +200,29 @@ class FolderOptions:
         entries = {o: dict(v) for o, v in self._read(base).items()}
         entries[option][_rel(base, folder)] = stamp
         self._write(base, entries)
+
+    def set_many(self, option: str, paths, on: bool) -> int:
+        """`set` for many paths — one write of each drive's file. Raises OSError as `set` does."""
+        stamp = time.time() if on else -time.time()
+        by_base: dict[str | None, list[str]] = {}
+        for p in paths:
+            if p and os.path.isabs(p):
+                by_base.setdefault(self._base(os.path.dirname(os.path.abspath(p))), []).append(os.path.abspath(p))
+        n = 0
+        for base, group in by_base.items():
+            if base is None:
+                entries = self._local(option)
+                for p in group:
+                    entries[p] = stamp
+                self._save_local(entries, option)
+            else:
+                self._files.pop(base, None)
+                entries = {o: dict(v) for o, v in self._read(base).items()}
+                for p in group:
+                    entries[option][_rel(base, p)] = stamp
+                self._write(base, entries)
+            n += len(group)
+        return n
 
     def videos_first(self, folder: str) -> bool:
         return self.stamp("videos_first", folder) > 0

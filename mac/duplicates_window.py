@@ -1,6 +1,7 @@
 """The Find Duplicates window — the iPhone app's screen (`DuplicatesView`) on the Mac: groups of likely
 duplicates (duplicates.py finds them), each copy a tile; click the copies you don't want and Move them to the
-Trash together. Nothing goes without that button and its confirmation.
+Trash together — or **Hide** them: kept on the drive, out of sight in Photo Browser (hidden_items.py). Nothing goes
+to the Trash without that button and its confirmation.
 
 - **Groups** come strongest first — Exact (green), Visually similar (blue), Similar name (orange) — each with
   how many copies, the size, the dimensions and the file types. An exact group whose copies turn out byte for
@@ -64,6 +65,7 @@ class DupHooks:
     reveal: Callable[[str], None] | None = None
     changed: Callable[[], None] | None = None                # files went: the panes look again
     inherit: Callable[[str, list[str]], None] | None = None  # (kept copy, copies going): tags and labels move over
+    hide: Callable[[list[str]], int] | None = None           # hidden from the app, kept on the drive (hidden_items.py)
 
 
 def human(n: float) -> str:
@@ -372,6 +374,7 @@ class Card(QFrame):
 class _Bridge(QObject):
     progress = Signal(str, int, int)
     scanned = Signal(object)                        # the groups
+    early = Signal(object)                          # the exact groups, before the look-alikes are known
     identical = Signal(object)                      # a group whose Identical check finished
     dated = Signal(object)                          # ({path: date}, {path: (width, height)})
 
@@ -413,6 +416,8 @@ class DuplicatesWindow(QWidget):
         self.bridge = _Bridge()
         self.bridge.progress.connect(self._progress)
         self.bridge.scanned.connect(self._scanned)
+        self.bridge.early.connect(self._early)
+        self.gone: set[str] = set()                 # trashed or hidden while a look was under way
         self.bridge.identical.connect(self._identical)
         self.bridge.dated.connect(self._dated)
         if hooks.thumbs_ready is not None:
@@ -425,7 +430,26 @@ class DuplicatesWindow(QWidget):
                             else f"Find Duplicates — {len(self.folders)} folders")
         self.resize(980, 760)
         self._build()
+        self._show_last()
         QTimer.singleShot(0, self.rescan)
+
+    def _look_options(self) -> dict:
+        return {"subfolders": self.recursive, "frames": self.exclude_frames, "all": self.all_files,
+                "strict": self.strictness}
+
+    def _show_last(self) -> None:
+        """The last look at these folders (duplicates.last_look), shown the moment the window opens — a big
+        folder's look takes a while — and replaced by the fresh one when it's done."""
+        got = D.last_look(self.folders, self._look_options())
+        if not got or not got[1]:
+            return
+        at, groups = got
+        self.groups = groups
+        self._render()
+        mins = max(0, int((time.time() - at) / 60))
+        self.last_said = ("from the last look " + ("just now" if mins < 1 else f"{mins:,} min ago" if mins < 120
+                                                   else f"{mins // 60:,} hours ago" if mins < 2880
+                                                   else f"{mins // 1440:,} days ago"))
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
@@ -573,10 +597,15 @@ class DuplicatesWindow(QWidget):
         self.extra_btn.setMenu(self.extra_menu)
         self.clear_btn = QPushButton("Deselect All")
         self.clear_btn.clicked.connect(lambda: self.set_selected(list(self.selected), False))
+        self.hide_btn = QPushButton("Hide")
+        self.hide_btn.setToolTip("Keep the ticked copies on the drive, out of sight in Photo Browser — nothing is "
+                                 "deleted. Sidebar ▸ Hidden Items shows them again (⌘Z in the main window too).")
+        self.hide_btn.clicked.connect(self.hide)
+        self.hide_btn.setVisible(self.hooks.hide is not None)
         self.trash_btn = QPushButton("Move to Trash")
         self.trash_btn.setObjectName("Primary")
         self.trash_btn.clicked.connect(self.trash)
-        for b in (self.extra_btn, self.clear_btn, self.trash_btn):
+        for b in (self.extra_btn, self.clear_btn, self.hide_btn, self.trash_btn):
             bh.addWidget(b)
         v.addWidget(bar)
         self._update_counts()
@@ -643,6 +672,8 @@ class DuplicatesWindow(QWidget):
             return
         self.stop = threading.Event()
         self.scanning = True
+        self.gone = set()
+        self.early_shown = False
         self.rescan_btn.setEnabled(False)
         self.stop_btn.setVisible(True)
         self.bar.setVisible(True)
@@ -654,18 +685,36 @@ class DuplicatesWindow(QWidget):
 
         def work() -> None:
             groups = D.scan(folder, recursive, frames, nd, progress=self.bridge.progress.emit, stop=stop,
-                            threshold=threshold, all_files=all_files)
+                            threshold=threshold, all_files=all_files, early=self.bridge.early.emit)
             self.bridge.scanned.emit(None if stop.is_set() else groups)
         threading.Thread(target=work, daemon=True).start()
 
+    def _early(self, groups) -> None:
+        """The exact matches, while the photos are still being compared: shown at once, to work through (a
+        first look at a big folder spends most of its time on the look-alikes). The full list replaces them,
+        keeping what's ticked."""
+        if not self.scanning or groups is None:
+            return
+        groups = [g2 for g in groups if (g2 := g.without(self.gone)) is not None]
+        if not groups:
+            return
+        self.early_shown = True
+        self.groups = groups
+        self.shown = PAGE
+        self._render()
+
     def _progress(self, stage: str, done: int, total: int) -> None:
+        lead = (f"{len(self.groups):,} exact group{'s' if len(self.groups) != 1 else ''} shown — "
+                if self.early_shown else
+                f"{len(self.groups):,} group{'s' if len(self.groups) != 1 else ''} shown {self.last_said} — looking "
+                "again: " if self.groups and getattr(self, "last_said", "") else "")
         if total:
             self.bar.setRange(0, total)
             self.bar.setValue(done)
-            self.status.setText(f"{stage}… {done:,} of {total:,}")
+            self.status.setText(f"{lead}{stage}… {done:,} of {total:,}")
         else:
             self.bar.setRange(0, 0)
-            self.status.setText(f"{stage}…")
+            self.status.setText(f"{lead}{stage}…")
 
     def _scanned(self, groups) -> None:
         self.scanning = False
@@ -673,9 +722,14 @@ class DuplicatesWindow(QWidget):
         self.stop_btn.setVisible(False)
         self.bar.setVisible(False)
         if groups is None:
-            self.status.setText("Stopped." + (" Showing the last look." if self.groups else ""))
+            self.status.setText("Stopped." + (" Showing the exact matches found so far." if self.early_shown else
+                                              " Showing the last look." if self.groups else ""))
             return
+        groups = [g2 for g in groups if (g2 := g.without(self.gone)) is not None]   # (what went meanwhile)
         self.groups = groups
+        self.last_said = ""
+        options, folders = self._look_options(), list(self.folders)
+        threading.Thread(target=lambda: D.keep_last(folders, options, groups), daemon=True).start()
         self.scanned_at = time.time()
         files = {p for g in groups for p in g.paths}
         self.selected &= files
@@ -806,8 +860,11 @@ class DuplicatesWindow(QWidget):
             except OSError:
                 pass
         self.summary.setText(f"{n:,} selected · {human(size)} would be freed" if n else
-                             "Click the copies you don't want, then Move to Trash. Double-click to look closely.")
+                             "Click the copies you don't want, then Hide them or Move them to the Trash. "
+                             "Double-click to look closely.")
         self.trash_btn.setText(f"Move {n:,} to Trash" if n else "Move to Trash")
+        self.hide_btn.setText(f"Hide {n:,}" if n else "Hide")
+        self.hide_btn.setEnabled(n > 0 and self.hooks.hide is not None)
         self.trash_btn.setEnabled(n > 0 and self.hooks.trash is not None)
         self.clear_btn.setEnabled(n > 0)
         self.extra_acts["identical"].setEnabled(any(g.identical for g in self.groups))
@@ -945,6 +1002,7 @@ class DuplicatesWindow(QWidget):
                     except OSError:
                         pass
         moved = set(self.hooks.trash(paths))
+        self.gone |= moved
         self.selected -= moved
         self.groups = [g2 for g in self.groups if (g2 := g.without(moved)) is not None]
         self._render()
@@ -953,6 +1011,37 @@ class DuplicatesWindow(QWidget):
                             (f" {failed:,} couldn't be moved." if failed else "") +
                             (f" {len(orphaned):,} left alone: {'they' if len(orphaned) != 1 else 'it'} or the copy that "
                              "was to stay changed since this was looked at — look again (Rescan)." if orphaned else ""))
+        if self.hooks.changed is not None:
+            self.hooks.changed()
+
+    def hide(self) -> None:
+        """The gentle choice: the ticked copies stay on the drive, hidden from Photo Browser (hidden_items.py) —
+        no asking, as nothing is lost: sidebar ▸ Hidden Items, View ▸ Show Hidden Items or ⌘Z bring them back."""
+        if not self.selected or self.hooks.hide is None:
+            return
+        paths = sorted(self.selected)
+        lost = [g for g in self.groups if set(g.paths) <= self.selected]
+        if lost:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Question)
+            box.setWindowTitle("Hide")
+            box.setText(f"Every copy in {len(lost):,} group{'s' if len(lost) != 1 else ''} is ticked.")
+            box.setInformativeText("Hidden, they'd all be out of sight in Photo Browser — still on the drive, and "
+                                   "sidebar ▸ Hidden Items shows them again.")
+            go = box.addButton("Hide Them All", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.exec()
+            if box.clickedButton() is not go:
+                return
+        n = self.hooks.hide(paths)
+        hidden = set(paths) if n else set()
+        self.gone |= hidden
+        self.selected -= hidden
+        self.groups = [g2 for g in self.groups if (g2 := g.without(hidden)) is not None]
+        self._render()
+        self.status.setText(f"Hid {len(hidden):,} cop{'ies' if len(hidden) != 1 else 'y'} from Photo Browser — still "
+                            "on the drive. Sidebar ▸ Hidden Items shows them; ⌘Z in the main window takes it back."
+                            if hidden else "Nothing was hidden — the drive's record couldn't be written.")
         if self.hooks.changed is not None:
             self.hooks.changed()
 

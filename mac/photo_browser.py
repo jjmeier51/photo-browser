@@ -52,6 +52,7 @@ import tempfile
 import threading
 
 import hdr_videos
+import hidden_items
 import time
 import unicodedata
 import zlib
@@ -543,6 +544,14 @@ def glyph(name: str, color: str | None = None, size: int = 16) -> QIcon:
         path.cubicTo(s * 0.8, s * 0.14, s * 0.82, s * 0.56, s * 0.5, s * 0.9)
         p.drawPath(path)
         p.drawEllipse(QPointF(s * 0.5, s * 0.4), s * 0.1, s * 0.1)
+    elif name == "eye":                                    # an eye, struck through: hidden from the app
+        path = QPainterPath()
+        path.moveTo(s * 0.1, s * 0.5)
+        path.quadTo(s * 0.5, s * 0.1, s * 0.9, s * 0.5)
+        path.quadTo(s * 0.5, s * 0.9, s * 0.1, s * 0.5)
+        p.drawPath(path)
+        p.drawEllipse(QPointF(s * 0.5, s * 0.5), s * 0.12, s * 0.12)
+        p.drawLine(QPointF(s * 0.18, s * 0.82), QPointF(s * 0.82, s * 0.18))
     elif name == "person":                                 # head and shoulders
         p.drawEllipse(QPointF(s * 0.5, s * 0.34), s * 0.17, s * 0.17)
         path = QPainterPath()
@@ -4749,6 +4758,18 @@ class Collection:
 COLLECTIONS: dict[str, Collection] = {}
 
 
+def app_hidden_changed() -> None:
+    """Items were hidden or shown again: every pane filters its listing again (and a Hidden Items listing is read
+    again)."""
+    app = QApplication.instance()
+    for w in (app.topLevelWidgets() if app else []):
+        if isinstance(w, MainWindow):
+            for pane in (w.src, w.dst):
+                pane.model.invalidateFilter()
+                if pane.location.startswith(HIDDEN):
+                    pane.refresh()
+
+
 def collection_of(location: str) -> "tuple[Collection, str] | None":
     for prefix, c in COLLECTIONS.items():
         if location.startswith(prefix):
@@ -4847,6 +4868,17 @@ COLLECTIONS[HDR] = Collection(
     status=lambda arg, n: f"{n:,} HDR video{'s' if n != 1 else ''}" + (f" in {os.path.basename(arg)}" if arg else ""),
     empty=lambda arg: ("No HDR Videos Here", "None of the videos here is HDR — or the drive they're on isn't "
                                              "connected now. Right-click HDR Videos in the sidebar to look again."))
+
+HIDDEN = app_identity.URL + "hidden/"               # every item hidden from the app (hidden_items.py)
+
+COLLECTIONS[HIDDEN] = Collection(
+    title=lambda _arg: "Hidden Items",
+    paths=lambda _arg: hidden_items.all_hidden([str(v) for v in external_volumes()]), icon="eye",
+    tip=lambda _arg: ("Files and folders hidden from Photo Browser — still on the drive. Select some and "
+                      "right-click ▸ Show in Photo Browser to have them listed again"),
+    status=lambda _arg, n: f"{n:,} hidden item{'s' if n != 1 else ''}",
+    empty=lambda _arg: ("Nothing Hidden", "Items hidden from Photo Browser (right-click ▸ Hide from Photo Browser, "
+                                          "or Hide in Find Duplicates) are listed here, to show again."))
 
 COLLECTIONS[PERSON] = Collection(
     title=_person_name, paths=_person_paths, icon="person",
@@ -5044,6 +5076,8 @@ class PaneModel(QSortFilterProxyModel):
         self.videos_first = False                    # this folder's "Videos at the Top" (folder_options.py)
         self.hide_motion = True                      # a Live Photo's movie isn't listed beside its photo
         self.bubbled: frozenset[str] = frozenset()   # folders shown as highlight bubbles above: not listed too (NFC)
+        self.show_app_hidden = False                 # View ▸ Show Hidden Items: items hidden from the app listed too
+        self.listing_hidden = False                  # the Hidden Items collection itself: they're what it lists
         self.setDynamicSortFilter(True)
         # Sizes come in one folder at a time: the order (by size) and the size filter catch up a few
         # times a second, not once per folder — a full re-sort per folder was quadratic in a big listing.
@@ -5141,6 +5175,11 @@ class PaneModel(QSortFilterProxyModel):
             path = model.filePath(model.index(row, 0, parent))
             if (path if path.isascii() else unicodedata.normalize("NFC", path)) in self.bubbled:
                 return False                         # it's a bubble above the files
+        if not self.show_app_hidden and not self.listing_hidden:
+            model = self.sourceModel()
+            path = model.filePath(model.index(row, 0, parent))
+            if path and hidden_items.is_hidden(path):
+                return False                         # hidden from the app (hidden_items.py) — kept on the drive
         if not self.filtering():
             return True
         src = self.sourceModel()
@@ -7532,6 +7571,10 @@ class Pane(QWidget):
 
     # -- navigation
     def go(self, path: str, record: bool = True) -> None:
+        listing_hidden = path.startswith(HIDDEN)
+        if listing_hidden != self.model.listing_hidden:
+            self.model.listing_hidden = listing_hidden
+            self.model.invalidateFilter()
         if path in (VIDEOS, EMPTY) or path.startswith(TAG) or path.startswith(LABEL) or collection_of(path):
             self._show_results(path, record)
             return
@@ -8741,7 +8784,8 @@ class Pane(QWidget):
         hooks = duplicates_window.DupHooks(
             thumb=thumb, thumbs_ready=THUMBS.ready if THUMBS is not None else None, trash=trash,
             tags_of=lambda p: tag_store().tags(p, fresh=False), view=view, reveal=self._reveal_from_viewer,
-            changed=self.refresh_results, inherit=inherit)
+            changed=self.refresh_results, inherit=inherit,
+            hide=lambda paths: self.set_app_hidden(paths, True, quiet=True))
         win = duplicates_window.DuplicatesWindow(folder, hooks, THEME, self.window())
         _VIEWERS.append(win)
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
@@ -8785,7 +8829,8 @@ class Pane(QWidget):
 
         hooks = png_duplicates_window.PngHooks(
             thumb=thumb, set_aside=set_aside, thumbs_ready=THUMBS.ready if THUMBS is not None else None,
-            view=lambda paths, start: self.view_media(start, among=paths), reveal=self._reveal_from_viewer)
+            view=lambda paths, start: self.view_media(start, among=paths), reveal=self._reveal_from_viewer,
+            hide=lambda paths: self.set_app_hidden(paths, True, quiet=True))
         win = png_duplicates_window.PngDuplicatesWindow(folder, hooks, self.window())
         _VIEWERS.append(win)
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
@@ -11055,6 +11100,9 @@ class Pane(QWidget):
         ai = bool(paths) and all("ai" in labels_of(p) for p in paths)
         menu.addAction(glyph("sparkles", THEME.secondary, 16), "Remove To AI" if ai else "To AI",
                        lambda: self.set_label(paths, "ai", not ai)).setShortcut(QKeySequence("Ctrl+Shift+A"))
+        hid = bool(paths) and all(hidden_items.is_hidden(p) for p in paths)
+        menu.addAction(glyph("eye", THEME.secondary, 16), "Show in Photo Browser" if hid else "Hide from Photo Browser",
+                       lambda: self.set_app_hidden(paths, not hid)).setShortcut(QKeySequence("Ctrl+Shift+J"))
         person = self.person_of(paths)                     # in a folder named for someone: "this isn't her"
         if person is not None:
             menu.addAction(glyph("trash", THEME.secondary, 16), f"Not {person.first} — Remove and Remember…",
@@ -11207,6 +11255,40 @@ class Pane(QWidget):
         else:
             self._undoable("To Delete" if on else "Not To Delete", undo, line)
         return n
+
+    def set_app_hidden(self, paths: list[str], on: bool, quiet: bool = False) -> int:
+        """Hides the items from Photo Browser (or shows them again) — never deleted or moved: hidden_items.py.
+        Undo puts back what was there."""
+        changing = [p for p in paths if hidden_items.is_hidden(p) != on]
+        if not changing:
+            return 0
+        try:
+            n = hidden_items.set_hidden(changing, on)
+        except OSError as e:
+            QMessageBox.warning(self.window(), "Hide", f"Couldn't save that on the drive: {e}")
+            return 0
+        app_hidden_changed()
+        what = f"{len(changing):,} item{'s' if len(changing) != 1 else ''}"
+        line = (f"Hid {what} from Photo Browser — still on the drive (sidebar ▸ Hidden Items shows them)." if on
+                else f"{what.capitalize()} shown in Photo Browser again.")
+
+        def undo() -> str:
+            hidden_items.set_hidden(changing, not on)
+            app_hidden_changed()
+            return f"{what.capitalize()} {'shown' if on else 'hidden'} again."
+        if not quiet:
+            self._undoable("Hide" if on else "Show", undo, line)
+        else:
+            win = self.window()
+            if isinstance(win, MainWindow):
+                win.undo.push("Hide" if on else "Show", undo)
+        return n
+
+    def toggle_app_hidden(self) -> None:
+        """⇧⌘J: Hide from Photo Browser for the selection — or show it again when every item is hidden."""
+        paths = self.selected_paths()
+        if paths:
+            self.set_app_hidden(paths, not all(hidden_items.is_hidden(p) for p in paths))
 
     def toggle_to_delete(self) -> None:
         """⇧⌘X: To Delete for the selection — off when every selected item is already marked."""
@@ -11633,14 +11715,29 @@ class SidebarDelegate(QStyledItemDelegate):
         r = option.rect
         p.save()
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if index.data(PATH_ROLE) is None:                       # section heading
+        if index.data(PATH_ROLE) is None:                       # section heading — a click folds it away
             f = QFont(option.font)
             f.setBold(True)
             f.setPointSizeF(max(8.0, f.pointSizeF() - 2))
             p.setFont(f)
-            p.setPen(QColor(THEME.secondary))
-            p.drawText(r.adjusted(10, 0, -4, -4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+            hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+            p.setPen(QColor(THEME.text if hover else THEME.secondary))
+            p.drawText(r.adjusted(10, 0, -24, -4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
                        index.data(Qt.ItemDataRole.DisplayRole))
+            tree = self.parent()
+            if index.data(SECTION_ROLE) and isinstance(tree, QTreeView):
+                # Finder's way: the chevron shows on hover, and always while the section is folded (so it's
+                # clear something is put away there).
+                open_ = tree.isExpanded(index)
+                if hover or not open_:
+                    pen = QPen(QColor(THEME.secondary if hover else THEME.tertiary), 1.5, Qt.PenStyle.SolidLine,
+                               Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+                    p.setPen(pen)
+                    cx, cy = r.right() - 14.0, r.bottom() - 10.0
+                    if open_:
+                        p.drawPolyline([QPointF(cx - 4, cy - 2), QPointF(cx, cy + 2), QPointF(cx + 4, cy - 2)])
+                    else:
+                        p.drawPolyline([QPointF(cx - 2, cy - 4), QPointF(cx + 2, cy), QPointF(cx - 2, cy + 4)])
             p.restore()
             return
         row = QRectF(r).adjusted(0, 1, 0, -1)
@@ -11735,6 +11832,9 @@ class SidebarTree(QTreeWidget):
 
 
 REVEAL_ROLE = 258                         # a sidebar row that reveals its folder (selects it in its parent)
+SECTION_ROLE = 260                        # a sidebar heading's lasting name ("hdr", "tags"…) — what's kept folded
+SIDEBAR_FOLDED = "sidebar/collapsed"      # the headings folded away (remembered)
+FOLDED_AT_FIRST = ("hdr", "empty")        # long lists that start folded
 COUNT_ROLE = 259                          # a number shown at the row's right end (a tag's files)
 
 
@@ -11766,6 +11866,10 @@ class Sidebar(QWidget):
         self.tree.setMouseTracking(True)
         self.tree.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.tree.itemClicked.connect(self._clicked)
+        self.tree.setExpandsOnDoubleClick(False)         # a heading folds on one click (`_clicked`)
+        self.tree.setAnimated(not reduce_motion())
+        self.tree.collapsed.connect(lambda _i: self.tree.viewport().update())
+        self.tree.expanded.connect(lambda _i: self.tree.viewport().update())
         self.tree.eject.connect(self.eject.emit)
         self.tree.setAcceptDrops(True)
         self.tree.viewport().setAcceptDrops(True)
@@ -11837,11 +11941,43 @@ class Sidebar(QWidget):
             self.empty = sorted(self._empty_found, key=lambda p: natural_key(p))
             self.rebuild()
 
-    def _section(self, title: str) -> QTreeWidgetItem:
+    def _section(self, title: str, key: str = "") -> QTreeWidgetItem:
         it = QTreeWidgetItem([title])
         it.setFlags(Qt.ItemFlag.ItemIsEnabled)          # not selectable — but enabled, or its children are disabled too
+        it.setData(0, SECTION_ROLE, key or title.split(" (")[0].lower())
+        it.setToolTip(0, "Click to show or hide this section")
         self.tree.addTopLevelItem(it)
         return it
+
+    def _folded(self) -> set[str]:
+        got = app_identity.settings().value(SIDEBAR_FOLDED)
+        if got is None:
+            return set(FOLDED_AT_FIRST)
+        return {str(x) for x in (got if isinstance(got, list) else [got]) if str(x)}
+
+    def _set_folded(self, folded: set[str]) -> None:
+        app_identity.settings().setValue(SIDEBAR_FOLDED, sorted(folded) or [""])
+
+    def _apply_folding(self) -> None:
+        folded = self._folded()
+        for i in range(self.tree.topLevelItemCount()):
+            sec = self.tree.topLevelItem(i)
+            sec.setExpanded(sec.data(0, SECTION_ROLE) not in folded)
+
+    def toggle_section(self, item: QTreeWidgetItem) -> None:
+        key = item.data(0, SECTION_ROLE)
+        folded = self._folded()
+        if item.isExpanded():
+            folded.add(key)
+        else:
+            folded.discard(key)
+        self._set_folded(folded)
+        item.setExpanded(not item.isExpanded())
+
+    def fold_all(self, fold: bool) -> None:
+        keys = {self.tree.topLevelItem(i).data(0, SECTION_ROLE) for i in range(self.tree.topLevelItemCount())}
+        self._set_folded(keys if fold else set())
+        self._apply_folding()
 
     def _entry(self, parent: QTreeWidgetItem, label: str, path: Path, ejectable: bool = False) -> None:
         it = QTreeWidgetItem([label])
@@ -11866,7 +12002,7 @@ class Sidebar(QWidget):
         _people_drives()
         selected = [i.data(0, PATH_ROLE) for i in self.tree.selectedItems()]
         self.tree.clear()
-        fav = self._section("Shortcuts")                  # (Favorites are the hearted items; Places are where photos were taken)
+        fav = self._section("Shortcuts", "shortcuts")                  # (Favorites are the hearted items; Places are where photos were taken)
         self._collection(fav, "All Videos", VIDEOS, glyph("film", THEME.accent, 16),
                          "Every video in your home folder, newest first — shown on the From side")
         home = Path.home()
@@ -11875,28 +12011,30 @@ class Sidebar(QWidget):
                          ("Movies", home / "Movies"), (home.name, home)):
             if p.is_dir():
                 self._entry(fav, label, p)
-        loc = self._section("Locations")
+        loc = self._section("Locations", "locations")
         self._entry(loc, boot_volume_name(), Path("/"))
         for v in external_volumes():
             self._entry(loc, v.name, v, ejectable=True)
-        lib = self._section("Library")
+        lib = self._section("Library", "library")
         self._collection(lib, "Places", "@places", glyph("pin", THEME.accent, 16),
                          "Where your photos and videos were taken — a list by country and town, and a map")
         self._collection(lib, "People", "@people", glyph("person", THEME.accent, 16),
                          "The people in your photos, grouped by face — found on this Mac, named by you")
+        self._collection(lib, "Hidden Items", HIDDEN, glyph("eye", THEME.accent, 16),
+                         "Files and folders hidden from Photo Browser — still on the drive; show them again here")
         self._fill_hdr()
         if self._hdr_stop is None and hdr_videos.scanned() and \
                 sorted(str(v) for v in external_volumes()) != sorted(self._hdr_roots):
             QTimer.singleShot(0, self.refresh_hdr)        # a drive came or went: look again
-        self._labels_section = self._section("Labels")
+        self._labels_section = self._section("Labels", "labels")
         self._fill_labels()
-        self._tags_section = self._section("Tags")
+        self._tags_section = self._section("Tags", "tags")
         self._fill_tags()
         # Empty folders (0 KB) under Documents, Pictures, Movies and Downloads: the collection
         # first (all of them, for a bulk Move to Trash), then each one — a click shows it in its
         # folder, selected, so ⌘⌫ is one keystroke away.
         n = len(self.empty)
-        sec = self._section("Empty Folders" + (f" ({n})" if n else ""))
+        sec = self._section("Empty Folders" + (f" ({n})" if n else ""), "empty")
         self._collection(sec, "All Empty Folders" if n else ("Looking…" if self._empty_scan else "None found"),
                          EMPTY, glyph("trash", THEME.accent, 16),
                          "Folders with nothing in them under Documents, Pictures, Movies and Downloads — "
@@ -11913,7 +12051,7 @@ class Sidebar(QWidget):
         if n > cap:
             self._collection(sec, f"… and {n - cap} more", EMPTY, glyph("trash", THEME.secondary, 16),
                              "Open All Empty Folders to see every one")
-        self.tree.expandAll()
+        self._apply_folding()
         if selected:
             self.select_path(selected[0])
 
@@ -11922,7 +12060,7 @@ class Sidebar(QWidget):
         found = hdr_videos.found()
         n = sum(len(v) for v in found.values())
         looking = self._hdr_stop is not None
-        sec = self._section("HDR Videos" + (f" ({n:,})" if n else ""))
+        sec = self._section("HDR Videos" + (f" ({n:,})" if n else ""), "hdr")
         if not n:
             label = "Looking…" if looking or not hdr_videos.scanned() else (
                 "None found" if external_volumes() else "Connect the drive")
@@ -12015,6 +12153,14 @@ class Sidebar(QWidget):
             if isinstance(path, str):
                 menu.addAction("Show These HDR Videos", lambda: self.navigate.emit(path))
             menu.addAction("Look for HDR Videos Again", self.refresh_hdr)
+            self._fold_actions(menu)
+            menu.exec(self.tree.viewport().mapToGlobal(pos))
+            return
+        if item is not None and item.parent() is None:
+            menu = QMenu(self)
+            menu.addAction(("Hide " if item.isExpanded() else "Show ") + item.text(0).split(" (")[0],
+                           lambda: self.toggle_section(item))
+            self._fold_actions(menu)
             menu.exec(self.tree.viewport().mapToGlobal(pos))
             return
         if not isinstance(path, str) or not path.startswith(TAG):
@@ -12026,6 +12172,11 @@ class Sidebar(QWidget):
         menu.addSeparator()
         menu.addAction(f"Remove “{name}” from Every File…", lambda: self._remove_tag(name))
         menu.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _fold_actions(self, menu: QMenu) -> None:
+        menu.addSeparator()
+        menu.addAction("Collapse All Sections", lambda: self.fold_all(True))
+        menu.addAction("Expand All Sections", lambda: self.fold_all(False))
 
     def _rename_tag(self, name: str) -> None:
         new, ok = QInputDialog.getText(self.window(), "Rename Tag",
@@ -12068,6 +12219,9 @@ class Sidebar(QWidget):
                     it.setSelected(True)
 
     def _clicked(self, item: QTreeWidgetItem, _col: int) -> None:
+        if item.parent() is None and item.data(0, SECTION_ROLE):
+            self.toggle_section(item)
+            return
         path = item.data(0, PATH_ROLE)
         if not path:
             return
@@ -12346,6 +12500,7 @@ class MainWindow(QMainWindow):
         self._edits.start()
         self.show_hidden = str(self.settings.value("showHidden", "false")) == "true"
         self.show_live_videos = str(self.settings.value("live/showVideos", "false")) == "true"
+        self.show_app_hidden = str(self.settings.value("hidden/show", "false")) == "true"
         self.resize(1320, 820)
         self.setMinimumSize(860, 600)
         self.queue: list[tuple[engine.Plan, bool, bool, str]] = []
@@ -12368,6 +12523,7 @@ class MainWindow(QMainWindow):
             if self.show_hidden:
                 pane.set_hidden(True)
             pane.model.hide_motion = not self.show_live_videos
+            pane.model.show_app_hidden = self.show_app_hidden
             pane.dropped.connect(lambda paths, dest: self.confirm_transfer(
                 paths, dest, self.settings.value("move", "true") == "true"))
             pane.location_changed.connect(lambda _p, pane=pane: self._location_changed(pane))
@@ -12716,6 +12872,16 @@ class MainWindow(QMainWindow):
             pane.model.invalidate()
         self.active_pane.note("Live Photos' videos are listed beside their photos." if on
                               else "Live Photos are one item again.")
+
+    def set_show_app_hidden(self, on: bool) -> None:
+        """View ▸ Show Hidden Items: what's hidden from Photo Browser listed again (until turned off)."""
+        self.show_app_hidden = bool(on)
+        self.settings.setValue("hidden/show", "true" if on else "false")
+        for pane in (self.src, self.dst):
+            pane.model.show_app_hidden = self.show_app_hidden
+            pane.model.invalidateFilter()
+        self.active_pane.note("Items hidden from Photo Browser are listed too." if on
+                              else "Hidden items are out of sight again.")
 
     def set_show_hidden(self, on: bool) -> None:
         self.show_hidden = bool(on)

@@ -8389,6 +8389,50 @@ run — nothing is half-written).
 
 ---
 
+### 6cc. A tidier sidebar, items hidden from the app, and Find Duplicates faster (Mac, Dec 21)
+
+**The sidebar folds** (`Sidebar.toggle_section`): a click on a section's heading (Shortcuts, Locations, Library, HDR
+Videos, Labels, Tags, Empty Folders) folds it away or opens it again — Finder's way, the chevron shown on hover and
+always while a section is folded. Remembered (`sidebar/collapsed`, by each heading's lasting name — `SECTION_ROLE` —
+not its title, which carries a count); HDR Videos and Empty Folders (long lists) start folded (`FOLDED_AT_FIRST`).
+Right-click a heading ▸ Collapse All Sections / Expand All Sections. A rebuild keeps what's folded (`_apply_folding`,
+never `expandAll`).
+
+**Hide from Photo Browser** (`mac/hidden_items.py`; right-click ▸, Tools ▸ ⇧⌘J; Find Duplicates' and Find
+Duplicate PNGs' **Hide**): a file or folder kept on the drive and out of sight in the app — never moved, never
+deleted. Kept as `folder_options`' fourth option, `hidden` (drive-relative path → stamp, + hidden / − shown again,
+later wins; `FolderOptions.set_many` writes many in one go); the iPhone's `FolderOptions.writeAll` keeps keys it
+doesn't know, so the record survives the iPhone's saves (the iPhone doesn't honour it yet — its own Hide is per
+device). `PaneModel.filterAcceptsRow` leaves hidden items out of folders, searches and collections unless View ▸
+**Show Hidden Items** (`hidden/show`) — the cache per drive is trusted for `FRESH` s, so a listing costs one set
+lookup a row. **Library ▸ Hidden Items** (`HIDDEN` collection) lists them, to show again; undoable (⌘Z); renames
+carry the mark (`rename_tools._hidden_marks`, folders through `_folder_choices`). Find Duplicates and Find Duplicate
+PNGs never offer a hidden item again (`media_files`, `png_duplicates.scan`). A move to another folder (not a
+rename) doesn't carry it yet.
+
+**Find Duplicates — what was slow, and what changed** (`mac/duplicates.py`, `mac/duplicates_window.py`):
+- The look-alike fingerprints (dHashes) lived in **one JSON file in ~/Library/Caches** — read whole and written whole
+  at every look (tens of MB for a big library), and **in Caches, which macOS empties when space runs low** — every
+  fingerprint then made again, every photo decoded again. Now **SQLite in Application Support** (`HashCache`,
+  `dhash.sqlite`; looked up one by one, written 2,000 at a time; 64-bit hashes stored signed — `_signed`; NULL = not
+  a picture). The old JSON is read in once and removed.
+- **Exact matches come first** (`scan(early=…)`): they're known after a size + dimensions + first/last bytes pass —
+  seconds — while fingerprinting every photo is most of a first look. The window shows them at once ("N exact groups
+  shown — Comparing photos… 1,200 of 9,000"); the full list replaces them, ticks kept. Anything trashed or hidden
+  meanwhile stays out (`gone`).
+- **The last look is shown the moment the window opens** (`keep_last` / `last_look`, `duplicates-last.json` on the
+  Mac, 12 looks by folder set + options): only copies still there, unchanged (`Group.changed`) and not hidden —
+  then replaced by the fresh look.
+- Measured here (200 photos + 60 copies, a fake drive): first look 0.27 s with the exact groups at 0.07 s; the second
+  0.07 s. Not measured on the real library.
+- **Considered and not done**: hashing HEICs from their embedded thumbnail (or the app's thumbnail cache) would skip
+  most of the decoding, but a thumbnail's orientation and tone mapping can differ from the photo's and the cache
+  would mix both kinds of hash — it needs measuring on real iPhone HEICs first.
+- **Hide** beside Move to Trash: no question asked (nothing is lost) unless every copy of a group is ticked; the
+  copies leave the groups; ⌘Z in the main window takes it back (`DupHooks.hide` → `Pane.set_app_hidden(quiet=True)`).
+  The status line says what each choice means.
+- **Find Duplicate PNGs**: **Hide** beside Move to Duplicate PNGs (`PngHooks.hide`) — the PNG stays where it is.
+
 ## 14. iPhone app — UI/UX, look, performance and usability: research, audit, and what was done (Dec 6, 2026)
 
 **Asked for:** "Do deep research on how to improve the UI/UX, look and feel, performance, and usability of the iOS

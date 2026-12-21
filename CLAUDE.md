@@ -241,6 +241,14 @@ actions the app makes no network calls.
   disk only; the window says "Thumbnails ready.") — §6aq-2.
   **HDR Videos** in the sidebar (`mac/hdr_videos.py`, collection `HDR`): every HDR video on the drives, by folder,
   kept on the Mac by path + mtime + size so later scans read only what changed.
+  **The sidebar's sections fold** (a heading's click; `Sidebar.toggle_section`, `sidebar/collapsed` by `SECTION_ROLE`;
+  HDR Videos and Empty Folders start folded) — never `expandAll` in a rebuild (§6cc).
+  **Hide from Photo Browser** (⇧⌘J / right-click / Hide in Find Duplicates and Find Duplicate PNGs; `mac/hidden_items.py`):
+  kept on the drive, out of sight — `folder_options` option `hidden` (path → stamp, later wins), left out by
+  `PaneModel.filterAcceptsRow` unless View ▸ Show Hidden Items; Library ▸ Hidden Items (`HIDDEN`) shows them again;
+  renames carry it (§6cc). **Find Duplicates' fingerprints are in SQLite** (`HashCache`, `dhash.sqlite` in Application
+  Support — never back in Caches), exact groups are shown before the look-alikes (`scan(early=)`), and the last look
+  is shown at once (`last_look`).
   **Settings… (⌘,) ▸ Sizes** (`mac/settings_window.py`, `mac/ui_sizes.py`): Text size (font + `scaled_sheet`), Tile size
   (`Pane.tile_px` — use it, not `icon_px`, for a tile's size), Interface size (`QT_SCALE_FACTOR` at launch, Relaunch Now —
   anything handing Qt coordinates to a native view multiplies by `viewer_surface.qt_scale()`), HDR photos and videos

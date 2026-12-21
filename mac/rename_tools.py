@@ -661,6 +661,7 @@ def apply(plan: list[Rename], tags=None, progress=lambda done, total: None, stop
             except OSError:
                 pass
         _item_choices([(r.old, r.new) for r in done])
+        _hidden_marks([(r.old, r.new) for r in done if not r.is_dir])
         _folder_choices([(r.old, r.new) for r in done if r.is_dir])
         note_renames(done)
     return Result(done, failed, skipped or [])
@@ -675,6 +676,20 @@ def _item_choices(pairs: list[tuple[str, str]]) -> None:
         import item_covers
         item_covers.default().renamed(pairs)
     except Exception:  # noqa: BLE001 — best effort: a cover lost is chosen again
+        pass
+
+
+def _hidden_marks(pairs: list[tuple[str, str]]) -> None:
+    """A renamed file hidden from the app stays hidden (hidden_items.py — a folder's mark moves with
+    `_folder_choices`, its option file being the same)."""
+    if not pairs:
+        return
+    try:
+        import folder_options
+        import hidden_items
+        folder_options.default().renamed(pairs)
+        hidden_items.set_hidden([], True)              # (forgets what was read)
+    except Exception:  # noqa: BLE001 — best effort: an item shown again is hidden again with a click
         pass
 
 

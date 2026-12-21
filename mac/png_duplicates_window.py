@@ -3,7 +3,8 @@ as a JPEG, HEIC or RAW is listed beside that photo: the PNG on the left, the pho
 were matched. The ones that are surely the same picture, with the PNG no larger than the photo, come ticked;
 an upscale (a PNG larger than its photo) and a name-only match are listed unticked. **Move to Duplicate PNGs**
 is the confirmation: the ticked PNGs go into a "Duplicate PNGs" folder beside them — moved, never deleted, and
-Undo in the main window puts them back.
+Undo in the main window puts them back. **Hide** is the other way: they stay where they are, out of sight in Photo
+Browser (hidden_items.py).
 
 Double-click a picture to see both in the viewer; right-click a row for Not the Same Picture (remembered — the
 list Find Duplicates keeps) and Show in Photo Browser.
@@ -36,6 +37,7 @@ class PngHooks:
     thumbs_ready: object | None = None                       # a Qt signal: thumbnails arrived
     view: Callable[[list[str], str], None] | None = None     # (the pair's files, the one to start at)
     reveal: Callable[[str], None] | None = None
+    hide: Callable[[list[str]], int] | None = None           # hidden from the app, left where they are
 
 
 def human(n: float) -> str:
@@ -232,11 +234,17 @@ class PngDuplicatesWindow(QWidget):
         self.move_btn.setToolTip("Each ticked PNG goes into a “Duplicate PNGs” folder beside it. Nothing is "
                                  "deleted, and Undo puts them back.")
         self.move_btn.clicked.connect(self.move_ticked)
+        self.hide_btn = QPushButton("Hide")
+        self.hide_btn.setToolTip("Leave each ticked PNG where it is, out of sight in Photo Browser — nothing is moved "
+                                 "or deleted. Sidebar ▸ Hidden Items shows them again.")
+        self.hide_btn.clicked.connect(self.hide_ticked)
+        self.hide_btn.setVisible(self.hooks.hide is not None)
         bottom = QHBoxLayout()
         bottom.addWidget(self.sure_btn)
         bottom.addWidget(self.none_btn)
         bottom.addStretch(1)
         bottom.addWidget(self.count)
+        bottom.addWidget(self.hide_btn)
         bottom.addWidget(self.move_btn)
 
         lay = QVBoxLayout(self)
@@ -382,6 +390,8 @@ class PngDuplicatesWindow(QWidget):
         self.count.setText(f"{n:,} ticked · {human(size)}" if n else "")
         self.move_btn.setEnabled(n > 0 and not self.scanning)
         self.move_btn.setText(f"Move {n:,} to Duplicate PNGs" if n else "Move to Duplicate PNGs")
+        self.hide_btn.setEnabled(n > 0 and not self.scanning and self.hooks.hide is not None)
+        self.hide_btn.setText(f"Hide {n:,}" if n else "Hide")
         self.sure_btn.setEnabled(any(m.sure for m in self.matches))
         self.none_btn.setEnabled(n > 0)
 
@@ -421,6 +431,19 @@ class PngDuplicatesWindow(QWidget):
         if stale:
             said += f" {len(stale):,} had changed since they were compared and were left — Look Again."
         self.status.setText(said)
+
+    def hide_ticked(self) -> None:
+        """The other way: every ticked PNG left where it is, hidden from Photo Browser (hidden_items.py)."""
+        chosen = [m.png for m in self.matches if m.png in self.ticked]
+        if not chosen or self.hooks.hide is None:
+            return
+        n = self.hooks.hide(chosen)
+        if not n:
+            self.status.setText("Nothing was hidden — the drive's record couldn't be written.")
+            return
+        self._drop(set(chosen))
+        self.status.setText(f"Hid {len(chosen):,} PNG{'s' if len(chosen) != 1 else ''} from Photo Browser — left where "
+                            "they are. Sidebar ▸ Hidden Items shows them; ⌘Z in the main window takes it back.")
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.stop.set()

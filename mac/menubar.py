@@ -365,6 +365,11 @@ def install(win, sf) -> None:
                  "Files and folders whose names start with a dot — the apps' own records on the drive among them")
     hidden.setCheckable(True)
     v.aboutToShow.connect(lambda: hidden.setChecked(bool(win.show_hidden)))
+    app_hidden = act(v, "Show Hidden Items", lambda: win.set_show_app_hidden(not win.show_app_hidden), None, None,
+                     "Items hidden from Photo Browser (right-click ▸ Hide from Photo Browser, or Hide in Find "
+                     "Duplicates) listed again — they're still on the drive either way")
+    app_hidden.setCheckable(True)
+    v.aboutToShow.connect(lambda: app_hidden.setChecked(bool(win.show_app_hidden)))
     live_videos = act(v, "Show Live Photo Videos", lambda: win.set_show_live_videos(not win.show_live_videos), None, None,
                       "A Live Photo is one item — its photo, with the LIVE mark. This lists its movie beside it as well")
     live_videos.setCheckable(True)
@@ -456,6 +461,9 @@ def install(win, sf) -> None:
                     "nothing is deleted")
     to_ai = act(t, "To AI", lambda: pane().toggle_label("ai"), "Ctrl+Shift+A", lambda: bool(sel()),
                 "Mark the selection To AI (or take it off) — the iPhone app's To AI")
+    act(t, "Hide from Photo Browser", lambda: pane().toggle_app_hidden(), "Ctrl+Shift+J", lambda: bool(sel()),
+        "Keep the selection on the drive but out of sight here (or show it again, when it's all hidden) — "
+        "sidebar ▸ Hidden Items lists what's hidden")
 
     not_her = act(t, "Not Her — Remove and Remember…", lambda: pane().not_her(sel()), None,
                   lambda: pane().person_of(sel()) is not None,

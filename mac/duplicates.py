@@ -42,8 +42,10 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -51,6 +53,7 @@ from typing import Callable, Iterable
 
 import media_info
 import app_identity
+import hidden_items
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".tif", ".tiff", ".bmp", ".webp", ".avif",
              ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2"}
@@ -189,24 +192,60 @@ def _dhash(path) -> tuple[int | None, bool]:
     return h, False
 
 
-CACHE_MOST = 1_000_000                             # about 60 MB of JSON; a big library is a few hundred thousand
+CACHE_MOST = 1_000_000                             # rows kept; a big library is a few hundred thousand photos
+DB = SUPPORT / "dhash.sqlite"
+
+
+def _signed(h: int) -> int:
+    return h - (1 << 64) if h >= 1 << 63 else h        # SQLite's INTEGER is signed 64-bit
+
+
+def _unsigned(v: int) -> int:
+    return v + (1 << 64) if v < 0 else v
 
 
 class HashCache:
-    """dHashes on disk by "path|mtime_ns|size" — a rescan reads only new or changed photos."""
+    """dHashes kept on the Mac by "path|mtime_ns|size" — a rescan reads only new or changed photos.
+
+    In SQLite in Application Support (Dec 21; was a JSON file in ~/Library/Caches): looked up one by one rather
+    than read whole at every scan (a big library's was ~60 MB of JSON, parsed and written out again each time), and
+    out of Caches, which macOS empties when space runs low — which threw away every fingerprint. The old JSON file
+    is read in once and then removed. NULL = read, and not a picture."""
 
     def __init__(self, path: Path | None = None) -> None:
-        self.path = path or CACHE
+        self.path = Path(path) if path else DB
         self.lock = threading.Lock()
-        self.data: dict[str, int] = {}
-        self.used: set[str] = set()                # what this run asked for — the last to go when it's pruned
-        self.dirty = False
+        self.pending: dict[str, int | None] = {}
+        self._db: sqlite3.Connection | None = None
+        self._broken = False
+
+    def _conn(self) -> sqlite3.Connection | None:
+        if self._db is None and not self._broken:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10)
+                db.execute("CREATE TABLE IF NOT EXISTS h (k TEXT PRIMARY KEY, v INTEGER)")
+                self._db = db
+                if self.path == DB:
+                    self._take_old_json(db)
+            except sqlite3.Error:
+                self._broken = True                # then it's this run's memory only — never an error
+        return self._db
+
+    @staticmethod
+    def _take_old_json(db: sqlite3.Connection) -> None:
+        if not CACHE.exists():
+            return
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with open(CACHE, encoding="utf-8") as f:
                 raw = json.load(f)
-            self.data = {k: int(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
-        except (OSError, ValueError):
-            self.data = {}
+            rows = [(str(k), None if int(v) < 0 else _signed(int(v))) for k, v in raw.items()] \
+                if isinstance(raw, dict) else []
+            db.executemany("INSERT OR IGNORE INTO h (k, v) VALUES (?, ?)", rows)
+            db.commit()
+            os.remove(CACHE)                       # (our own cache file — what it held is in the table now)
+        except (OSError, ValueError, sqlite3.Error):
+            pass
 
     @staticmethod
     def key(path: str) -> str | None:
@@ -216,6 +255,19 @@ class HashCache:
             return None
         return f"{path}|{st.st_mtime_ns}|{st.st_size}"
 
+    _NONE = object()
+
+    def _known(self, k: str):
+        if k in self.pending:
+            return self.pending[k]
+        db = self._conn()
+        if db is None:
+            return self._NONE
+        row = db.execute("SELECT v FROM h WHERE k = ?", (k,)).fetchone()
+        if row is None:
+            return self._NONE
+        return None if row[0] is None else _unsigned(int(row[0]))
+
     def get(self, path: str, how: Callable[[str], tuple[int | None, bool]] | None = None) -> int | None:
         """`how` reads a file Pillow can't (a RAW, through its preview): → (hash or None, whether a None is only
         for now)."""
@@ -223,36 +275,44 @@ class HashCache:
         if k is None:
             return None
         with self.lock:
-            self.used.add(k)
-            if k in self.data:
-                v = self.data[k]
-                return None if v < 0 else v
+            got = self._known(k)
+        if got is not self._NONE:
+            return got
         h, passing = (how or _dhash)(path)
         if passing:                                # couldn't be *read* (the drive hiccuped, no permission) isn't
             return None                            # "isn't a picture": only the second is worth remembering
         with self.lock:
-            self.data[k] = -1 if h is None else h
-            self.dirty = True
+            self.pending[k] = h
+            if len(self.pending) >= 2000:
+                self._write()
         return h
+
+    def _write(self) -> None:
+        db = self._conn()
+        if db is None or not self.pending:
+            return
+        try:
+            db.executemany("INSERT OR REPLACE INTO h (k, v) VALUES (?, ?)",
+                           [(k, None if v is None else _signed(v)) for k, v in self.pending.items()])
+            db.commit()
+            self.pending.clear()
+        except sqlite3.Error:
+            pass
 
     def save(self) -> None:
         with self.lock:
-            if not self.dirty:
+            self._write()
+            db = self._conn()
+            if db is None:
                 return
-            if len(self.data) > CACHE_MOST:        # too many: this run's stay, then the newest of the rest
-                rest = [(k, v) for k, v in self.data.items() if k not in self.used]
-                room = max(0, CACHE_MOST * 2 // 3 - len(self.used))
-                self.data = {**dict(rest[-room:] if room else []), **{k: self.data[k] for k in self.used if k in self.data}}
-            data = dict(self.data)
-            self.dirty = False
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.path.with_suffix(".saving")
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f)
-            os.replace(tmp, self.path)
-        except OSError:
-            pass
+            try:                                   # too many: the oldest written go first
+                n = db.execute("SELECT COUNT(*) FROM h").fetchone()[0]
+                if n > CACHE_MOST:
+                    db.execute("DELETE FROM h WHERE rowid IN (SELECT rowid FROM h ORDER BY rowid LIMIT ?)",
+                               (n - CACHE_MOST * 2 // 3,))
+                    db.commit()
+            except sqlite3.Error:
+                pass
 
 
 # ----------------------------------------------------------------------------- Not Duplicates
@@ -375,12 +435,16 @@ def media_files(folder: str, recursive: bool, exclude_frames: bool, stop: thread
         return not (exclude_frames and is_frame_file(n))
 
     out: list[str] = []
+    hidden = hidden_items.hidden_under(folder)         # what's hidden from the app is out of sight here too
+    shown = (lambda p: (p if p.isascii() else unicodedata.normalize("NFC", p)) not in hidden) if hidden else None
     if recursive:
         for root, dirs, files in os.walk(folder):
             if stop is not None and stop.is_set():
                 break
-            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not d.endswith((".app", ".photoslibrary")))
-            out += [os.path.join(root, n) for n in sorted(files) if wanted(n)]
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not d.endswith((".app", ".photoslibrary"))
+                             and (shown is None or shown(os.path.join(root, d))))
+            out += [os.path.join(root, n) for n in sorted(files) if wanted(n)
+                    and (shown is None or shown(os.path.join(root, n)))]
     else:
         try:
             names = sorted(os.listdir(folder))
@@ -388,7 +452,7 @@ def media_files(folder: str, recursive: bool, exclude_frames: bool, stop: thread
             return []
         for n in names:
             p = os.path.join(folder, n)
-            if wanted(n) and os.path.isfile(p):
+            if wanted(n) and os.path.isfile(p) and (shown is None or shown(p)):
                 out.append(p)
     return out
 
@@ -462,10 +526,12 @@ def scan(folder: str | list[str], recursive: bool = False, exclude_frames: bool 
          not_dupes: NotDuplicates | None = None, cache: HashCache | None = None,
          progress: Callable[[str, int, int], None] | None = None,
          stop: threading.Event | None = None, threshold: int = THRESHOLD,
-         all_files: bool = False) -> list[Group]:
+         all_files: bool = False, early: Callable[[list[Group]], None] | None = None) -> list[Group]:
     """The groups in `folder` (or in several folders, looked at as one) — exact, then visually similar, then
     similar name; within a kind the biggest payoff first. `progress(stage, done, total)` from this (worker)
-    thread."""
+    thread. `early(groups)`: the exact groups as soon as they're known — before every photo is fingerprinted,
+    which is most of the time a first look takes — so they can be shown (and worked through) meanwhile.
+    Items hidden from the app (hidden_items.py) are left out."""
     stop = stop or threading.Event()
     say = progress or (lambda *_a: None)
     say("Listing", 0, 0)
@@ -531,6 +597,18 @@ def scan(folder: str | list[str], recursive: bool = False, exclude_frames: bool 
                     exact.setdefault(f"{k}|{sigs[p]}", []).append(p)
         if stop.is_set():
             return []
+    if early is not None:
+        first = []
+        for ps in exact.values():
+            ps = sorted(ps, key=lambda p: (os.path.dirname(p).lower(), _natural(os.path.basename(p))))
+            if len(ps) > 1 and not (not_dupes is not None and not_dupes.all_dismissed(ps)):
+                rep_ = max(ps, key=lambda p: sizes.get(p, 0))
+                w, h = dims.get(rep_, (0, 0))
+                first.append(Group("exact", ps, sizes.get(rep_, 0), w, h,
+                                   stamps={p: stamps[p] for p in ps if p in stamps}))
+        if first:
+            first.sort(key=lambda g: -g.size * (len(g.paths) - 1))
+            early(first)
     # visually similar: dHash every photo
     photos = [p for p in files if os.path.splitext(p)[1].lower() in HASHABLE]
     cache = cache or HashCache()
@@ -575,6 +653,59 @@ def scan(folder: str | list[str], recursive: bool = False, exclude_frames: bool 
             add(ps, "name")
     groups.sort(key=lambda g: (g.rank, -g.size * (len(g.paths) - 1)))
     return groups
+
+
+LAST = SUPPORT / "duplicates-last.json"
+LAST_MOST = 12                                     # looks kept (one per folder set and options)
+
+
+def _last_key(folders: list[str], options: dict) -> str:
+    return json.dumps([sorted(os.path.abspath(f) for f in folders), sorted(options.items())])
+
+
+def keep_last(folders: list[str], options: dict, groups: list[Group]) -> None:
+    """The look just finished, kept on the Mac so the window can show it at once next time (`last_look`) while it
+    looks again. Best effort."""
+    try:
+        import net_fetch
+        doc, _how = net_fetch.load_json(LAST)
+        looks = doc.get("looks") if isinstance(doc.get("looks"), dict) else {}
+        looks[_last_key(folders, options)] = {
+            "at": time.time(),
+            "groups": [{"kind": g.kind, "paths": g.paths, "size": g.size, "width": g.width, "height": g.height,
+                        "identical": g.identical, "spread": g.spread, "stamps": g.stamps} for g in groups[:5000]]}
+        if len(looks) > LAST_MOST:
+            for k in sorted(looks, key=lambda k: looks[k].get("at", 0))[:len(looks) - LAST_MOST]:
+                del looks[k]
+        LAST.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LAST.with_suffix(".saving")
+        tmp.write_text(json.dumps({"looks": looks}), encoding="utf-8")
+        os.replace(tmp, LAST)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+def last_look(folders: list[str], options: dict) -> tuple[float, list[Group]] | None:
+    """(when, the groups) of the last look at these folders with these options — only the copies still there,
+    unchanged and not hidden since; None when there's none."""
+    try:
+        import net_fetch
+        doc, _how = net_fetch.load_json(LAST)
+        got = (doc.get("looks") or {}).get(_last_key(folders, options))
+        if not isinstance(got, dict):
+            return None
+        out: list[Group] = []
+        for raw in got.get("groups") or []:
+            g = Group(str(raw["kind"]), list(raw["paths"]), int(raw.get("size") or 0), int(raw.get("width") or 0),
+                      int(raw.get("height") or 0), raw.get("identical"), spread=raw.get("spread"),
+                      stamps={p: tuple(v) for p, v in (raw.get("stamps") or {}).items()})
+            gone = {p for p in g.paths if g.changed(p) or hidden_items.is_hidden(p)}
+            g2 = g.without(gone) if gone else g
+            if g2 is not None:
+                out.append(g2)
+        return float(got.get("at") or 0), out
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def _natural(name: str) -> list:

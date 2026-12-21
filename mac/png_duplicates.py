@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 import duplicates as D
+import hidden_items
 import rename_tools
 import spare_folders
 
@@ -270,6 +271,7 @@ def scan(folder: str | list[str], recursive: bool = False, not_dupes: D.NotDupli
         if os.path.basename(os.path.normpath(f)).lower() in SET_ASIDE:
             continue
         pngs, originals = _listing(f)
+        pngs = [p for p in pngs if not hidden_items.is_hidden(p)]     # hidden already: dealt with
         if pngs and originals:
             work.append((pngs, originals))
     cache = cache or D.HashCache()
