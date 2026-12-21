@@ -81,6 +81,18 @@ UNNOTED_COVERS_FROM = 1797886800.0   # Dec 21 2026 21:00 UTC: the version that s
                                      # record (a cover of a recorded folder set since then is taken to be its)
 
 
+def _same_bytes(a: str, b: str) -> bool:
+    import hashlib
+
+    def digest(p: str) -> str:
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    return digest(a) == digest(b)
+
+
 def _cover_stamp(covers, folder: str) -> float:
     """When the folder's chosen cover was set (the cover store's own stamp), 0 when it has none."""
     import folder_covers
@@ -738,6 +750,10 @@ class HotWifeRioWindow(QMainWindow):
         seen = dict(self.record.data.get("thumbs") or {})
         self.record = H.Record(self.folder)
         self.record.data.setdefault("thumbs", {}).update(seen)   # (pictures met in listings since it was read)
+        for where in dict.fromkeys(self.record.shared):
+            self._log(f"The earlier version put several updates into one folder: {os.path.basename(where)}. Each is now "
+                      "downloaded into its own folder (nothing there is deleted) — afterwards, that folder's videos "
+                      "named for other updates can go to the Trash.")
         self._buttons()
         want = (self.videos_box.isChecked(), self.photos_box.isChecked())
         threading.Thread(target=self._run, args=(list(updates), follow, tool_path, again, want), daemon=True,
@@ -789,7 +805,41 @@ class HotWifeRioWindow(QMainWindow):
         finally:
             if tool is not None:
                 tool.close()
+            try:
+                self._say_leftovers()
+            except OSError:
+                pass
             emit(self._finished, totals)
+
+    def _say_leftovers(self) -> None:
+        """For a folder the earlier version shared between updates: the files in it that are now also in their own
+        update's folder (same name and size) — named in the log, so they can go to the Trash. Nothing is removed."""
+        emit = self.bridge.call.emit
+        for where in dict.fromkeys(self.record.shared):
+            if not os.path.isdir(where):
+                continue
+            others = [e.get("folder") for e in self.record.data["updates"].values()
+                      if e.get("folder") and os.path.abspath(e["folder"]) != os.path.abspath(where)]
+            spare = []
+            for name in sorted(os.listdir(where)):
+                here = os.path.join(where, name)
+                if not os.path.isfile(here):
+                    continue
+                for other in others:
+                    there = os.path.join(other, name)
+                    if not os.path.isfile(there):
+                        continue
+                    a, b = os.path.getsize(here), os.path.getsize(there)
+                    # a file named for that update ("<date> <Title>.mp4") differs only by the metadata written into
+                    # it; a name every set uses ("001.jpg") counts only when the bytes are the same
+                    named = name.casefold().startswith(os.path.basename(other).casefold())
+                    if (named and abs(a - b) <= max(65536, 0.02 * max(a, b))) or (a == b and _same_bytes(here, there)):
+                        spare.append(name)
+                        break
+            if spare:
+                emit(self._log, f"In “{os.path.basename(where)}”, {len(spare)} file{'s are' if len(spare) != 1 else ' is'} "
+                                f"now also in {'their' if len(spare) != 1 else 'its'} own update's folder and can go to "
+                                "the Trash: " + ", ".join(spare[:12]) + ("…" if len(spare) > 12 else ""))
 
     def _finished(self, t: dict) -> None:
         self.running = False
@@ -901,7 +951,9 @@ class HotWifeRioWindow(QMainWindow):
         # an update already here stays in its folder (an earlier version may have named it differently) — a
         # different name would mean downloading it all again
         was = self.record.folder_of(own) or self.record.folder_of(u)
-        folder = Path(was) if was and os.path.isdir(was) else Path(self.folder) / own.folder_name()
+        if was and own.title and H.clean(own.title, "").casefold() not in os.path.basename(was).casefold():
+            was = ""                                      # (a folder named for another update is never this one's)
+        folder = Path(was) if was and os.path.isdir(was) else self._new_folder(own)
         kept = self.record.files(own)
         said = {"n": 0}                                    # files that carry the caption now
         if self.record.done(own) and kept and all((folder / n).exists() for n in kept):
@@ -1048,6 +1100,17 @@ class HotWifeRioWindow(QMainWindow):
                 emit(self._log, "    cover: the site's picture")
         if placed:
             emit(self._placed, (str(folder), placed, ["hotwiferio", *own.tags]))
+
+    def _new_folder(self, u: H.Update) -> Path:
+        """The update's own new folder — "<date> <Title>", with " 2", " 3"… when another update already has that
+        name (two updates of the same title on the same day)."""
+        base = Path(self.folder) / u.folder_name()
+        mine = self.record.key_of(u)
+        taken = {os.path.abspath(e.get("folder") or ""): k for k, e in self.record.data["updates"].items()}
+        folder, n = base, 2
+        while os.path.abspath(folder) in taken and taken[os.path.abspath(folder)] != mine:
+            folder, n = base.with_name(f"{base.name} {n}"), n + 1
+        return folder
 
     def _cover(self, folder: Path, u: H.Update) -> bool:
         """The site's own picture of the update made its folder's cover (both apps) — unless the folder already has

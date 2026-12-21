@@ -7554,6 +7554,28 @@ Tested on a pretend page shaped like that (no block, words loose, a "More Update
 a large picture of its own): date, caption and tags right, the old folder kept (nothing downloaded), the caption
 written and read back by the viewer's Info (`media_info`), the wrong cover replaced by the listing's picture.
 
+**Dec 21, last — "all downloads go into one folder, and a new set overrides the old".** The record names an update by
+its set id, else by its page's name (`Update._slug`). The members' update pages are evidently addressed by a script
+with the update in its query (`update.php?scene=…`-like, with no `id=`), so the page name was the script's — the same
+for every update. Every update then found the first one's entry, and the new "reuse the folder already downloaded"
+step put each set into that one folder: its video went in beside the others, its photos (`001.jpg`…) were skipped as
+"already here", and the entry's title, caption and cover were written over. Now:
+- **A page name that says nothing of the update is never a name** (`GENERIC_PAGES`): such an address is named by its
+  whole path and query (`url:/newmembers/update.php?scene=…`, with `type` / `page` / … dropped — `VARYING_PARAMS` — so
+  the videos and photos pages of one update still agree).
+- **A record entry is only an update's when it agrees** (`Record._agrees`): found under the update's own set id, or
+  with the same page or the same title; never through an alias alone. And a recorded folder is reused only when it's
+  named for this update; a new one gets " 2"… if another update already has the name (`_new_folder`).
+- **Repair**: entries an earlier version kept under such a name are set aside when the record is read
+  (`Record.shared`, kept in `set_aside`) — their updates are looked at afresh, each into its own folder, and the update
+  the shared folder is named for keeps it. Nothing is deleted: at the run's end the log names the files in the shared
+  folder that are now also in their own update's folder (`_say_leftovers` — a video named for that update and of
+  nearly the same size, or a file of the same name and the same bytes) for the person to trash.
+Tested with three updates all at `update.php?scene=…`, each with a zip of `001.jpg` / `002.jpg`: three folders, each
+with its own photos, video, caption and cover; and from the broken state (one entry for all, one folder holding the
+first set's photos and all three videos): the second and third downloaded into their own folders, the first left in
+its own, and the log naming exactly the two stray videos.
+
 
 
 ---

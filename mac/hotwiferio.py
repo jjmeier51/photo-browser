@@ -29,7 +29,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 import app_identity
 
@@ -47,6 +47,10 @@ EXT_PREF = {".mp4": 6, ".m4v": 5, ".mov": 5, ".mkv": 4, ".webm": 3, ".wmv": 2, "
 MOST_PAGES = 400              # listing pages followed by Download All (the site has a few thousand updates)
 MOST_RELATED = 8              # an update's other pages read
 MOST_PHOTO_PAGES = 40         # pages of one photo gallery followed when it has no zip
+GENERIC_PAGES = {"index", "update", "updates", "gallery", "galleries", "scene", "scenes", "set", "sets", "video",
+                 "videos", "view", "members", "newmembers", "page", "item", "content", "movie", "movies", "photos",
+                 "pics", "show", "detail", "details", "trailer", "trailers", "download", "downloads", "category"}
+VARYING_PARAMS = {"type", "page", "p", "nats", "s", "sort", "lang", "view", "t", "tab"}   # (the same update either way)
 NOT_TAGS = {"updates", "categories", "tags", "models", "home", "more", "all", "see more", "next", "previous", "back"}
 
 
@@ -283,14 +287,24 @@ class Update:
         return out or ["?"]
 
     def _slug(self) -> str:
-        path = urlsplit(self.url).path.rstrip("/")
+        """The update's name from its page's address: the page's own name without `_vids` / `_highres`, or a set id
+        in its query. An address whose page name says nothing of the update (`update.php?scene=…`, `index.php`) is
+        named by its whole path and query instead — never by the bare script name, which every update would share
+        (it did: every download went into the first update's folder)."""
+        parts = urlsplit(self.url)
+        path = parts.path.rstrip("/")
         stem = path.rsplit("/", 1)[-1]
-        stem = re.sub(r"\.(html?|php)$", "", stem)
+        stem = re.sub(r"\.(html?|php\d?|aspx?|cgi|pl)$", "", stem, flags=re.I)
         stem = re.sub(r"_(vids|highres|hd|pics|photos|video|gallery)$", "", stem, flags=re.I)
-        q = urlsplit(self.url).query
-        if m := re.search(r"(?:^|&)(?:id|set|setid|gid)=(\d+)", q):
+        if m := re.search(r"(?:^|&)(?:id|set|setid|gid|sceneid|scene_id|updateid|update_id)=(\d+)", parts.query, re.I):
             return "set-" + m[1]
-        return (stem or path).lower()
+        if stem and stem.lower() not in GENERIC_PAGES and not parts.query:
+            return stem.lower()
+        if not path and not parts.query:
+            return ""
+        query = "&".join(f"{k}={v}" for k, v in sorted(parse_qsl(parts.query))
+                         if k.lower() not in VARYING_PARAMS)
+        return "url:" + path.lower() + (("?" + query.lower()) if query else "")
 
     def folder_name(self) -> str:
         day = datetime.fromtimestamp(self.date).strftime("%Y-%m-%d") + " " if self.date else ""
@@ -568,17 +582,44 @@ class Record:
         data, _why = net_fetch.load_json(self.path)
         self.data = data if isinstance(data, dict) else {}
         self.data.setdefault("updates", {})
+        # An earlier version named some updates by a bare script name ("update", "index"…) that every update shared,
+        # so one entry stood for many and they all went into one folder. Such entries are set aside: their updates
+        # are looked at afresh, each into its own folder. (`shared` says which folders, for the log.)
+        self.shared: list[str] = []
+        for key in [k for k in self.data["updates"] if not k or k == "?" or k.lower() in GENERIC_PAGES]:
+            entry = self.data["updates"].pop(key)
+            if entry.get("folder"):
+                self.shared.append(entry["folder"])
+            self.data.setdefault("set_aside", {})[key] = entry
+        for name in ("aliases", "thumbs"):
+            table = self.data.get(name) or {}
+            for k in [k for k, v in table.items() if (k.lower() in GENERIC_PAGES or k == "?" or
+                                                     (name == "aliases" and v not in self.data["updates"]))]:
+                table.pop(k, None)
 
     def key_of(self, u: Update) -> str:
         """The record's name for `u`: whichever of its names the record already has (a set id or a page name —
         `aliases`), else its first."""
         aliases = self.data.get("aliases") or {}
         for k in u.keys():
-            if k in self.data["updates"]:
-                return k
-            if k in aliases and aliases[k] in self.data["updates"]:
-                return aliases[k]
+            if k == "?" or not k:
+                continue
+            for key, by in ((k, k), (aliases.get(k), "alias")):
+                if key and key in self.data["updates"] and self._agrees(self.data["updates"][key], u, by):
+                    return key
         return u.keys()[0]
+
+    @staticmethod
+    def _agrees(entry: dict, u: Update, by: str) -> bool:
+        """Whether a record entry found under one of `u`'s names is really `u`: a set id is the site's own number;
+        any other name must also have the same page or the same title — two updates never share an entry, even if
+        a page name turns out to say nothing of the update."""
+        if by.startswith("set-"):
+            return True
+        if entry.get("url") and u.url and bare(entry["url"]) == bare(u.url):
+            return True
+        a, b = clean_caption(entry.get("title") or "").casefold(), clean_caption(u.title).casefold()
+        return not a or not b or a == b
 
     def done(self, u: Update) -> bool:
         return bool((self.data["updates"].get(self.key_of(u)) or {}).get("complete"))

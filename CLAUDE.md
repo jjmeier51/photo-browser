@@ -946,7 +946,10 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   caption replaces one the file carried; **the listing's picture** (a tile's `img.update_thumb` — not the update
   page's large one; `note_thumbs` / `thumb_seen`) becomes the folder's cover (`_cover`; never over a chosen one, its
   own earlier covers replaced — `cover_at`); an update's page is read whole too, skipping other updates' tiles
-  (`own_update`, `TILES`); a folder already downloaded is reused (`folder_of`); `SCROLL_FIX_JS` gives a page its
+  (`own_update`, `TILES`); a folder already downloaded is reused (`folder_of`) **only when it's named for that
+  update** — an update's record name is never a bare script name (`GENERIC_PAGES` → `url:` path + query) and an entry
+  counts only when set id, page or title agree (`Record._agrees`); entries shared by an earlier version are set aside
+  (`Record.shared`, `_say_leftovers` names the strays — nothing deleted); `SCROLL_FIX_JS` gives a page its
   scrolling back. **The Mac viewer's Info reads a video's caption and
   title** (`media_info` — QuickTime keys, `ilst`, `©des`/`dscp` user data).
 - **Caitlin Clark photos (Mac, §7.4k-3)** — File ▸ Download ▸ / a folder's Download ▸ **Download Caitlin Clark
