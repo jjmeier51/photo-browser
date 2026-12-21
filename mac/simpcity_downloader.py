@@ -107,6 +107,9 @@ def profile() -> QWebEngineProfile:
     if _PROFILE is None:
         _PROFILE = QWebEngineProfile("simpcity", QApplication.instance())
         _PROFILE.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        # The pages' own cache kept small: the hidden pages open turbo's and the hosts' video pages, and Chromium's
+        # automatic size grows with the free space (Dec 21). The login and cookies are elsewhere — kept.
+        _PROFILE.setHttpCacheMaximumSize(256 * 1024 * 1024)
         _PROFILE._referer = _Referer(_PROFILE)       # kept alive with the profile
         _PROFILE.setUrlRequestInterceptor(_PROFILE._referer)
         # gofile's folder listings, as its own site fetches them (see `filehosts.CAPTURE_JS`).
@@ -181,6 +184,8 @@ class SimpCityWindow(QMainWindow):
         self._pump_timer.setSingleShot(True)
         self._pump_timer.timeout.connect(self._pump)
         self.tmp = Path(tempfile.mkdtemp(prefix="simpcity-"))
+        sc.LIVE_TEMP.add(str(self.tmp))                 # (never swept while this window has it)
+        QApplication.instance().aboutToQuit.connect(self._drop_tmp)
         self.setWindowTitle(f"SimpCity — {self.person.name}" + (" — Reaction Scores and Tags" if scores_only else ""))
         self.resize(1180, 900)
 
@@ -606,9 +611,9 @@ class SimpCityWindow(QMainWindow):
                     != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-            self.stopping = True
+            self.stopping = True                       # (`_end` deletes the temporary folder when the run stops)
         else:
-            shutil.rmtree(self.tmp, ignore_errors=True)
+            self._drop_tmp()
         super().closeEvent(event)
 
     # ------------------------------------------------------------------ the run
@@ -1456,8 +1461,24 @@ class SimpCityWindow(QMainWindow):
         self._save_and_tag()
         self._end()
 
+    def _drop_tmp(self) -> None:
+        """The window's temporary folder, gone (closed, or the app quitting)."""
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        sc.LIVE_TEMP.discard(str(self.tmp))
+
     def _end(self, problem: str | None = None) -> None:
         self.running = False
+        # What's left in the temporary folder is only pieces of downloads that didn't finish (a finished one is moved
+        # to the drive): a run's end — or a stop — empties it. A window closed during the run goes with it.
+        freed = sc.empty_dir(self.tmp)
+        if freed >= 50 * sc.MB:
+            self._log(f"Cleared {sc.megabytes(freed)} of unfinished downloads from the Mac's temporary folder.")
+        if not self.isVisible():
+            self._drop_tmp()
+        try:
+            profile().clearHttpCache()                  # (the pages' cache: nothing worth keeping between runs)
+        except RuntimeError:
+            pass
         if self.exif:
             self.exif.close()
         self.go_btn.setEnabled(True)

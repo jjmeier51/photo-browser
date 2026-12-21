@@ -1595,6 +1595,38 @@ def prune_thumbs_later(settings=None) -> None:
     threading.Thread(target=work, daemon=True, name="prune-thumbs").start()
 
 
+WEB_CACHE_MOST = 512 * 1024 * 1024     # a downloader browser's page cache bigger than this is emptied at launch
+
+
+def clear_download_leftovers_later(win) -> None:
+    """At launch, on a thread of its own: what the downloaders left on the Mac — their temporary folders (unfinished
+    downloads; simpcity.sweep_temp) and any of their browsers' page caches grown past `WEB_CACHE_MOST` (nothing of
+    them is open yet at launch; logins and cookies live elsewhere and are kept). Says how much it freed."""
+    import simpcity
+    from PySide6.QtCore import QStandardPaths
+    caches = os.path.join(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation), "QtWebEngine")
+
+    def work() -> None:
+        removed, freed = simpcity.sweep_temp()
+        try:
+            names = os.listdir(caches)
+        except OSError:
+            names = []
+        for n in names:
+            p = os.path.join(caches, n)
+            if not os.path.isdir(p) or os.path.islink(p):
+                continue
+            size = simpcity._tree_size_and_age(p)[0]
+            if size > WEB_CACHE_MOST:
+                shutil.rmtree(p, ignore_errors=True)
+                if not os.path.exists(p):
+                    freed += size
+        if freed >= 100 * 1024 * 1024:
+            line = f"Freed {human(freed)} on this Mac that the downloaders had left behind (unfinished downloads, page caches)."
+            QTimer.singleShot(0, lambda: win.active_pane.note(line) if win is not None else None)
+    threading.Thread(target=work, daemon=True, name="download-leftovers").start()
+
+
 # Photos whose tiles were made before their colours were handled (thumb_color.py — HDR and Display P3 came out
 # washed): the HEIF family, AVIF and JPEG XL. Their key carries a version, so each is made again, once.
 _RECOLOURED = (".heic", ".heif", ".hif", ".heics", ".avif", ".jxl")
@@ -13492,6 +13524,7 @@ def main() -> None:
     viewer_surface.prepare()             # the viewer's HDR picture (Swift, built once in the background)
     apply_theme(app)
     win = MainWindow(args.src, args.dst)
+    clear_download_leftovers_later(win)
     app.styleHints().colorSchemeChanged.connect(lambda _s: apply_theme(app, win))
     global _APP_STATE
     _APP_STATE = app.applicationState()

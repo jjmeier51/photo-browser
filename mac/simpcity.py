@@ -1430,6 +1430,80 @@ def human_size(path: str | Path) -> str:
     return "?"
 
 
+# ----------------------------------------------------------------------------- the Mac's temporary folder
+
+# Every download lands in a temporary folder on the Mac first, then is copied to the drive (`place`). What was left
+# there — a failed or stopped download's piece (a half video can be gigabytes), a window closed mid-run, a quit or a
+# crash — used to stay until macOS cleared it, which it may not do for days: 20 GB was seen (Dec 21). These are the
+# downloaders' own folders, by the names they're made with; nothing else is ever touched.
+TEMP_PREFIXES = ("simpcity-", "link-download-", "photo-browser-threads-", "photo-browser-depop-", "wearehairy-")
+LIVE_TEMP: set[str] = set()            # this run of the app's folders still in use (never swept)
+
+
+def _tree_size_and_age(path: str) -> tuple[int, float]:
+    """(bytes inside, seconds since anything in it last changed)."""
+    total, newest = 0, 0.0
+    try:
+        newest = os.stat(path).st_mtime
+    except OSError:
+        return 0, 0.0
+    for root, _dirs, files in os.walk(path):
+        for n in files:
+            try:
+                st = os.stat(os.path.join(root, n))
+            except OSError:
+                continue
+            total += st.st_size
+            newest = max(newest, st.st_mtime)
+    return total, time.time() - newest
+
+
+def sweep_temp(idle: float = 600.0) -> tuple[int, int]:
+    """Deletes the downloaders' leftover temporary folders — not one this run of the app is using, nor one anything
+    has written to in the last `idle` seconds (another copy of the app could be downloading into it). Returns
+    (folders removed, bytes freed)."""
+    import tempfile
+    base = tempfile.gettempdir()
+    removed = freed = 0
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return 0, 0
+    for n in names:
+        p = os.path.join(base, n)
+        if not n.startswith(TEMP_PREFIXES) or p in LIVE_TEMP or not os.path.isdir(p) or os.path.islink(p):
+            continue
+        size, age = _tree_size_and_age(p)
+        if age < idle:
+            continue
+        shutil.rmtree(p, ignore_errors=True)
+        if not os.path.exists(p):
+            removed += 1
+            freed += size
+    return removed, freed
+
+
+def empty_dir(path: str | Path) -> int:
+    """Everything inside `path` deleted, the folder kept (a window's temporary folder between runs). Bytes freed."""
+    freed = 0
+    try:
+        names = os.listdir(path)
+    except OSError:
+        return 0
+    for n in names:
+        p = os.path.join(path, n)
+        try:
+            if os.path.isdir(p) and not os.path.islink(p):
+                freed += _tree_size_and_age(p)[0]
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                freed += os.path.getsize(p)
+                os.remove(p)
+        except OSError:
+            pass
+    return freed
+
+
 def place(src: str | Path, folder: str | Path, name: str) -> Path:
     """Moves a finished download from the Mac's temp folder into the drive folder under `name`
     (never over an existing file). Copy-then-delete: the temp folder is on another volume."""

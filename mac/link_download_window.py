@@ -100,6 +100,8 @@ class LinkWindow(sd.SimpCityWindow):
         self.bridge = sd._Bridge()
         self.bridge.done.connect(lambda cb, result: cb(result))
         self.tmp = Path(tempfile.mkdtemp(prefix="link-download-"))
+        sc.LIVE_TEMP.add(str(self.tmp))
+        QApplication.instance().aboutToQuit.connect(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
         self.entries: list[ld.Entry] = []
         self.rows: dict[str, QTreeWidgetItem] = {}
         self.written: list[str] = []
