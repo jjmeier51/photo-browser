@@ -1434,9 +1434,9 @@ def human_size(path: str | Path) -> str:
 
 # Every download lands in a temporary folder on the Mac first, then is copied to the drive (`place`). What was left
 # there — a failed or stopped download's piece (a half video can be gigabytes), a window closed mid-run, a quit or a
-# crash — used to stay until macOS cleared it, which it may not do for days: 20 GB was seen (Dec 21). These are the
-# downloaders' own folders, by the names they're made with; nothing else is ever touched.
-TEMP_PREFIXES = ("simpcity-", "link-download-", "photo-browser-threads-", "photo-browser-depop-", "wearehairy-")
+# crash — used to stay until macOS cleared it, which it may not do for days. Only the SimpCity downloader's own
+# folders, by the name they're made with, are ever touched.
+TEMP_PREFIXES = ("simpcity-",)         # SimpCity's own, and nothing else (the person's word, Dec 21)
 LIVE_TEMP: set[str] = set()            # this run of the app's folders still in use (never swept)
 
 

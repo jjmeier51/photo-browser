@@ -616,9 +616,9 @@ checked again on the file as saved (a WebM's MP4) and in Finder's megabytes (`sc
 by **Get Reaction Scores and Tags…** or the window's **Get Tags** button (`get_tags`; `downloaded_tags` — never a download). Pixeldrain's hotlink captcha is the person's — never solved
 in code. **Downloads per site** (Dec 21): lanes only resolve and hand files to `_pump`, which starts
 them through `simpcity.SiteGates` — each site its own number at once and gap between starts (`SITE_POLICY`), grown
-while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. **Temporary files are the downloader's to clean** (Dec 21): a run's end empties its
-temp folder (`empty_dir`), launch sweeps leftovers (`sweep_temp`, `TEMP_PREFIXES`, `LIVE_TEMP`) and page caches over
-512 MB — a new downloader's `mkdtemp` prefix goes in `TEMP_PREFIXES`. (`SimpCityService`,
+while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. **Its temporary files are cleaned** (Dec 21): a run's end empties its temp folder
+(`empty_dir`); launch sweeps leftover `simpcity-…` folders (`sweep_temp`, `LIVE_TEMP`) and its page cache over 512 MB
+— **SimpCity's only**: never the thumbnails, the records, or other downloaders' caches (the person's word). (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
   `mac/simpcity_downloader.py`; `docs/feature-notes.md` §7.4d)
 - **Download from a Link (Mac)** — right-click a folder ▸ Download ▸ Download from a Link… (`mac/link_download.py`,

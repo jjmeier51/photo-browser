@@ -7041,17 +7041,18 @@ thread's pages is unchanged (paced, one browser — SimpCity limits it). What ch
 - Not done, on purpose: splitting one file into ranges fetched side by side (aria2-style) — it multiplies the
   requests a host sees per file, the surest way into its limits.
 
-**Dec 21 — the Mac's disk: 20 GB left behind.** Every download lands in a temporary folder on the Mac
-(`tempfile.mkdtemp(prefix="simpcity-")`) and is copied to the drive when whole; what never got there — a failed or
+**Dec 21 — the SimpCity downloader's leftovers on the Mac.** Every download lands in a temporary folder on the
+Mac (`tempfile.mkdtemp(prefix="simpcity-")`) and is copied to the drive when whole; what never got there — a failed or
 stopped download's piece (`net_fetch` keeps `<file>.part` to resume; a half video is gigabytes), a Chromium download
 cut off, a window closed mid-run (the folder was only deleted when closed *idle*), a quit or a crash — stayed until
-macOS cleared it. Now: a run's end (or stop) empties the window's folder (`simpcity.empty_dir`) and a window closed
-mid-run deletes it when the run stops (`_drop_tmp`, also on quit); **at every launch** `simpcity.sweep_temp` deletes
-the downloaders' leftover folders (`TEMP_PREFIXES` — SimpCity, Download from a Link, Threads, Depop, WeAreHairy —
-never one this app has open, `LIVE_TEMP`, nor one written to in the last 10 minutes) and any downloader browser's
-**page cache** over 512 MB (`clear_download_leftovers_later`; `<Caches>/…/QtWebEngine/<profile>` — logins and cookies
-live in the profile's storage, not its cache), and says how much it freed. The SimpCity profile's cache is capped at
-256 MB (Chromium's automatic size grows with the free space) and cleared after each run.
+macOS cleared it. Now: a run's end (or stop) empties the window's folder (`simpcity.empty_dir`), a window closed
+mid-run deletes it when the run stops (`_drop_tmp`, also on quit), and **at every launch** `simpcity.sweep_temp`
+deletes leftover `simpcity-…` folders (never one this app has open — `LIVE_TEMP` — nor one written to in the last 10
+minutes) and the SimpCity browser's page cache when over 512 MB (`clear_download_leftovers_later`;
+`<Caches>/Photo Browser for Mac/QtWebEngine/simpcity` — its login and cookies are in Application Support and kept),
+saying how much it freed; its cache is also capped at 256 MB and cleared after each run. **Only SimpCity's**: the
+person asked that nothing else be cleaned — not the thumbnails (19 GB on their Mac; capped at 20 GB by
+`prune_thumbs`), not the downloaders' records, not the other downloaders' browsers or temporary folders.
 
 **Dec 21 — Get Tags** (the button beside the Tags line; `SimpCityWindow.get_tags` → `_score_crawl` → `_tags_done`):
 the thread in the address box (or, with none, every thread in the folder's record) read from page 1 at the usual

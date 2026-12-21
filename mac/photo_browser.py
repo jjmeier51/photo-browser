@@ -1595,36 +1595,30 @@ def prune_thumbs_later(settings=None) -> None:
     threading.Thread(target=work, daemon=True, name="prune-thumbs").start()
 
 
-WEB_CACHE_MOST = 512 * 1024 * 1024     # a downloader browser's page cache bigger than this is emptied at launch
+SIMPCITY_CACHE_MOST = 512 * 1024 * 1024     # the SimpCity browser's page cache bigger than this is emptied at launch
 
 
 def clear_download_leftovers_later(win) -> None:
-    """At launch, on a thread of its own: what the downloaders left on the Mac — their temporary folders (unfinished
-    downloads; simpcity.sweep_temp) and any of their browsers' page caches grown past `WEB_CACHE_MOST` (nothing of
-    them is open yet at launch; logins and cookies live elsewhere and are kept). Says how much it freed."""
+    """At launch, on a thread of its own: what the **SimpCity downloader** left on the Mac — its temporary folders
+    (unfinished downloads; simpcity.sweep_temp) and its browser's page cache when over `SIMPCITY_CACHE_MOST` (the
+    pages, pictures and video pieces the hidden pages loaded; nothing of it is open at launch). Its login and cookies
+    are in Application Support and kept; the thumbnails, the downloaders' records and every other downloader's
+    browser are never touched. Says how much it freed."""
     import simpcity
-    from PySide6.QtCore import QStandardPaths
-    caches = os.path.join(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation), "QtWebEngine")
+    cache = app_identity.web_cache() / "QtWebEngine" / "simpcity"
 
     def work() -> None:
-        removed, freed = simpcity.sweep_temp()
-        try:
-            names = os.listdir(caches)
-        except OSError:
-            names = []
-        for n in names:
-            p = os.path.join(caches, n)
-            if not os.path.isdir(p) or os.path.islink(p):
-                continue
-            size = simpcity._tree_size_and_age(p)[0]
-            if size > WEB_CACHE_MOST:
-                shutil.rmtree(p, ignore_errors=True)
-                if not os.path.exists(p):
+        _removed, freed = simpcity.sweep_temp()
+        if cache.is_dir() and not cache.is_symlink():
+            size = simpcity._tree_size_and_age(str(cache))[0]
+            if size > SIMPCITY_CACHE_MOST:
+                shutil.rmtree(cache, ignore_errors=True)
+                if not cache.exists():
                     freed += size
         if freed >= 100 * 1024 * 1024:
-            line = f"Freed {human(freed)} on this Mac that the downloaders had left behind (unfinished downloads, page caches)."
+            line = f"Freed {human(freed)} the SimpCity downloader had left on this Mac (unfinished downloads, page cache)."
             QTimer.singleShot(0, lambda: win.active_pane.note(line) if win is not None else None)
-    threading.Thread(target=work, daemon=True, name="download-leftovers").start()
+    threading.Thread(target=work, daemon=True, name="simpcity-leftovers").start()
 
 
 # Photos whose tiles were made before their colours were handled (thumb_color.py — HDR and Display P3 came out
