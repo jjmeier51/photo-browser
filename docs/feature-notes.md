@@ -8433,6 +8433,33 @@ rename) doesn't carry it yet.
   The status line says what each choice means.
 - **Find Duplicate PNGs**: **Hide** beside Move to Duplicate PNGs (`PngHooks.hide`) — the PNG stays where it is.
 
+### 6cd. Liquid Glass on the Mac, and a slightly better look (Dec 21)
+
+**What Apple asks** (HIG Toolbars and Sidebars; WWDC25 sessions 310 "Build an AppKit app with the new design" and 356
+"Get to know the new design system"): controls float on a glass layer above the content; related toolbar items
+share one glass group, while titles and status text stay off the glass; capsules (radius = half the height) for
+buttons and fields; corners concentric with what holds them (inner radius = outer − padding); the sidebar is a glass
+panel floating inset in the window, its old "sidebar material" no longer needed; fewer hard dividers; colour kept
+for what's chosen.
+
+**What was done** (`mac/glass.py`, on by default; Settings ▸ Look ▸ **Liquid Glass** turns it off — the look before,
+exactly; `THEME.glass`, the rules appended in `apply_theme`):
+- **The sidebar is an inset panel** (`QFrame#SidebarGlass`, radius 14, 8 px in from the window) and its row highlights
+  are concentric with it (`glass.ROW`, 8).
+- **The header's tools are grouped in glass capsules** (`Pane._glass_group`): Back / Forward; Filter, Sort, New
+  Folder, Tags; the three views (a segmented capsule, the chosen one tinted with the accent); Swap / Split. The
+  title, the From/To chip and the search field stay out of the groups.
+- **Capsule buttons**, a capsule search field, rounder menus and tooltips, softer dividers (hairlines at 6–7 % instead
+  of the border colour) on the header, path bar, status bar and action bar.
+- **The toast is a floating glass capsule** (`glass.toast_sheet`).
+- The glass is imitated, not real: Qt has no live blur or refraction behind a widget, so it's the theme's own colour
+  lit from above (a gradient) with a fine bright edge. Nothing is drawn over photos or videos.
+
+**Next, if wanted** (not done — they need a Mac to try): real glass through the Swift library the viewer already uses
+(`NSGlassEffectView` on macOS 26, `NSVisualEffectView` before) behind the sidebar, which also needs every Qt widget
+above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
+stopping at it.
+
 ## 14. iPhone app — UI/UX, look, performance and usability: research, audit, and what was done (Dec 6, 2026)
 
 **Asked for:** "Do deep research on how to improve the UI/UX, look and feel, performance, and usability of the iOS

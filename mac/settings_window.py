@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSlider,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QSlider,
                                QVBoxLayout, QWidget)
 
 import ui_sizes
@@ -20,6 +20,7 @@ class SettingsHooks:
     tiles_changed: Callable[[], None]         # every grid laid out again
     relaunch: Callable[[], None]              # quits and starts the app again
     hdr_changed: Callable[[], None] = lambda: None     # open viewers follow Settings ▸ HDR
+    look_changed: Callable[[], None] = lambda: None    # Liquid Glass on or off: the app's look made again
 
 
 class SettingsDialog(QDialog):
@@ -66,6 +67,13 @@ class SettingsDialog(QDialog):
                             "highlights up to twice as bright as white), the full HDR the screen can show, or "
                             "standard range")
         form.addRow("HDR photos and videos:", self.hdr)
+        import glass
+        self.glass = QCheckBox("Liquid Glass")
+        self.glass.setChecked(glass.on())
+        self.glass.setToolTip("Apple's 2025 look: the sidebar as a floating glass panel, related buttons grouped in "
+                              "glass capsules, rounder buttons and fields, fewer dividing lines. Off: the look before it.")
+        self.glass.toggled.connect(self._glass_chosen)
+        form.addRow("Look:", self.glass)
         note = QLabel("Text size changes every word in the app. Tile size changes the thumbnails in every grid, on top "
                       "of each window's own size slider. Interface size makes everything larger or smaller — windows, "
                       "buttons and text — and takes a relaunch. HDR sets how bright HDR photos and videos look in the "
@@ -131,6 +139,11 @@ class SettingsDialog(QDialog):
         import app_identity
         app_identity.settings().setValue("viewer/hdr", int(self.hdr.currentData()))
         self.hooks.hdr_changed()
+
+    def _glass_chosen(self, on: bool) -> None:
+        import glass
+        glass.set_on(on)
+        self.hooks.look_changed()
 
     def _reset(self) -> None:
         self.text.setValue(ui_sizes.TEXT[2])

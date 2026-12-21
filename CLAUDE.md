@@ -249,6 +249,9 @@ actions the app makes no network calls.
   renames carry it (§6cc). **Find Duplicates' fingerprints are in SQLite** (`HashCache`, `dhash.sqlite` in Application
   Support — never back in Caches), exact groups are shown before the look-alikes (`scan(early=)`), and the last look
   is shown at once (`last_look`).
+  **Liquid Glass** (`mac/glass.py`, §6cd; Settings ▸ Look, `look/glass`, on by default): the sidebar an inset panel
+  (`#SidebarGlass`), header tools in glass capsules (`Pane._glass_group` — put a new related tool button in its group),
+  capsule buttons and search, a glass toast; imitated with gradients (Qt has no blur) — with it off, the old look exactly.
   **Settings… (⌘,) ▸ Sizes** (`mac/settings_window.py`, `mac/ui_sizes.py`): Text size (font + `scaled_sheet`), Tile size
   (`Pane.tile_px` — use it, not `icon_px`, for a tile's size), Interface size (`QT_SCALE_FACTOR` at launch, Relaunch Now —
   anything handing Qt coordinates to a native view multiplies by `viewer_surface.qt_scale()`), HDR photos and videos

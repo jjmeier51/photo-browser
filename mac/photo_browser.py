@@ -53,6 +53,7 @@ import threading
 
 import hdr_videos
 import hidden_items
+import glass
 import time
 import unicodedata
 import zlib
@@ -5627,8 +5628,7 @@ class Pane(QWidget):
             b.customContextMenuRequested.connect(lambda pos, b=b: b.menu().popup(b.mapToGlobal(pos)))
         self.back_btn.setToolTip("Back (⌘[) — press and hold for where you've been")
         self.fwd_btn.setToolTip("Forward (⌘]) — press and hold for the list")
-        h.addWidget(self.back_btn)
-        h.addWidget(self.fwd_btn)
+        h.addWidget(self._glass_group(self.back_btn, self.fwd_btn))
         # Back to the browse page, from anywhere it led (a tile's search, Albums, a highlight) — browse_page.py
         self.browse_back_btn = QToolButton(objectName="Scope")
         self.browse_back_btn.setText("‹ Browse")
@@ -5678,16 +5678,13 @@ class Pane(QWidget):
                                      "location, size", None, "Nav")
         self.filter_btn.setMenu(self._filter_menu())
         self.filter_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        h.addWidget(self.filter_btn)
         self.sort_btn = self._tool("sort", "Sort by", None, "Nav")
         self.sort_btn.setMenu(self._sort_menu())
         self.sort_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        h.addWidget(self.sort_btn)
         self.new_folder_btn = self._tool("plus", "New Folder (⇧⌘N)", self.new_folder, "Nav")
-        h.addWidget(self.new_folder_btn)
         self.tags_btn = self._tool("tag", "Tags (⌘T) — for the selected files, or everything inside the selected "
                                    "folders. They show up in Photo Browser on the iPhone.", self.edit_tags, "Nav")
-        h.addWidget(self.tags_btn)
+        h.addWidget(self._glass_group(self.filter_btn, self.sort_btn, self.new_folder_btn, self.tags_btn))
         h.addSpacing(6)
         self.grid_btn = self._tool("grid", "as Icons (⌘1)", lambda: self.set_mode("grid"), "Seg")
         self.list_btn = self._tool("list", "as List (⌘2)", lambda: self.set_mode("list"), "Seg")
@@ -5701,9 +5698,7 @@ class Pane(QWidget):
         group.addButton(self.grid_btn)
         group.addButton(self.list_btn)
         group.addButton(self.photos_btn)
-        h.addWidget(self.grid_btn)
-        h.addWidget(self.list_btn)
-        h.addWidget(self.photos_btn)
+        h.addWidget(self._glass_group(self.grid_btn, self.list_btn, self.photos_btn))
         h.addSpacing(6)
         self.split_btn = self._tool("split", "Split View (⌘\\) — a second pane beside this one, to move or copy "
                                     "files into (the SSD, say)", None, "Seg")
@@ -5711,8 +5706,7 @@ class Pane(QWidget):
         self.swap_btn = self._tool("swap", "Swap Sides (⇧⌘\\) — what's on the left goes to the right, and what's "
                                    "on the right to the left", None, "Seg")
         self.swap_btn.setVisible(False)                    # only means something in Split View
-        h.addWidget(self.swap_btn)
-        h.addWidget(self.split_btn)
+        h.addWidget(self._glass_group(self.swap_btn, self.split_btn))
         root.addWidget(header)
         self._pane_header = header
 
@@ -5924,6 +5918,18 @@ class Pane(QWidget):
         hdr.resizeSection(1, 90)
         hdr.resizeSection(2, 120)
         hdr.resizeSection(3, 150)
+
+    def _glass_group(self, *buttons: QToolButton) -> QFrame:
+        """Related tool buttons in one capsule — Liquid Glass's grouping (glass.py); with the look off the frame
+        draws nothing and they sit side by side as before. A button hidden in the group keeps the capsule its
+        neighbours' size."""
+        box = QFrame(objectName="GlassGroup")
+        lay = QHBoxLayout(box)
+        lay.setContentsMargins(2, 1, 2, 1)
+        lay.setSpacing(1)
+        for b in buttons:
+            lay.addWidget(b)
+        return box
 
     def _tool(self, icon: str, tip: str, slot, name: str) -> QToolButton:
         b = QToolButton(objectName=name)
@@ -11741,19 +11747,20 @@ class SidebarDelegate(QStyledItemDelegate):
             p.restore()
             return
         row = QRectF(r).adjusted(0, 1, 0, -1)
+        radius = glass.ROW if getattr(THEME, "glass", False) else 6     # concentric with the glass panel
         tree = self.parent()
         if isinstance(tree, SidebarTree) and tree.drop_path and index.data(PATH_ROLE) == tree.drop_path:
             p.setPen(QPen(QColor(THEME.accent), 1.5))           # a tag files are being dragged onto
             p.setBrush(QColor(THEME.accent).lighter(170) if not THEME.dark else QColor(10, 132, 255, 60))
-            p.drawRoundedRect(row.adjusted(1, 0, -1, 0), 6, 6)
+            p.drawRoundedRect(row.adjusted(1, 0, -1, 0), radius, radius)
         elif option.state & QStyle.StateFlag.State_Selected:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc(THEME.select_bg))
-            p.drawRoundedRect(row, 6, 6)
+            p.drawRoundedRect(row, radius, radius)
         elif option.state & QStyle.StateFlag.State_MouseOver:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(qc(THEME.hover))
-            p.drawRoundedRect(row, 6, 6)
+            p.drawRoundedRect(row, radius, radius)
         icon = index.data(Qt.ItemDataRole.DecorationRole)
         if isinstance(icon, QIcon):
             icon.paint(p, QRect(r.x() + 8, r.center().y() - 9, 18, 18))
@@ -11879,7 +11886,11 @@ class Sidebar(QWidget):
         self.tree.customContextMenuRequested.connect(self._context_menu)
         self._tags_section: QTreeWidgetItem | None = None
         self._labels_section: QTreeWidgetItem | None = None
-        lay.addWidget(self.tree)
+        holder = QFrame(objectName="SidebarGlass")     # the inset glass panel (glass.py; plain when it's off)
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(0, 6, 0, 6)
+        hl.addWidget(self.tree)
+        lay.addWidget(holder)
         self.provider = QFileIconProvider()
         self.watcher = QFileSystemWatcher(self)
         if VOLUMES.is_dir():
@@ -13298,7 +13309,9 @@ def apply_theme(app: QApplication, window: MainWindow | None = None) -> None:
     app.setFont(font)
     # The stylesheet after the font, so every widget is polished with the new size; and its own sizes (set in
     # pixels for the path bar, chips, status line…) scaled by Settings ▸ Text size too.
-    app.setStyleSheet(scaled_sheet(THEME.stylesheet(), ui_sizes.text()))
+    THEME.glass = glass.on()                           # Settings ▸ Look ▸ Liquid Glass (glass.py)
+    app.setStyleSheet(scaled_sheet(THEME.stylesheet() + (glass.stylesheet(THEME) if THEME.glass else ""),
+                                   ui_sizes.text()))
     if window is not None:
         window.restyle()
     for w in app.topLevelWidgets():                    # viewers, tool windows: their painted parts too
@@ -13403,7 +13416,8 @@ def open_settings(parent: QWidget | None = None) -> None:
         media_viewer.apply_hdr_setting()
 
     dlg = settings_window.SettingsDialog(parent, settings_window.SettingsHooks(
-        text_changed=_reapply_theme, tiles_changed=tiles_changed, relaunch=relaunch_app, hdr_changed=hdr_changed))
+        text_changed=_reapply_theme, tiles_changed=tiles_changed, relaunch=relaunch_app, hdr_changed=hdr_changed,
+        look_changed=_reapply_theme))
     dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     dlg.open()
 

@@ -62,6 +62,10 @@ class Toast(QFrame):
     def restyle(self, theme) -> None:
         # the reverse of the window: light on dark chrome, dark on light — it has to stand off the pictures
         bg, fg = ("#F2F2F7", "#1D1D1F") if theme.dark else ("#2C2C2E", "#FFFFFF")
+        if getattr(theme, "glass", False):
+            import glass
+            self.setStyleSheet(glass.toast_sheet(theme, fg, bg))
+            return
         self.setStyleSheet(
             f"#Toast {{ background: {bg}; border-radius: 16px; border: 1px solid rgba(128,128,128,0.35); }}"
             f"#ToastText {{ color: {fg}; font-size: 12px; background: transparent; }}"
