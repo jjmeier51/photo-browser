@@ -574,9 +574,16 @@ class DuplicatesWindow(QWidget):
         bh.setContentsMargins(16, 10, 16, 10)
         self.summary = QLabel("")
         self.summary.setObjectName("SheetSub")
+        # The hint gives way to the buttons (it's elided, its whole text in the tooltip) — it used to squeeze them
+        # until "Move 3 to Trash" was cut off.
+        self.summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.summary.setMinimumWidth(40)
         bh.addWidget(self.summary, 1)
         bh.addWidget(QLabel("Keep:"))
         self.keep_box = QComboBox()
+        # As wide as a short choice, not the longest ("Preferring “…” — Change…") — the buttons beside it were cut off.
+        self.keep_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.keep_box.setMinimumContentsLength(16)
         self._fill_keep()
         self.keep_box.activated.connect(lambda _i: self._keep_chosen())
         bh.addWidget(self.keep_box)
@@ -859,12 +866,20 @@ class DuplicatesWindow(QWidget):
                 size += os.path.getsize(p)
             except OSError:
                 pass
-        self.summary.setText(f"{n:,} selected · {human(size)} would be freed" if n else
-                             "Click the copies you don't want, then Hide them or Move them to the Trash. "
-                             "Double-click to look closely.")
+        self._summary_text = (f"{n:,} selected · {human(size)} would be freed" if n else
+                              "Click the copies you don't want, then Hide them or Move them to the Trash. "
+                              "Double-click to look closely.")
+        self.summary.setToolTip(self._summary_text)
+        self._elide_summary()
         self.trash_btn.setText(f"Move {n:,} to Trash" if n else "Move to Trash")
         self.hide_btn.setText(f"Hide {n:,}" if n else "Hide")
         self.hide_btn.setEnabled(n > 0 and self.hooks.hide is not None)
+        for btn, bold in ((self.hide_btn, False), (self.trash_btn, True)):
+            # Qt's size for a styled button misses the bold weight and the capsule's padding: "Move 3 to Trash"
+            # came out cut off. Its own words, measured, plus the padding.
+            f = QFont(btn.font())
+            f.setBold(bold)
+            btn.setMinimumWidth(QFontMetrics(f).horizontalAdvance(btn.text()) + 44)
         self.trash_btn.setEnabled(n > 0 and self.hooks.trash is not None)
         self.clear_btn.setEnabled(n > 0)
         self.extra_acts["identical"].setEnabled(any(g.identical for g in self.groups))
@@ -1054,8 +1069,14 @@ class DuplicatesWindow(QWidget):
         self.groups = [g2 for g in self.groups if (g2 := g.without(gone_set)) is not None]
         self._render()
 
+    def _elide_summary(self) -> None:
+        text = getattr(self, "_summary_text", "")
+        self.summary.setText(self.summary.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight,
+                                                                   max(40, self.summary.width())))
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)                         # a long path is cut in its middle, not off the end
+        QTimer.singleShot(0, self._elide_summary)          # (once the bar has its new width)
         fm = self.where.fontMetrics()
         self.where.setText(fm.elidedText(self._where_text, Qt.TextElideMode.ElideMiddle, max(60, self.where.width())))
 
