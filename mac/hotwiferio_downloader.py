@@ -26,7 +26,7 @@ date is kept; one without gets the post date; created + modified dates follow), 
 else the title — written where both apps read one, over anything the file carried) and title, and its **tags**
 (the site's, plus "hotwiferio") as Photo Browser tags and as keywords inside the file.
 
-**Where**: `<folder>/<YYYY-MM-DD> <Title>/`, the video named like the folder, the photos under their own names.
+**Where**: `<folder>/<Title>/`, the video named like the folder, the photos under their own names.
 Nothing is overwritten. The record is the folder's `.hotwiferio.json`.
 
 **How**: pages are read one at a time (no faster than one a second) in a second page of the same browser. Files come
@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -87,6 +88,18 @@ WORLD = 1
 KEYCHAIN = app_identity.keychain_services("HotWifeRio")[0]
 UNNOTED_COVERS_FROM = 1797886800.0   # Dec 21 2026 21:00 UTC: the version that set covers without noting them in the
                                      # record (a cover of a recorded folder set since then is taken to be its)
+
+
+def _here_dated(folder: Path, name: str, before: set[str]) -> bool:
+    """Whether the folder (or the record) already holds `name` as an earlier version named it — "<date> <name>"."""
+    want = name.casefold()
+    dated = re.compile(r"^\d{4}-\d{2}-\d{2} ")
+    if any(dated.sub("", n).casefold() == want for n in before):
+        return True
+    try:
+        return any(dated.match(n) and dated.sub("", n).casefold() == want for n in os.listdir(folder))
+    except OSError:
+        return False
 
 
 def _same_bytes(a: str, b: str) -> bool:
@@ -1097,14 +1110,18 @@ class HotWifeRioWindow(QMainWindow):
                 here = os.path.join(where, name)
                 if not os.path.isfile(here):
                     continue
+                undated = re.sub(r"^\d{4}-\d{2}-\d{2} ", "", name)     # (earlier versions put the date in front)
                 for other in others:
                     there = os.path.join(other, name)
                     if not os.path.isfile(there):
+                        there = os.path.join(other, undated)
+                    if not os.path.isfile(there):
                         continue
                     a, b = os.path.getsize(here), os.path.getsize(there)
-                    # a file named for that update ("<date> <Title>.mp4") differs only by the metadata written into
-                    # it; a name every set uses ("001.jpg") counts only when the bytes are the same
-                    named = name.casefold().startswith(os.path.basename(other).casefold())
+                    # a file named for that update ("<Title>.mp4") differs only by the metadata written into it; a
+                    # name every set uses ("001.jpg") counts only when the bytes are the same
+                    named = undated.casefold().startswith(os.path.basename(other).casefold()) or \
+                        name.casefold().startswith(os.path.basename(other).casefold())
                     if (named and abs(a - b) <= max(65536, 0.02 * max(a, b))) or (a == b and _same_bytes(here, there)):
                         spare.append(name)
                         break
@@ -1268,8 +1285,8 @@ class HotWifeRioWindow(QMainWindow):
             ext = c.ext if c.ext in H.VIDEO_EXT else ".mp4"
             stem = own.folder_name() + (f" - Part {i + 1}" if len(best_videos) > 1 else "")
             name = H.clean(stem, "Video", 180) + ext
-            if name in before or (folder / name).exists():
-                return
+            if name in before or (folder / name).exists() or _here_dated(folder, name, before):
+                return                                     # (also under the dated name an earlier version gave it)
             emit(self._say, f"{own.title} — video{f' {i + 1}' if len(best_videos) > 1 else ''}: "
                             f"{H.clean(c.label, '', 60) or H.file_name(c.url, '')}…")
 
@@ -1375,8 +1392,7 @@ class HotWifeRioWindow(QMainWindow):
             emit(self._placed, (str(folder), placed, ["hotwiferio", *own.tags]))
 
     def _new_folder(self, u: H.Update) -> Path:
-        """The update's own new folder — "<date> <Title>", with " 2", " 3"… when another update already has that
-        name (two updates of the same title on the same day)."""
+        """The update's own new folder — its title, with " 2", " 3"… when another update already has that name."""
         base = Path(self.folder) / u.folder_name()
         mine = self.record.key_of(u)
         taken = {os.path.abspath(e.get("folder") or ""): k for k, e in self.record.data["updates"].items()}

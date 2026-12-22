@@ -356,8 +356,9 @@ class Update:
         return "url:" + path.lower() + (("?" + query.lower()) if query else "")
 
     def folder_name(self) -> str:
-        day = datetime.fromtimestamp(self.date).strftime("%Y-%m-%d") + " " if self.date else ""
-        return clean(day + clean(self.title or self.key, "Untitled Update"), "Untitled Update")
+        """The update's folder (and video) name: its title alone — no date in front (the person's word, Dec 22: the
+        date is in the files themselves). Two updates of one title get " 2"… (`Window._new_folder`)."""
+        return clean(self.title or self.key, "Untitled Update")
 
     def line(self) -> str:
         bits = [self.title or self.key]

@@ -947,7 +947,7 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   Selected / All (See More followed). **Best video only** (`hotwiferio.rank` / `best`: height from words + address, then
   stated size, then MP4; trailers last; every part when the best comes in parts), the best **zip unpacked and deleted**
   (else the gallery's full-size photos); each file dated (own EXIF date kept, else the post date), captioned, titled
-  and keyworded inside (`describe`), tagged "hotwiferio" + the site's tags; into `<folder>/<YYYY-MM-DD> <Title>/`,
+  and keyworded inside (`describe`), tagged "hotwiferio" + the site's tags; into `<folder>/<Title>/` (no date — older dated folders still used, `_here_dated`),
   record `.hotwiferio.json` (`key_of`: set id or slug). **The login goes only to hotwiferio.com over https.** Read by
   what things are — the members' pages have never been seen; Save Page Report… is how it gets fitted. The site's
   caption replaces one the file carried; **the listing's picture** (a tile's `img.update_thumb` — not the update

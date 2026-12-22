@@ -7621,6 +7621,13 @@ blog — what it says when a page's read comes back empty. Read against the publ
 Tested in the real window offscreen with the public blog's HTML (its own scripts' alerts silenced — the test server
 has none of the site's script files) and that sabotaging script: 15 posts, each photo with its own date and title.
 
+**Dec 22 — no date in the folder's name.** "The date should not be in the name of the folder — just the video's /
+gallery's name." `Update.folder_name` is the title alone, for the folder and its video ("FIVE LOADS/FIVE LOADS.mp4");
+two updates of one title get " 2" (`_new_folder`). Folders an earlier version named "<date> <Title>" are still found
+and used (`folder_of` + the title check), and a video already in one under its dated name isn't fetched again
+(`_here_dated` — measured: a run over such a folder fetched the video twice before it). The leftovers check reads
+names with or without the date. Existing folders are not renamed by this.
+
 
 
 
