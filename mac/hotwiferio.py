@@ -118,7 +118,9 @@ HARVEST_JS = r"""
              counts: first(root, ['.update_counts','[class*="update_counts"]']),
              tags: tagsIn(root) };
   }
+  var errors=[];
   var blocks=[], seenB=[];
+  try {
   var bs = document.querySelectorAll('.update_details, [data-setid], .update_block, .updateItem, .update_item');
   for (var i=0;i<bs.length;i++){
     var b=bs[i]; if (seenB.some(function(o){ return o.contains(b); })) continue; seenB.push(b);
@@ -130,7 +132,10 @@ HARVEST_JS = r"""
     d.setid = sid;
     blocks.push(d);
   }
-  var links=[], as=document.querySelectorAll('a[href]');
+  } catch (err) { errors.push('blocks: ' + (err && err.message || err)); }
+  var links=[];
+  try {
+  var as=document.querySelectorAll('a[href]');
   for (var j=0;j<as.length && links.length<4000;j++){
     var a=as[j], h=a.getAttribute('href')||'';
     if (!h || h.charAt(0)=='#' || /^(javascript|mailto):/i.test(h)) continue;
@@ -139,6 +144,7 @@ HARVEST_JS = r"""
                 ctx: txt(row).slice(0,200), img: a.querySelector('img') ? 1 : 0,
                 download: a.hasAttribute('download') ? 1 : 0});
   }
+  } catch (err) { errors.push('links: ' + (err && err.message || err)); }
   var options=[], os_=document.querySelectorAll('option[value], [data-href], [data-url], [data-file]');
   for (var k=0;k<os_.length && options.length<1000;k++){
     var o=os_[k], v=o.getAttribute('value')||o.getAttribute('data-href')||o.getAttribute('data-url')||o.getAttribute('data-file')||'';
@@ -159,33 +165,47 @@ HARVEST_JS = r"""
   // The blog: each `.blog_entry` with its words (links and pictures taken out), its photos (the link's address —
   // the full picture — and the little one shown), and its `.blog_date`: the one in the smallest box that holds this
   // entry and no other, else the nearest one before it on the page.
-  var blog=[], entries=document.querySelectorAll('.blog_entry'), dates=[].slice.call(document.querySelectorAll('.blog_date'));
-  for (var be=0; be<entries.length; be++){
-    var e=entries[be], date='', c=e.parentElement;
-    while (c && c!==document.documentElement){
-      if (c.querySelectorAll('.blog_entry').length>1) break;
-      var dd=c.querySelector('.blog_date'); if (dd){ date=txt(dd); break; }
-      c=c.parentElement;
+  var blog=[];
+  try {
+    var bEntries=document.querySelectorAll('.blog_entry, [class*="blog_entry"], [class*="blog-entry"]');
+    var bDates=[].slice.call(document.querySelectorAll('.blog_date, [class*="blog_date"], [class*="blog-date"]'));
+    var bHeads=[].slice.call(document.querySelectorAll('.blog_details, [class*="blog_title"], [class*="blog-title"]'));
+    var before=function(list, el){ for (var q=list.length-1;q>=0;q--){
+      if (list[q].compareDocumentPosition(el) & 4) return list[q]; } return null; };   // 4: el follows it
+    var seenE=[];
+    for (var be=0; be<bEntries.length; be++){
+      var bE=bEntries[be];
+      if (seenE.some(function(o){ return o.contains(bE); })) continue; seenE.push(bE);
+      var bDate='', bBox=bE.parentElement;
+      while (bBox && bBox!==document.documentElement){
+        if (bBox.querySelectorAll('.blog_entry').length>1) break;
+        var bD=bBox.querySelector('.blog_date, [class*="blog_date"]'); if (bD){ bDate=txt(bD); break; }
+        bBox=bBox.parentElement;
+      }
+      if (!bDate){ var bPrev=before(bDates, bE); if (bPrev) bDate=txt(bPrev); }
+      var bHead='', bH=before(bHeads, bE);
+      if (bH){ var bHa=bH.querySelector('a'); bHead = bHa ? txt(bHa) : txt(bH).replace(bDate, '').trim(); }
+      var bCl=bE.cloneNode(true), bGone=bCl.querySelectorAll('a, img, script, style, noscript');
+      for (var bg=0; bg<bGone.length; bg++){ if (bGone[bg].parentNode) bGone[bg].parentNode.removeChild(bGone[bg]); }
+      var bWords=(bCl.textContent||'').replace(/\s+/g,' ').trim(), bPhotos=[], bSeen={};
+      var bLinks=bE.querySelectorAll('a[href]'), picRe=/\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i;
+      for (var bl=0; bl<bLinks.length; bl++){
+        var bHref=abs(bLinks[bl].getAttribute('href')), bIm=bLinks[bl].querySelector('img');
+        if (!picRe.test(bHref) && !bIm) continue;
+        var bTh = bIm ? abs(bIm.getAttribute('src')||'') : '';
+        if (!picRe.test(bHref)) bHref='';
+        var bK=bHref||bTh; if (!bK || bSeen[bK]) continue; bSeen[bK]=1; bPhotos.push({href:bHref, thumb:bTh});
+      }
+      var bLoose=bE.querySelectorAll('img');
+      for (var bm=0; bm<bLoose.length; bm++){ if (bLoose[bm].closest('a')) continue;
+        var bSrc=abs(bLoose[bm].getAttribute('src')||'');
+        if (bSrc && !bSeen[bSrc]){ bSeen[bSrc]=1; bPhotos.push({href:'', thumb:bSrc}); } }
+      blog.push({date: bDate, text: bWords.slice(0, 6000), title: bHead, photos: bPhotos});
     }
-    if (!date){ for (var q=dates.length-1;q>=0;q--){ if (dates[q].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING){ date=txt(dates[q]); break; } } }
-    var cl=e.cloneNode(true); var gone=cl.querySelectorAll('a, img, script, style, noscript');
-    for (var g=0; g<gone.length; g++) gone[g].remove();
-    var words=(cl.textContent||'').replace(/\s+/g,' ').trim(), photos=[], seenP={};
-    var links=e.querySelectorAll('a[href]');
-    for (var l=0;l<links.length;l++){
-      var h=abs(links[l].getAttribute('href')), im=links[l].querySelector('img');
-      if (!/\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i.test(h) && !im) continue;
-      var th = im ? abs(im.getAttribute('src')||'') : '';
-      if (!/\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i.test(h)) h='';
-      var k=h||th; if (!k || seenP[k]) continue; seenP[k]=1; photos.push({href:h, thumb:th});
-    }
-    var loose=e.querySelectorAll('img');
-    for (var m=0;m<loose.length;m++){ if (loose[m].closest('a')) continue; var src=abs(loose[m].getAttribute('src')||'');
-      if (src && !seenP[src]){ seenP[src]=1; photos.push({href:'', thumb:src}); } }
-    var head=''; var hc=e.parentElement && e.parentElement.querySelector('.blog_title, [class*="blog_title"]'); if (hc) head=txt(hc);
-    blog.push({date: date, text: words.slice(0, 6000), title: head, photos: photos});
-  }
-  return JSON.stringify({url: location.href, title: document.title, own: info(document), blocks: blocks, blog: blog,
+  } catch (err) { errors.push('blog: ' + (err && err.message || err)); }
+  var own={};
+  try { own=info(document); } catch (err) { errors.push('own: ' + (err && err.message || err)); }
+  return JSON.stringify({url: location.href, title: document.title, own: own, blocks: blocks, blog: blog, errors: errors,
                          links: links, options: options, media: media.concat(scripts), next: next,
                          text: txt(document.body).slice(0, 600),
                          scroll: (function(){ var se=document.scrollingElement||document.documentElement, b=document.body;
@@ -838,11 +858,16 @@ def read_blog(page: dict) -> list[BlogPhoto]:
     photo's caption is always the entry it sits in."""
     out: list[BlogPhoto] = []
     seen: set[str] = set()
-    for i, e in enumerate(page.get("blog") or []):
+    entries = page.get("blog")
+    for i, e in enumerate(entries if isinstance(entries, list) else []):
+        if not isinstance(e, dict):
+            continue
         when = parse_date(e.get("date") or "")
-        words = clean_caption(e.get("text") or "")
         title = clean_caption(e.get("title") or "")
-        for ph in e.get("photos") or []:
+        words = clean_caption(e.get("text") or "") or title    # (a post of photos only: its title is its words)
+        for ph in e.get("photos") if isinstance(e.get("photos"), list) else []:
+            if not isinstance(ph, dict):
+                continue
             href, thumb = (ph.get("href") or "").strip(), (ph.get("thumb") or "").strip()
             if not (href or thumb) or not is_site(href or thumb):
                 continue

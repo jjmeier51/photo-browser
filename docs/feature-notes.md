@@ -7598,6 +7598,29 @@ it), a photo with only a thumbnail, one whose full link is broken; two photos fr
 downloaded, then Download All taking the other two — every photo 1600×1200 (never the 160×120 thumbnail), each with
 its own entry's date and words. Not run against the real blog.
 
+**Dec 22, later — "it's not picking up the blog".** The window said "Sign in to the members' area" on the signed-in
+blog — what it says when a page's read comes back empty. Read against the public blog's own HTML
+(`/newtour/blog/blog.html`, the same template): a post is `.blog_details` (title link + `.blog_date`) followed by
+`span.news_info > .blog_entry` (the photos; on the tour no words). Found and fixed:
+- **The sign-in box held the page.** The remembered login was given at most 4 times in 15 s before the box came up
+  ("not accepted"); a page whose pictures and scripts each ask once went past that, the box opened over the browser
+  and the page waited behind it — so it was never read. Now the login is given to every address that asks; only the
+  **same address** asking again within `AUTO_WINDOW` (`AUTO_LOGINS` = 2 for one address) means it wasn't accepted,
+  and only one box is ever open (`_box_open`; asks meanwhile are answered or wait).
+- **A page that never says it has finished** (an advert, a tracker, a video) was never read: reads waited for
+  `loadFinished`. After `LOAD_PATIENCE` (4 s) a loading page is read anyway, and again every 2.5 s (`_still_loading`).
+- **Pages are read in a script world of their own** (`WORLD` = QWebEngineScript.ApplicationWorld): the page's old
+  libraries can't change what JSON, arrays or elements do to the read (tested with a page making `Array.toJSON`
+  return garbage and `Element.remove` throw). Each part of `HARVEST_JS` is guarded (`errors` in what comes back,
+  said in the log once per page), and the blog part no longer reuses the page's `links` name (a `var` there had
+  replaced the page's list of links with the last entry's).
+- **Titles**: the post's title is the nearest `.blog_details` before its entry (its link's words), and a post with no
+  words of its own takes its title as its caption (the photo's title too).
+- The headline says what happened: "This page couldn't be read — reload it…" / "No updates or blog photos on this
+  page" instead of "Sign in" on a signed-in page.
+Tested in the real window offscreen with the public blog's HTML (its own scripts' alerts silenced — the test server
+has none of the site's script files) and that sabotaging script: 15 posts, each photo with its own date and title.
+
 
 
 

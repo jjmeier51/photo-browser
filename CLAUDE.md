@@ -960,7 +960,9 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   scrolling back. **The blog** (`read_blog`, `_fill_blog`, `_run_blog`): on a `.blog_entry` page the list is its photos
   (thumbnails, multi-select across entries); each at its largest (`BlogPhoto.sources`: link → un-`_thumb`ed → shown),
   its **own entry's** words as caption and `.blog_date` as capture date (`write_date`, over the file's own), into
-  `<folder>/Blog/`, tagged "hotwiferio" + "blog". **The Mac viewer's Info reads a video's caption and
+  `<folder>/Blog/`, tagged "hotwiferio" + "blog". Pages are read in their own script world (`WORLD`), a still-loading
+  page after `LOAD_PATIENCE`, and the remembered login is given to every address that asks (only the same address asking
+  again = refused; one box at a time) — the box over a busy page had held it unread. **The Mac viewer's Info reads a video's caption and
   title** (`media_info` — QuickTime keys, `ilst`, `©des`/`dscp` user data).
 - **Caitlin Clark photos (Mac, §7.4k-3)** — File ▸ Download ▸ / a folder's Download ▸ **Download Caitlin Clark
   Photos…**: the Nebraska engine and window run as **collections** (`nebraska_volleyball.Collection`: `NEBRASKA`,

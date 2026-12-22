@@ -77,9 +77,13 @@ PAGE_GAP = 1.0                # seconds between pages read, from each read's sta
 SETTLE_MS = 700               # after a page says it's loaded, before it's read
 READ_S = 45                   # a page that hasn't loaded and been read in this long is given up
 WATCH_MS = 2500               # how often the page in the browser is read again
-AUTO_LOGINS = 4               # the remembered login is given this many times in AUTO_WINDOW s before the box is shown
+LOAD_PATIENCE = 4.0           # a page still loading after this long is read anyway (`_still_loading`)
+AUTO_LOGINS = 2               # the remembered login is given to one address this many times in AUTO_WINDOW s
 AUTO_WINDOW = 15.0
 KEY = Qt.ItemDataRole.UserRole
+# Pages are read in a script world of their own (QWebEngineScript.ApplicationWorld): the same page, but none of the
+# page's own scripts — a site's old libraries that change JSON, arrays or elements can't spoil what's read.
+WORLD = 1
 KEYCHAIN = app_identity.keychain_services("HotWifeRio")[0]
 UNNOTED_COVERS_FROM = 1797886800.0   # Dec 21 2026 21:00 UTC: the version that set covers without noting them in the
                                      # record (a cover of a recorded folder set since then is taken to be its)
@@ -291,7 +295,8 @@ class HotWifeRioWindow(QMainWindow):
         self._shown: tuple = ()
         self.record = H.Record(folder)
         self.creds: tuple[str, str] | None = saved_login()
-        self._auto: list[float] = []
+        self._auto: dict[str, tuple[float, int]] = {}   # address → (when the remembered login was last given, how often)
+        self._box_open = False
         self._asking: _Ask | None = None
         self._read_lock = threading.Lock()
         self._start_gate = threading.Lock()
@@ -433,7 +438,7 @@ class HotWifeRioWindow(QMainWindow):
         self.view.loadFinished.connect(self._arrived)
         self.watch = QTimer(self)
         self.watch.setInterval(WATCH_MS)
-        self.watch.timeout.connect(lambda: None if (self.loading or self.running) else self.read_page())
+        self.watch.timeout.connect(lambda: None if (self._still_loading() or self.running) else self.read_page())
         self.watch.start()
         self._buttons()
         self.view.load(QUrl(start if H.is_site(start) else H.START))
@@ -451,19 +456,29 @@ class HotWifeRioWindow(QMainWindow):
 
     # ------------------------------------------------------------------ signing in
     def _auth(self, url: QUrl, auth) -> None:
-        """A Basic sign-in asked for (either page). The remembered login is given straight away — a few times; asked
-        again and again, it wasn't accepted, and the box is shown."""
+        """A Basic sign-in asked for (either page). The remembered login is given straight away, for every address
+        that asks — a page's pictures and scripts may each ask once. Only **the same address asking again** right
+        after being given it means the login wasn't accepted: then the box is shown. (Counting all the asks put the
+        box up over a busy page — and the page waited behind it, so the blog was never read.)"""
         host = url.host()
         now = time.monotonic()
-        self._auto = [t for t in self._auto if now - t < AUTO_WINDOW]
-        failed = len(self._auto) >= AUTO_LOGINS
-        if self.creds and not failed and H.is_site(url.toString()):
-            self._auto.append(now)
+        where = url.toString().split("#", 1)[0]
+        self._auto = {k: v for k, v in self._auto.items() if now - v[0] < AUTO_WINDOW}
+        _when, times = self._auto.get(where, (0.0, 0))
+        failed = times >= AUTO_LOGINS
+        if self.creds and H.is_site(where) and (not failed or self._box_open):
+            self._auto[where] = (now, times + 1)
             auth.setUser(self.creds[0])
             auth.setPassword(self.creds[1])
             return
+        if self._box_open:
+            return                                        # (one box at a time; this ask waits for the next load)
         box = LoginBox(host, auth.realm(), self.creds[0] if self.creds else "", failed=failed, parent=self)
-        answered = box.exec() == QDialog.DialogCode.Accepted
+        self._box_open = True
+        try:
+            answered = box.exec() == QDialog.DialogCode.Accepted
+        finally:
+            self._box_open = False
         # the browser gets its keyboard and scrolling back once the box has gone (a box shown from inside the
         # browser's own sign-in request can otherwise leave it without them)
         QTimer.singleShot(0, lambda: (self.activateWindow(), self.view.setFocus()))
@@ -472,7 +487,7 @@ class HotWifeRioWindow(QMainWindow):
         user, password = box.user.text().strip(), box.password.text()
         auth.setUser(user)
         auth.setPassword(password)
-        self._auto = [now]
+        self._auto = {}
         if H.is_site(url.toString()):
             self.creds = (user, password)
             if box.remember.isChecked():
@@ -489,7 +504,7 @@ class HotWifeRioWindow(QMainWindow):
                                         self._say("The login was forgotten on this Mac.")))
         if box.exec() == QDialog.DialogCode.Accepted and box.user.text().strip():
             self.creds = (box.user.text().strip(), box.password.text())
-            self._auto = []
+            self._auto = {}
             if box.remember.isChecked():
                 save_login(*self.creds)
             self._say("Login set — open the members' area.")
@@ -505,10 +520,11 @@ class HotWifeRioWindow(QMainWindow):
 
     def read_page(self) -> None:
         if not self.closed:
-            self.view.page().runJavaScript(H.HARVEST_JS, 0, self._page_read)
+            self.view.page().runJavaScript(H.HARVEST_JS, WORLD, self._page_read)
 
     def _leaving(self) -> None:
         self.loading = True
+        self._load_started = time.monotonic()
         if self.running:
             return
         self.updates, self.here, self.listing_next, self.blog = [], None, "", []
@@ -519,22 +535,43 @@ class HotWifeRioWindow(QMainWindow):
         self.loading = False
         QTimer.singleShot(SETTLE_MS, self.read_page)
 
+    def _still_loading(self) -> bool:
+        """Loading, and not for long: a page whose advert, tracker or video never finishes is read after
+        LOAD_PATIENCE seconds all the same — it never says it has finished, and waiting for that left the list empty."""
+        return self.loading and time.monotonic() - getattr(self, "_load_started", 0.0) < LOAD_PATIENCE
+
     def _page_read(self, raw) -> None:
-        if self.closed or self.loading:
+        if self.closed or self._still_loading():
             return
         try:
             page = json.loads(raw) if raw else None
         except ValueError:
             page = None
+        if not isinstance(page, dict):
+            page = None
         if page is not None and H.bare(page.get("url") or "") != H.bare(self.view.url().toString()):
             return                                         # (an answer about a page already left)
         self.last_page = page
+        self._unread = page is None and H.is_site(self.view.url().toString())
+        if page is not None and page.get("errors") and page.get("url") != getattr(self, "_errors_said", ""):
+            self._errors_said = page.get("url")
+            self._log("Part of this page couldn't be read (" + "; ".join(map(str, page["errors"]))[:300] +
+                      ") — Save Page Report… shows what was seen")
         if self.running:
             return
         if not page or not H.is_site(page.get("url") or ""):
             self.updates, self.here, self.listing_next, self.blog = [], None, "", []
             self._fill()
             return
+        try:
+            self._understand(page)
+        except Exception as e:  # noqa: BLE001 — a page read wrongly is said, never left half-shown
+            self.updates, self.here, self.listing_next, self.blog = [], None, "", []
+            self._fill()
+            self._log(f"This page couldn't be made sense of ({type(e).__name__}: {e}) — Save Page Report… shows "
+                      "what it held")
+
+    def _understand(self, page: dict) -> None:
         self.blog = H.read_blog(page)
         if self.blog:                                      # a blog page: its photos are the list
             self.updates, self.here, self.listing_next = [], None, ""
@@ -580,10 +617,14 @@ class HotWifeRioWindow(QMainWindow):
         elif rows:
             self.headline.setText(f"{len(rows):,} update{'s' if len(rows) != 1 else ''} on this page" +
                                   (f", {have:,} already here" if have else ""))
-        elif self.loading:
+        elif self._still_loading():
             self.headline.setText("Reading the page…")
         elif H.is_site(url) and not H.members(url):
             self.headline.setText("This is the public tour. Press Members to sign in to the members' area.")
+        elif H.members(url) and getattr(self, "_unread", False):
+            self.headline.setText("This page couldn't be read — reload it, or Save Page Report… to show what's on it.")
+        elif H.members(url) and self.last_page is not None:
+            self.headline.setText("No updates or blog photos on this page. Open the updates or the blog.")
         else:
             self.headline.setText("Sign in to the members' area in the browser.")
         self._buttons()
@@ -714,7 +755,7 @@ class HotWifeRioWindow(QMainWindow):
 
     def _reader_harvest(self, ask: _Ask) -> None:
         if self._asking is ask and not self.closed:
-            self.reader.runJavaScript(H.HARVEST_JS, 0, lambda raw: self._reader_got(ask, raw))
+            self.reader.runJavaScript(H.HARVEST_JS, WORLD, lambda raw: self._reader_got(ask, raw))
 
     def _reader_got(self, ask: _Ask, raw) -> None:
         if self._asking is ask:
