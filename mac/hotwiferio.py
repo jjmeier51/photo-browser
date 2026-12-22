@@ -72,7 +72,7 @@ HARVEST_JS = r"""
     }
     return '';
   }
-  function abs(h){ try { return new URL(h, location.href).href; } catch(e){ return ''; } }
+  function abs(h){ try { return new URL(h, document.baseURI || location.href).href; } catch(e){ return ''; } }
   function tagsIn(root){
     var out=[], seen={};
     var boxes = root.querySelectorAll('[class*="tag"]:not([class*="listing"]):not([class*="nav"]), [class*="categor"]:not([class*="listing"]):not([class*="nav"]), [class*="niche"]');
@@ -842,6 +842,102 @@ class BlogPhoto:
             if u and u not in out:
                 out.append(u)
         return out
+
+
+# Picking blog photos in the page itself (Dec 22: "multi-select them in-line on the blog"). Run in the window's own
+# script world every half second: marks each photo of a `.blog_entry` (a round tick in its corner, a blue ring when
+# picked, "✓" when already downloaded), makes a click on a photo pick it instead of opening it (⇧-click picks a run,
+# ⌥-click opens it as before), and shows a bar with the count, Select All, Clear and Download. Photos are named by the
+# same address the page read gives them (the link's when it is a picture, else the picture's), so the window's list
+# and the page agree; `rev` goes up on every pick made in the page, `go` when its Download is pressed.
+PICK_JS = r"""
+(function(here){
+  var P = window.__pbBlog;
+  if (!P){
+    P = window.__pbBlog = {picked: {}, rev: 0, go: 0, last: null, here: {}};
+    var pic = /\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i;
+    P.keyOf = function(el){
+      if (el.tagName === 'A'){ var im = el.querySelector('img');
+        return pic.test(el.href) ? el.href : (im ? im.src : ''); }
+      return el.src || '';
+    };
+    P.all = function(){ return [].slice.call(document.querySelectorAll('[data-pb-key]')); };
+    P.paint = function(){
+      var n = 0;
+      P.all().forEach(function(el){
+        var k = el.getAttribute('data-pb-key'), on = !!P.picked[k], mark = el.querySelector('.pb-tick');
+        if (on) n++;
+        el.style.outline = on ? '4px solid #2f7cf6' : '';
+        el.style.outlineOffset = on ? '-4px' : '';
+        if (mark){ mark.textContent = on ? '✓' : (P.here[k] ? '✓' : '');
+          mark.style.background = on ? '#2f7cf6' : (P.here[k] ? 'rgba(40,160,80,.9)' : 'rgba(0,0,0,.45)'); }
+      });
+      var bar = document.getElementById('pb-pickbar');
+      if (bar){ bar.querySelector('.pb-count').textContent = n ? (n + ' selected') : 'Click photos to select them';
+        bar.querySelector('.pb-go').disabled = !n; bar.querySelector('.pb-go').style.opacity = n ? '1' : '.45';
+        bar.querySelector('.pb-go').textContent = n ? ('Download ' + n) : 'Download'; }
+    };
+    P.set = function(keys){ P.picked = {}; (keys || []).forEach(function(k){ P.picked[k] = 1; }); P.paint(); };
+    P.toggle = function(el, run){
+      var k = el.getAttribute('data-pb-key'), list = P.all(), on = !P.picked[k];
+      if (run && P.last){
+        var a = list.indexOf(P.last), b = list.indexOf(el);
+        if (a >= 0 && b >= 0){ for (var i = Math.min(a, b); i <= Math.max(a, b); i++)
+          P.picked[list[i].getAttribute('data-pb-key')] = 1; on = true; }
+      }
+      if (on) P.picked[k] = 1; else delete P.picked[k];
+      P.last = el; P.rev++; P.paint();
+    };
+    window.addEventListener('click', function(ev){
+      var bar = ev.target.closest && ev.target.closest('#pb-pickbar');
+      if (bar) return;
+      var el = ev.target.closest && ev.target.closest('[data-pb-key]');
+      if (!el || ev.altKey) return;
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      P.toggle(el, ev.shiftKey);
+    }, true);
+  }
+  P.here = {}; (here || []).forEach(function(k){ P.here[k] = 1; });
+  var entries = document.querySelectorAll('.blog_entry, [class*="blog_entry"], [class*="blog-entry"]');
+  for (var e = 0; e < entries.length; e++){
+    var els = [].slice.call(entries[e].querySelectorAll('a[href]')).filter(function(a){
+      return a.querySelector('img') || /\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i.test(a.href); });
+    [].slice.call(entries[e].querySelectorAll('img')).forEach(function(im){ if (!im.closest('a')) els.push(im); });
+    els.forEach(function(el){
+      if (el.hasAttribute('data-pb-key')) return;
+      var k = P.keyOf(el); if (!k) return;
+      if (el.tagName === 'IMG'){ var w = document.createElement('span'); el.parentNode.insertBefore(w, el);
+        w.appendChild(el); w.setAttribute('data-pb-key', k); el = w; }
+      else el.setAttribute('data-pb-key', k);
+      el.style.position = 'relative'; el.style.display = 'inline-block'; el.style.cursor = 'pointer';
+      var t = document.createElement('span'); t.className = 'pb-tick';
+      t.style.cssText = 'position:absolute;top:8px;left:8px;width:26px;height:26px;border-radius:13px;' +
+        'border:2px solid #fff;color:#fff;font:bold 16px/22px -apple-system,sans-serif;text-align:center;' +
+        'box-shadow:0 1px 4px rgba(0,0,0,.5);pointer-events:none;z-index:5';
+      el.appendChild(t);
+    });
+  }
+  if (!document.getElementById('pb-pickbar') && P.all().length){
+    var bar = document.createElement('div'); bar.id = 'pb-pickbar';
+    bar.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:2147483647;' +
+      'background:rgba(28,28,30,.92);color:#fff;border-radius:22px;padding:8px 10px 8px 16px;display:flex;gap:8px;' +
+      'align-items:center;font:14px -apple-system,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+    function btn(label, cls, fn){ var b = document.createElement('button'); b.textContent = label; b.className = cls;
+      b.style.cssText = 'border:0;border-radius:14px;padding:6px 12px;font:600 13px -apple-system,sans-serif;' +
+        'cursor:pointer;background:' + (cls === 'pb-go' ? '#2f7cf6' : 'rgba(255,255,255,.16)') + ';color:#fff';
+      b.addEventListener('click', function(ev){ ev.preventDefault(); ev.stopPropagation(); fn(); }); return b; }
+    var c = document.createElement('span'); c.className = 'pb-count'; c.style.marginRight = '6px'; bar.appendChild(c);
+    bar.appendChild(btn('Select All', 'pb-allbtn', function(){ P.all().forEach(function(el){
+      P.picked[el.getAttribute('data-pb-key')] = 1; }); P.rev++; P.paint(); }));
+    bar.appendChild(btn('Clear', 'pb-clear', function(){ P.picked = {}; P.rev++; P.paint(); }));
+    bar.appendChild(btn('Download', 'pb-go', function(){ if (Object.keys(P.picked).length){ P.go++; } }));
+    document.body.appendChild(bar);
+  }
+  P.paint();
+  return JSON.stringify({picked: Object.keys(P.picked), rev: P.rev, go: P.go, url: location.href,
+                         marked: P.all().length});
+})(%s)
+"""
 
 
 def unthumbed(url: str) -> str:

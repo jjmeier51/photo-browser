@@ -78,6 +78,7 @@ PAGE_GAP = 1.0                # seconds between pages read, from each read's sta
 SETTLE_MS = 700               # after a page says it's loaded, before it's read
 READ_S = 45                   # a page that hasn't loaded and been read in this long is given up
 WATCH_MS = 2500               # how often the page in the browser is read again
+PICK_MS = 500                 # how often the page's own photo picks are read (`_poll_picks`)
 LOAD_PATIENCE = 4.0           # a page still loading after this long is read anyway (`_still_loading`)
 AUTO_LOGINS = 2               # the remembered login is given to one address this many times in AUTO_WINDOW s
 AUTO_WINDOW = 15.0
@@ -398,6 +399,7 @@ class HotWifeRioWindow(QMainWindow):
         self.list.setToolTip("The updates this page lists — double-click one to open it")
         self.list.itemDoubleClicked.connect(lambda it: self.view.load(QUrl(it.data(KEY + 1))))
         self.list.itemSelectionChanged.connect(self._buttons)
+        self.list.itemSelectionChanged.connect(self._list_picked)
         sv.addWidget(self.list, 1)
         row = QHBoxLayout()
         self.sel_btn = QPushButton("Download Selected")
@@ -458,6 +460,12 @@ class HotWifeRioWindow(QMainWindow):
         self.watch.setInterval(WATCH_MS)
         self.watch.timeout.connect(lambda: None if (self._still_loading() or self.running) else self.read_page())
         self.watch.start()
+        # the blog's photos picked in the page itself (H.PICK_JS) — read twice a second while a blog page is shown
+        self.picker = QTimer(self)
+        self.picker.setInterval(PICK_MS)
+        self.picker.timeout.connect(self._poll_picks)
+        self.picker.start()
+        self._pick_seen = (None, 0, 0)                # (page, rev, go) last taken from the page
         self._buttons()
         self.view.load(QUrl(start if H.is_site(start) else H.START))
 
@@ -683,6 +691,56 @@ class HotWifeRioWindow(QMainWindow):
         self.headline.setText(f"Blog — {len(rows):,} photo{'s' if len(rows) != 1 else ''} in {entries:,} "
                               f"entr{'ies' if entries != 1 else 'y'}" + (f", {have:,} already here" if have else ""))
         self._buttons()
+
+    # ------------------------------------------------------------------ picking in the page (Dec 22)
+    def _page_keys(self) -> dict[str, str]:
+        """The page's name for each photo (the address it reads it by) → the list's key."""
+        return {(p.url or p.thumb): p.key for p in self.blog}
+
+    def _poll_picks(self) -> None:
+        if self.closed or not self.blog or self._still_loading():
+            return
+        names = self._page_keys()
+        here = [name for name, key in names.items()
+                if (have := self.record.blog_file(key)) and (Path(self.folder) / H.BLOG_FOLDER / have).exists()]
+        self.view.page().runJavaScript(H.PICK_JS.replace("%s", json.dumps(here)), WORLD, self._picks_in)
+
+    def _picks_in(self, raw) -> None:
+        try:
+            got = json.loads(raw) if raw else None
+        except ValueError:
+            got = None
+        if self.closed or not isinstance(got, dict) or not self.blog:
+            return
+        page, rev, go = got.get("url") or "", int(got.get("rev") or 0), int(got.get("go") or 0)
+        seen_page, seen_rev, seen_go = self._pick_seen
+        self._pick_seen = (page, rev, go)
+        if page != seen_page:
+            self._push_picks()                            # (a page come to: it shows what the list has picked)
+            return
+        if rev != seen_rev:                               # picked or unpicked in the page → the list follows
+            names = self._page_keys()
+            keys = {names[n] for n in got.get("picked") or [] if n in names}
+            self.list.blockSignals(True)
+            for i in range(self.list.count()):
+                it = self.list.item(i)
+                it.setSelected(it.data(KEY) in keys)
+            self.list.blockSignals(False)
+            self._buttons()
+            first = next((self.list.item(i) for i in range(self.list.count()) if self.list.item(i).isSelected()), None)
+            if first is not None:
+                self.list.scrollToItem(first)
+        if go != seen_go and not self.running:
+            self.download_selected()                      # the page's own Download
+
+    def _list_picked(self) -> None:
+        if self.blog:
+            self._push_picks()
+
+    def _push_picks(self) -> None:
+        keys = {it.data(KEY) for it in self.list.selectedItems()}
+        names = [n for n, k in self._page_keys().items() if k in keys]
+        self.view.page().runJavaScript("window.__pbBlog && window.__pbBlog.set(%s)" % json.dumps(names), WORLD)
 
     def _ask_thumb(self, url: str) -> None:
         if not url or url in self._thumbs or url in self._thumbs_asked or not self.creds:

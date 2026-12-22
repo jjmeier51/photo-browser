@@ -6970,6 +6970,16 @@ panes sorted by it re-sort. The iPhone's "Most reactions" (`SortKey.reactionsDes
 holding a record) loads `SimpCityScores.scores(for:)` off-main for the files shown (`reactionsVersion`
 keys the memo) and shows a 👍 count on tiles while sorting by it.
 
+#### 7.4d-2b "Nothing new" on a new folder's first download (Mac, Dec 22, 2026)
+
+A new folder, a pasted thread, Download → "Nothing new in the thread." The window's browser opens on SimpCity's home
+page; `_read` asks it to load page 1 and reads it every 250 ms until it's "page 1, finished" — and the first read
+came while the view still held the home page, which is exactly that (no page number = 1, loaded, no posts). A folder
+downloaded before opens on its thread, so the read was right by luck. `_read` now accepts a read only when it is of the
+thread asked for (`showing`: same thread number — a changed slug or domain still counts) or of somewhere the browser
+went *from* where it was (a login page it was sent to keeps working). Checked against each case as a function (home
+still shown, the thread, a renamed slug, another thread left over, the login page); not run against SimpCity.
+
 #### 7.4d-3 Videos only, a smallest file size, and videos already in the folder (Mac, Dec 19, 2026)
 
 The window's "Download videos and zips" tick became **Download: Photos, videos and zips / Photos only / Videos
@@ -7634,6 +7644,21 @@ and said. The renames go through `rename_tools.apply` (tags, labels, folder cove
 covers follow; the renames journal tells the iPhone), and the record's `folder` / `files` are brought along. Tested:
 two folders and their videos renamed, a tagged video's tags and a folder's chosen cover kept, the one whose title was
 taken left as it was.
+
+**Dec 22 — blog 404s, and picking in the page.** Every blog photo failed with "HTTP 404; HTTP 404". The blog page
+carries `<base href="…/newmembers/">` (the tour's: `/newtour/`), so its `content/contentthumbs/news-N.jpg` links mean
+`/newmembers/content/…`; the page read resolved them against the page's own address (`/newmembers/blog/content/…`,
+404 — measured on the tour: the base's address 200, the page's 404). `HARVEST_JS`'s `abs` resolves against
+`document.baseURI` now — for every link it reads, not only the blog's. **Picking in the page itself** ("multi-select
+them in-line on the blog, not on the files list"): `PICK_JS`, run in the window's own script world every
+`PICK_MS` (500 ms) while a blog page is shown, marks each photo of a `.blog_entry` (a round tick in its corner, a blue
+ring when picked, green ✓ when already downloaded); a click on a photo picks it instead of opening it (⇧-click a run,
+⌥-click opens it); a bar at the bottom of the page has the count, Select All, Clear and Download. The page and the list
+stay in step both ways (`_poll_picks` / `_picks_in` by the page's `rev`; `_list_picked` → `__pbBlog.set`); the page's
+Download runs Download Selected. Photos are named by the same address the page read gives them (link if a picture,
+else the picture). Tested in the window on the public blog's HTML served with a members' base: three photos picked in
+the page (one by ⇧-click range), the list followed, a change in the list showed on the page, the page's Download
+fetched four photos at full size (1600×1200) from `/newmembers/content/…` with their dates and titles.
 
 
 

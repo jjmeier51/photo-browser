@@ -127,6 +127,18 @@ class _Bridge(QObject):
     done = Signal(object, object)      # (callback, result) from a worker thread → back on the GUI thread
 
 
+def showing(href: str, url: str, before: str) -> bool:
+    """Whether a page read is of the page asked for: the same thread (by its number — the address's name part or
+    domain may have changed), or somewhere the browser has gone *from* where it was (a login page it was sent to).
+    The view still holds the page before for a moment after a load is asked for; on a new folder that's SimpCity's
+    home page, which reads as "page 1, finished, no posts" — and the run said "Nothing new in the thread"."""
+    want = sc.thread_id(sc.thread_base(url) or "")
+    got = sc.thread_id(sc.thread_base(href) or "")
+    if want and got:
+        return want == got
+    return bool(href) and href.split("#", 1)[0] != before.split("#", 1)[0]
+
+
 class _Runner:
     """Drives one generator: each request it yields is carried out by `window.handle`, which calls back
     with the answer; `on_end(error, returned)` runs when the generator finishes (or raises)."""
@@ -1633,6 +1645,7 @@ class SimpCityWindow(QMainWindow):
         """Page `n` of the thread in the visible view, read once it's that page and its posts are there
         (until then the view can still hold the page before). SimpCity's tracking scripts can keep a
         page from ever finishing loading, so one still loading after a while is read as it stands."""
+        before = self.view.url().toString()
         self.view.load(QUrl(url))
         self.last_page: dict = {}
         t0 = time.monotonic()
@@ -1643,6 +1656,8 @@ class SimpCityWindow(QMainWindow):
                 return True                                # "too many requests": the crawl waits it out
             if r.get("error") or int(r.get("page") or 1) != n:
                 return False
+            if not showing(str(r.get("href") or ""), url, before):
+                return False                               # (still the page it was on — SimpCity's home on a new folder)
             return bool(r.get("posts")) or r.get("ready") == "complete" or \
                 (r.get("ready") == "interactive" and time.monotonic() - t0 > 12)
 

@@ -623,7 +623,8 @@ checked again on the file as saved (a WebM's MP4) and in Finder's megabytes (`sc
 by **Get Reaction Scores and Tags…** or the window's **Get Tags** button (`get_tags`; `downloaded_tags` — never a download). Pixeldrain's hotlink captcha is the person's — never solved
 in code. **Downloads per site** (Dec 21): lanes only resolve and hand files to `_pump`, which starts
 them through `simpcity.SiteGates` — each site its own number at once and gap between starts (`SITE_POLICY`), grown
-while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. **Its temporary files are cleaned** (Dec 21): a run's end empties its temp folder
+while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. A page read counts only when it is of the thread asked for (`showing` — the
+browser still showing the home page had made a new folder's first run "Nothing new"). **Its temporary files are cleaned** (Dec 21): a run's end empties its temp folder
 (`empty_dir`); launch sweeps leftover `simpcity-…` folders (`sweep_temp`, `LIVE_TEMP`) and its page cache over 512 MB
 — **SimpCity's only**: never the thumbnails, the records, or other downloaders' caches (the person's word). (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
@@ -961,7 +962,8 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   scrolling back. **The blog** (`read_blog`, `_fill_blog`, `_run_blog`): on a `.blog_entry` page the list is its photos
   (thumbnails, multi-select across entries); each at its largest (`BlogPhoto.sources`: link → un-`_thumb`ed → shown),
   its **own entry's** words as caption and `.blog_date` as capture date (`write_date`, over the file's own), into
-  `<folder>/Blog/`, tagged "hotwiferio" + "blog". Pages are read in their own script world (`WORLD`), a still-loading
+  `<folder>/Blog/`, tagged "hotwiferio" + "blog"; **links resolve against `document.baseURI`** (the blog has a `<base>`);
+  photos are picked **in the page** (`PICK_JS`: ticks, a bar with Select All / Clear / Download, in step with the list). Pages are read in their own script world (`WORLD`), a still-loading
   page after `LOAD_PATIENCE`, and the remembered login is given to every address that asks (only the same address asking
   again = refused; one box at a time) — the box over a busy page had held it unread. **The Mac viewer's Info reads a video's caption and
   title** (`media_info` — QuickTime keys, `ilst`, `©des`/`dscp` user data).
