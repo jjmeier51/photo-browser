@@ -156,7 +156,36 @@ HARVEST_JS = r"""
   var scripts=[], ss=document.querySelectorAll('script:not([src])');
   for (var s=0;s<ss.length;s++){ var c=ss[s].textContent||''; var re=/["'](https?:\/\/[^"'\s]+?\.(?:mp4|m4v|mov|wmv|zip)(?:\?[^"'\s]*)?|\/[^"'\s]+?\.(?:mp4|m4v|mov|wmv|zip)(?:\?[^"'\s]*)?)["']/gi, mm;
     while ((mm=re.exec(c)) && scripts.length<200) scripts.push({href: abs(mm[1]), text: ''}); }
-  return JSON.stringify({url: location.href, title: document.title, own: info(document), blocks: blocks,
+  // The blog: each `.blog_entry` with its words (links and pictures taken out), its photos (the link's address —
+  // the full picture — and the little one shown), and its `.blog_date`: the one in the smallest box that holds this
+  // entry and no other, else the nearest one before it on the page.
+  var blog=[], entries=document.querySelectorAll('.blog_entry'), dates=[].slice.call(document.querySelectorAll('.blog_date'));
+  for (var be=0; be<entries.length; be++){
+    var e=entries[be], date='', c=e.parentElement;
+    while (c && c!==document.documentElement){
+      if (c.querySelectorAll('.blog_entry').length>1) break;
+      var dd=c.querySelector('.blog_date'); if (dd){ date=txt(dd); break; }
+      c=c.parentElement;
+    }
+    if (!date){ for (var q=dates.length-1;q>=0;q--){ if (dates[q].compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING){ date=txt(dates[q]); break; } } }
+    var cl=e.cloneNode(true); var gone=cl.querySelectorAll('a, img, script, style, noscript');
+    for (var g=0; g<gone.length; g++) gone[g].remove();
+    var words=(cl.textContent||'').replace(/\s+/g,' ').trim(), photos=[], seenP={};
+    var links=e.querySelectorAll('a[href]');
+    for (var l=0;l<links.length;l++){
+      var h=abs(links[l].getAttribute('href')), im=links[l].querySelector('img');
+      if (!/\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i.test(h) && !im) continue;
+      var th = im ? abs(im.getAttribute('src')||'') : '';
+      if (!/\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i.test(h)) h='';
+      var k=h||th; if (!k || seenP[k]) continue; seenP[k]=1; photos.push({href:h, thumb:th});
+    }
+    var loose=e.querySelectorAll('img');
+    for (var m=0;m<loose.length;m++){ if (loose[m].closest('a')) continue; var src=abs(loose[m].getAttribute('src')||'');
+      if (src && !seenP[src]){ seenP[src]=1; photos.push({href:'', thumb:src}); } }
+    var head=''; var hc=e.parentElement && e.parentElement.querySelector('.blog_title, [class*="blog_title"]'); if (hc) head=txt(hc);
+    blog.push({date: date, text: words.slice(0, 6000), title: head, photos: photos});
+  }
+  return JSON.stringify({url: location.href, title: document.title, own: info(document), blocks: blocks, blog: blog,
                          links: links, options: options, media: media.concat(scripts), next: next,
                          text: txt(document.body).slice(0, 600),
                          scroll: (function(){ var se=document.scrollingElement||document.documentElement, b=document.body;
@@ -653,6 +682,14 @@ class Record:
         if key in self.data["updates"]:
             self.data["updates"][key].update({"cover": url, "cover_at": at})
 
+    def blog_file(self, key: str) -> str:
+        """The file name a blog photo was saved under, "" when it never was."""
+        return str((self.data.get("blog") or {}).get(key, {}).get("file") or "")
+
+    def note_blog(self, p: "BlogPhoto", name: str, source: str) -> None:
+        self.data.setdefault("blog", {})[p.key] = {"file": name, "url": source, "date": p.date,
+                                                   "caption": p.caption[:300], "at": time.time()}
+
     def note_thumbs(self, updates: list[Update]) -> None:
         """The listing's picture of each update met, by every name it may have — so an update downloaded from its
         own page later still gets the picture the listing showed."""
@@ -751,6 +788,91 @@ def says(path: str, u: Update, tool) -> bool:
     return text.lower()[:60] in out.lower()
 
 
+# ----------------------------------------------------------------------------- the blog
+
+BLOG_FOLDER = "Blog"
+BLOG_TAG = "blog"
+
+
+@dataclass
+class BlogPhoto:
+    """One photo of a blog entry: its full picture's address (the link round it), the little one shown, and the
+    entry's date and words (its caption)."""
+    url: str
+    thumb: str
+    date: float
+    caption: str
+    entry: int                                 # which entry on the page (for the list)
+    title: str = ""
+
+    @property
+    def key(self) -> str:
+        return "blog:" + bare(self.url or self.thumb).split("?", 1)[0].lower()
+
+    @property
+    def name(self) -> str:
+        return file_name(self.url or unthumbed(self.thumb) or self.thumb, "blog photo.jpg")
+
+    def sources(self) -> list[str]:
+        """Where its picture may be had, the largest first: the link's own address (the full photo), the shown
+        picture without its "_thumb" ending, then the shown picture itself as a last resort."""
+        out: list[str] = []
+        for u in (self.url, unthumbed(self.thumb), self.thumb):
+            if u and u not in out:
+                out.append(u)
+        return out
+
+
+def unthumbed(url: str) -> str:
+    """"…/news-12011_thumb.jpg" → "…/news-12011.jpg" (also "-thumb", "_t", "_small"); "" when it isn't a thumb's."""
+    if not url:
+        return ""
+    head, sep, query = url.partition("?")
+    base, ext = os.path.splitext(head)
+    new = re.sub(r"[_-](thumb|thumbnail|t|small|sm|tn)$", "", base, flags=re.I)
+    return (new + ext + (sep + query if sep else "")) if new != base else ""
+
+
+def read_blog(page: dict) -> list[BlogPhoto]:
+    """Every photo the blog page shows, each with its own entry's date and words — a page holds many entries, and a
+    photo's caption is always the entry it sits in."""
+    out: list[BlogPhoto] = []
+    seen: set[str] = set()
+    for i, e in enumerate(page.get("blog") or []):
+        when = parse_date(e.get("date") or "")
+        words = clean_caption(e.get("text") or "")
+        title = clean_caption(e.get("title") or "")
+        for ph in e.get("photos") or []:
+            href, thumb = (ph.get("href") or "").strip(), (ph.get("thumb") or "").strip()
+            if not (href or thumb) or not is_site(href or thumb):
+                continue
+            p = BlogPhoto(href, thumb, when, words, i, title)
+            if p.key in seen:
+                continue
+            seen.add(p.key)
+            out.append(p)
+    return out
+
+
+def write_date(path: str, ts: float, tool) -> bool:
+    """The blog's date as the photo's capture date — written over whatever date the file carried (the person asked
+    for the blog's), with the file's created and modified dates following."""
+    if not ts:
+        return False
+    s = datetime.fromtimestamp(ts).strftime("%Y:%m:%d %H:%M:%S")
+    done = False
+    if tool is not None:
+        out = tool.run("-m", "-overwrite_original_in_place", f"-EXIF:DateTimeOriginal={s}", f"-EXIF:CreateDate={s}",
+                       f"-EXIF:ModifyDate={s}", f"-XMP:DateCreated={s}", f"-FileCreateDate={s}",
+                       f"-FileModifyDate={s}", path)
+        done = "1 image files updated" in out
+    try:
+        os.utime(path, (ts, ts))
+    except OSError:
+        pass
+    return done
+
+
 def report(page: dict | None) -> dict:
     """What a page was seen to hold, for Save Page Report… — what's needed to fit the reading to the members' pages."""
     if not page:
@@ -763,7 +885,9 @@ def report(page: dict | None) -> dict:
            "photos": p[:40], "photos_total": len(p),
            "options": (page.get("options") or [])[:120], "media": (page.get("media") or [])[:60],
            "links": [{"href": x.get("href"), "text": x.get("text")} for x in (page.get("links") or [])][:600],
-           "text": page.get("text"), "scroll": page.get("scroll")}
+           "text": page.get("text"), "scroll": page.get("scroll"),
+           "blog": [{"date": e.get("date"), "text": (e.get("text") or "")[:300], "photos": e.get("photos")}
+                    for e in (page.get("blog") or [])][:40]}
     own = own_update(page)
     if own is not None:
         out["update"] = asdict(own) | {"key": own.key}

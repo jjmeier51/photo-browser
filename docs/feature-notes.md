@@ -7576,6 +7576,29 @@ with its own photos, video, caption and cover; and from the broken state (one en
 first set's photos and all three videos): the second and third downloaded into their own folders, the first left in
 its own, and the log naming exactly the two stray videos.
 
+**Dec 22 — the blog's photos.** "Add downloading individual photos from the blog
+(`/newmembers/blog/blog.html`); the blog text as the photos' captions; `.blog_date` ('12/12/2026 10:19am') as their
+EXIF date; the highest quality; several photos on one page picked at once — across entries, each with its own
+entry's caption." On a page with `.blog_entry` blocks the window's list is the page's photos (`hotwiferio.read_blog`,
+`Window._fill_blog`): a little picture of each (fetched with the login, three at a time — `_ask_thumb`), its entry's
+date and the start of its words, "✓ here" for ones taken; any number picked (⌘ / ⇧-click, ⌘A) → **Download N Selected
+Photos**, or **Download All N**. Update-only controls step aside on a blog page.
+- **Which words and date are whose** (`HARVEST_JS` `blog`): an entry's words are its text with links, pictures and
+  scripts taken out (HTML entities decoded); its date is the `.blog_date` in the smallest box holding that entry and no
+  other, else the nearest one before it on the page — so posts laid out side by side in one box still get their own.
+- **Highest quality** (`BlogPhoto.sources`): the link's own address (the full picture), then the shown picture with
+  its `_thumb` ending off (`unthumbed`), the shown picture itself only as a last resort; every one that comes is
+  measured and the most pixels kept. A photo saved from the fallback is named after that file, not the broken link.
+- **Metadata**: the entry's date is written as the capture date **over any the photo carried** (`write_date` — the
+  person asked for the blog's date), with created / modified following; the entry's words as its caption
+  (`describe`: IPTC / EXIF / XMP); tags "hotwiferio" + "blog". Into `<folder>/Blog/`; the record's `blog` table (key =
+  the photo's address) skips what's here.
+Tested on a pretend blog with that markup: two entries (one boxed with its date, one beside it with its date before
+it), a photo with only a thumbnail, one whose full link is broken; two photos from different entries picked and
+downloaded, then Download All taking the other two — every photo 1600×1200 (never the 160×120 thumbnail), each with
+its own entry's date and words. Not run against the real blog.
+
+
 
 
 ---

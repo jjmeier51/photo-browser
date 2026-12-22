@@ -1,4 +1,7 @@
-"""Download from HotWifeRio… — the videos and photo sets of your own hotwiferio.com membership, into a folder.
+"""Download from HotWifeRio… — the videos and photo sets of your own hotwiferio.com membership, into a folder,
+and the blog's photos (§7.4n, Dec 22: on a blog page the list is its photos — pick any, across its entries — each
+downloaded at its largest into `<folder>/Blog/` with its own entry's words as its caption and the entry's date as its
+capture date).
 (`hotwiferio.py` reads the pages, picks the files and writes the metadata; this is the window.)
 
 **A browser you sign in to, and a list beside it.** The left side is the site. Its members' area asks for a
@@ -51,7 +54,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QIcon, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,  # noqa: E402
                                QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
@@ -91,6 +95,20 @@ def _same_bytes(a: str, b: str) -> bool:
                 h.update(chunk)
         return h.hexdigest()
     return digest(a) == digest(b)
+
+
+def _measure(path: str) -> tuple[int, int, str]:
+    """(width, height, format) of a downloaded picture — (0, 0, "") when it isn't one."""
+    try:
+        import batch_crop  # noqa: F401 — registers HEIC with Pillow, when it can
+    except ImportError:
+        pass
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return im.size[0], im.size[1], im.format or ""
+    except Exception:  # noqa: BLE001
+        return 0, 0, ""
 
 
 def _cover_stamp(covers, folder: str) -> float:
@@ -262,6 +280,10 @@ class HotWifeRioWindow(QMainWindow):
         self.closed = False
         self.loading = False
         self.updates: list[H.Update] = []     # what the page in the browser lists
+        self.blog: list[H.BlogPhoto] = []     # …or, on a blog page, its photos (each with its own entry's words)
+        self._thumbs: dict[str, QIcon] = {}   # a blog photo's little picture, by its address, once fetched
+        self._thumbs_asked: set[str] = set()
+        self._thumb_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="hotwiferio-thumbs")
         self.here: H.Update | None = None     # the page in the browser, when it's an update's own
         self.listing_next = ""
         self.last_page: dict | None = None
@@ -489,7 +511,7 @@ class HotWifeRioWindow(QMainWindow):
         self.loading = True
         if self.running:
             return
-        self.updates, self.here, self.listing_next = [], None, ""
+        self.updates, self.here, self.listing_next, self.blog = [], None, "", []
         self._fill(force=True)
         self.headline.setText("Reading the page…")
 
@@ -510,6 +532,11 @@ class HotWifeRioWindow(QMainWindow):
         if self.running:
             return
         if not page or not H.is_site(page.get("url") or ""):
+            self.updates, self.here, self.listing_next, self.blog = [], None, "", []
+            self._fill()
+            return
+        self.blog = H.read_blog(page)
+        if self.blog:                                      # a blog page: its photos are the list
             self.updates, self.here, self.listing_next = [], None, ""
             self._fill()
             return
@@ -522,6 +549,11 @@ class HotWifeRioWindow(QMainWindow):
         self._fill()
 
     def _fill(self, force: bool = False) -> None:
+        if self.blog:
+            self._fill_blog(force)
+            return
+        if self.list.iconSize().width() > 40:
+            self.list.setIconSize(QSize(16, 16))
         rows = []
         for u in self.updates:
             done = self.record.done(u)
@@ -556,9 +588,86 @@ class HotWifeRioWindow(QMainWindow):
             self.headline.setText("Sign in to the members' area in the browser.")
         self._buttons()
 
+    # ------------------------------------------------------------------ the blog
+    def _fill_blog(self, force: bool = False) -> None:
+        """A blog page: every photo on it, with its little picture, its entry's date and the start of its words —
+        pick any (⌘-click, ⇧-click, ⌘A), from any of the page's entries."""
+        rows = []
+        for p in self.blog:
+            have = self.record.blog_file(p.key)
+            done = bool(have) and (Path(self.folder) / H.BLOG_FOLDER / have).exists()
+            words = p.caption[:90] + ("…" if len(p.caption) > 90 else "")
+            rows.append((p.key, p.url or p.thumb, f"{self._day(p.date) or 'No date'} · {have or p.name}"
+                         + ("  ✓ here" if done else "") + (f"\n{words}" if words else ""), done, p.thumb))
+        shown = tuple(rows)
+        if force or shown != self._shown:
+            self._shown = shown
+            picked = {it.data(KEY) for it in self.list.selectedItems()}
+            self.list.blockSignals(True)
+            self.list.clear()
+            self.list.setIconSize(QSize(64, 64))
+            for key, url, text, _done, thumb in rows:
+                it = QListWidgetItem(text)
+                it.setData(KEY, key)
+                it.setData(KEY + 1, url)
+                it.setData(KEY + 2, thumb)
+                it.setToolTip(next((p.caption for p in self.blog if p.key == key), "")[:600] or url)
+                if thumb in self._thumbs:
+                    it.setIcon(self._thumbs[thumb])
+                self.list.addItem(it)
+                it.setSelected(key in picked)
+            self.list.blockSignals(False)
+            for _k, _u, _t, _d, thumb in rows:
+                self._ask_thumb(thumb)
+        have = sum(1 for r in rows if r[3])
+        entries = len({p.entry for p in self.blog})
+        self.headline.setText(f"Blog — {len(rows):,} photo{'s' if len(rows) != 1 else ''} in {entries:,} "
+                              f"entr{'ies' if entries != 1 else 'y'}" + (f", {have:,} already here" if have else ""))
+        self._buttons()
+
+    def _ask_thumb(self, url: str) -> None:
+        if not url or url in self._thumbs or url in self._thumbs_asked or not self.creds:
+            return
+        self._thumbs_asked.add(url)
+        referer = self.view.url().toString()
+
+        def fetch(u=url) -> None:
+            data, _ctype, _why = net_fetch.fetch_bytes(u, self._headers(u, referer), max_bytes=2 << 20)
+            if data:
+                self.bridge.call.emit(self._thumb_in, (u, data))
+        self._thumb_pool.submit(fetch)
+
+    def _thumb_in(self, got) -> None:
+        url, data = got
+        pix = QPixmap()
+        if self.closed or not pix.loadFromData(data):
+            return
+        icon = QIcon(pix.scaled(128, 128, Qt.AspectRatioMode.KeepAspectRatio,
+                                Qt.TransformationMode.SmoothTransformation))
+        self._thumbs[url] = icon
+        for i in range(self.list.count()):
+            it = self.list.item(i)
+            if it.data(KEY + 2) == url:
+                it.setIcon(icon)
+
     def _buttons(self) -> None:
         idle = not self.running
         picked = len(self.list.selectedItems())
+        if self.blog:
+            self.sel_btn.setText(f"Download {picked:,} Selected Photo{'s' if picked != 1 else ''}" if picked
+                                 else "Download Selected Photos")
+            self.sel_btn.setEnabled(idle and picked > 0)
+            self.all_btn.setText(f"Download All {len(self.blog):,}")
+            self.all_btn.setEnabled(idle)
+            for w in (self.page_btn, self.videos_box, self.photos_box):   # (an update's things: not a blog's)
+                w.setVisible(False)
+            self.stop_btn.setVisible(self.running)
+            self.bar.setVisible(self.running)
+            self.login_btn.setEnabled(idle)
+            return
+        for w in (self.page_btn, self.videos_box, self.photos_box):
+            w.setVisible(True)
+        self.all_btn.setText("Download All")
         some = self.videos_box.isChecked() or self.photos_box.isChecked()
         self.sel_btn.setText(f"Download {picked:,} Selected" if picked else "Download Selected")
         self.sel_btn.setEnabled(idle and some and picked > 0)
@@ -730,9 +839,15 @@ class HotWifeRioWindow(QMainWindow):
 
     def download_selected(self) -> None:
         keys = {it.data(KEY) for it in self.list.selectedItems()}
+        if self.blog:
+            self._start_blog([p for p in self.blog if p.key in keys])
+            return
         self._start([u for u in self.updates if u.key in keys], follow="", again=True)
 
     def download_all(self) -> None:
+        if self.blog:
+            self._start_blog(list(self.blog))
+            return
         listed = [u for u in self.updates if self.here is None or u.key != self.here.key]
         self._start(listed, follow=self.listing_next)
 
@@ -762,6 +877,122 @@ class HotWifeRioWindow(QMainWindow):
     def stop(self) -> None:
         self.stopping = True
         self._say("Stopping…")
+
+    def _start_blog(self, photos: list[H.BlogPhoto]) -> None:
+        if self.running or not photos:
+            return
+        if not self.creds:
+            self._say("Sign in first — the members' area asks for your username and password (or use Login…).")
+            return
+        tool_path = sc.find_exiftool()
+        if not tool_path:
+            self._log("ExifTool isn't installed (brew install exiftool): the photos get the blog's date as their file "
+                      "dates and their tags in Photo Browser, but no caption or date inside them.")
+        self.running, self.stopping = True, False
+        seen = dict(self.record.data.get("thumbs") or {})
+        self.record = H.Record(self.folder)
+        self.record.data.setdefault("thumbs", {}).update(seen)
+        self._buttons()
+        referer = self.view.url().toString()
+        threading.Thread(target=self._run_blog, args=(photos, referer, tool_path), daemon=True,
+                         name="hotwiferio-blog").start()
+
+    def _run_blog(self, photos: list[H.BlogPhoto], referer: str, tool_path) -> None:
+        """The chosen blog photos, three at a time: each at its largest, given its own entry's date (as its capture
+        date) and words (as its caption), into `<folder>/Blog/` under its own name, tagged "hotwiferio" + "blog"."""
+        emit = self.bridge.call.emit
+        tool = sc.ExifSession(tool_path) if tool_path else None
+        totals = {"updates": 0, "files": 0, "skipped": 0, "failed": 0, "bytes": 0, "blog": True}
+        folder = Path(self.folder) / H.BLOG_FOLDER
+        work = tempfile.mkdtemp(prefix="blog-", dir=self._tmp)
+        lock = threading.Lock()
+        placed: list[str] = []
+        emit(lambda n: (self.bar.setRange(0, max(1, n)), self.bar.setValue(0)), len(photos))
+        done = {"n": 0}
+
+        def one(p: H.BlogPhoto) -> None:
+            if self.stopping or self.closed:
+                return
+            kept = self.record.blog_file(p.key)
+            if kept and (folder / kept).exists():
+                with lock:
+                    totals["skipped"] += 1
+                return
+            best, best_px, best_src, whys = None, 0, "", []
+            for i, src in enumerate(p.sources()):
+                if self.stopping or self.closed:
+                    return
+                if best is not None and src == p.thumb:
+                    break                                   # (the shown picture is only a last resort)
+                got, why = self._get(src, work, f"{abs(hash(p.key))}-{i}{os.path.splitext(p.name)[1] or '.jpg'}",
+                                     referer)
+                if not got:
+                    whys.append(why)
+                    continue
+                w, h, _ext = _measure(got)
+                if not w:
+                    whys.append("what came down wasn't a picture")
+                    continue
+                if w * h > best_px:
+                    best, best_px, best_src = got, w * h, src
+            if best is None:
+                with lock:
+                    totals["failed"] += 1
+                emit(self._log, f"✗ {p.name}: couldn't be downloaded ({'; '.join(whys[:2]) or 'no address'})")
+                return
+            if best_src == p.thumb and p.thumb not in (p.url, H.unthumbed(p.thumb)):
+                emit(self._log, f"  {p.name}: only the small picture could be had")
+            # named after the file it came from (a broken link's name isn't the photo's)
+            name = H.file_name(H.unthumbed(best_src) or best_src, p.name) if best_src != p.url else p.name
+            if (folder / name).exists():                    # another photo's name (not this one's, checked above)
+                stem, ext = os.path.splitext(name)
+                n = 2
+                while (folder / f"{stem} {n}{ext}").exists():
+                    n += 1
+                name = f"{stem} {n}{ext}"
+            u = H.Update(url=referer, title="", date=p.date, caption=p.caption)
+            with self._exif_lock:
+                H.write_date(best, p.date, tool)
+                try:
+                    H.describe(best, u, tool)
+                except Exception:  # noqa: BLE001 — a caption that couldn't be written doesn't lose the photo
+                    pass
+            size = os.path.getsize(best)
+            dest = social.place(best, folder, name)
+            if dest:
+                with lock:
+                    placed.append(dest)
+                    totals["files"] += 1
+                    totals["bytes"] += size
+                    with self._record_lock:
+                        self.record.note_blog(p, name, best_src)
+
+        try:
+            with ThreadPoolExecutor(max_workers=LANES) as pool:
+                futures = [pool.submit(one, p) for p in photos]
+                for f in futures:
+                    try:
+                        f.result()
+                    except Exception as e:  # noqa: BLE001 — one photo's trouble doesn't lose the others
+                        totals["failed"] += 1
+                        emit(self._log, f"✗ {type(e).__name__}: {e}")
+                    done["n"] += 1
+                    emit(self.bar.setValue, done["n"])
+                    emit(self._say, f"Blog photos — {done['n']:,} of {len(photos):,}")
+            with self._record_lock:
+                try:
+                    self.record.save()
+                except OSError as e:
+                    emit(self._log, f"  The record couldn't be saved: {e}")
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+            if tool is not None:
+                tool.close()
+            if placed:
+                emit(self._placed, (str(folder), placed, ["hotwiferio", H.BLOG_TAG]))
+                emit(self._log, f"✓ {len(placed):,} blog photo{'s' if len(placed) != 1 else ''} into "
+                                f"“{H.BLOG_FOLDER}”, each with its entry's date and words")
+            emit(self._finished, totals)
 
     # ------------------------------------------------------------------ the run (a worker thread)
     def _run(self, updates: list[H.Update], follow: str, tool_path, again: bool, want: tuple[bool, bool]) -> None:
@@ -843,7 +1074,8 @@ class HotWifeRioWindow(QMainWindow):
 
     def _finished(self, t: dict) -> None:
         self.running = False
-        bits = [f"{t['files']:,} file{'s' if t['files'] != 1 else ''} from {t['updates']:,} "
+        bits = [f"{t['files']:,} blog photo{'s' if t['files'] != 1 else ''}" if t.get("blog") else
+                f"{t['files']:,} file{'s' if t['files'] != 1 else ''} from {t['updates']:,} "
                 f"update{'s' if t['updates'] != 1 else ''}"]
         if t["bytes"]:
             bits.append(f"{t['bytes'] / 1e9:,.1f} GB" if t["bytes"] >= 1e9 else
@@ -1171,6 +1403,7 @@ class HotWifeRioWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt override
         self.closed = True
+        self._thumb_pool.shutdown(wait=False, cancel_futures=True)
         self.stopping = True
         for job in list(_WAITING):
             if getattr(job, "owner", None) is self:
