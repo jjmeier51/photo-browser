@@ -122,7 +122,9 @@ def band(im) -> Band | None:
         run = []
         for y in rows:
             # a row of the band: nearly all black, the rest the text's white and its soft edges
-            if dark[y] >= 0.55 and mid[y] <= 0.18 and dark[y] + bright[y] >= 0.82 and deep[y] >= 0.5 * dark[y]:
+            # (small pictures: the words are mostly their soft edges — a third of a row can be grey, Dec 22's
+            #  180 × 320 stand-in; the true-black test keeps a dark photo out all the same)
+            if dark[y] >= 0.5 and mid[y] <= 0.4 and deep[y] >= 0.45:
                 run.append(y)
             else:
                 break
@@ -138,7 +140,9 @@ def band(im) -> Band | None:
             continue
         part = g[y0:y1]
         lit = part > BRIGHT
-        text_rows = lit.mean(1) >= 0.004
+        per_row = lit.mean(1)
+        # a row of words is lit like the band's busiest rows, not a speck of JPEG ringing at its edge
+        text_rows = per_row >= max(0.004, 0.25 * float(per_row.max()))
         if text_rows.sum() < 3:
             continue                                    # (a plain black bar: no words)
         # the band's edges stay black: words sit inside it, with a margin

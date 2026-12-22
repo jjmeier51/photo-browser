@@ -8791,6 +8791,16 @@ four found and read; a subtitle band, a plain black bar and an ordinary photo le
 back. **Not tried on the person's real stand-ins** (their screenshot couldn't be read from here) — if one is missed,
 its band's shape is the thing to look at.
 
+**Dec 22, later — "it found 0" on a real stand-in** (180 × 320 JPEG, the words two lines of ~6 px). Two rules were
+fitted to the drawn tests, not to a real one: a row of the band could be at most 18 % grey — at that size the words
+are mostly their soft edges (up to 26 % in a row) — and the band's edge rows had to be free of words, while JPEG
+ringing put a speck of white (2 %) in the very bottom row. Now a band row is ≥ 50 % dark, ≤ 40 % grey and ≥ 45 %
+**true black** (the night-photo guard does the rest), and a row of words is one lit like the band's busiest rows
+(≥ a quarter of the most-lit row), not a speck. Measured on the person's picture at 180, 360, 720, 1080 and 1440 px,
+JPEG quality 60 / 92 and PNG: every one found and read ("iOS cannot supply the full resolution image"); the drawn
+cases unchanged (subtitle, black bar, ordinary photo still left out). Below ~150 px wide the words have no white
+pixels at all and can't be read — such a file isn't found.
+
 ### 6ce. Different photos called the same; the sidebar's Tags follow the folder; sort by video length (Dec 22)
 
 "The Find Duplicates functionality isn't working — IMG_8999.png ↔ IMG_2221.HEIC, 'Same picture': two different
