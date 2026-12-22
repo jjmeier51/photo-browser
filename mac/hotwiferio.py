@@ -194,12 +194,13 @@ HARVEST_JS = r"""
         if (!picRe.test(bHref) && !bIm) continue;
         var bTh = bIm ? abs(bIm.getAttribute('src')||'') : '';
         if (!picRe.test(bHref)) bHref='';
-        var bK=bHref||bTh; if (!bK || bSeen[bK]) continue; bSeen[bK]=1; bPhotos.push({href:bHref, thumb:bTh});
+        var bK=bHref||bTh; if (!bK || bSeen[bK]) continue; bSeen[bK]=1;
+        bPhotos.push({href:bHref, thumb:bTh, how: bHref ? 'link' : 'page', to: bHref ? '' : abs(bLinks[bl].getAttribute('href'))});
       }
       var bLoose=bE.querySelectorAll('img');
       for (var bm=0; bm<bLoose.length; bm++){ if (bLoose[bm].closest('a')) continue;
         var bSrc=abs(bLoose[bm].getAttribute('src')||'');
-        if (bSrc && !bSeen[bSrc]){ bSeen[bSrc]=1; bPhotos.push({href:'', thumb:bSrc}); } }
+        if (bSrc && !bSeen[bSrc]){ bSeen[bSrc]=1; bPhotos.push({href:'', thumb:bSrc, how:'loose'}); } }
       blog.push({date: bDate, text: bWords.slice(0, 6000), title: bHead, photos: bPhotos});
     }
   } catch (err) { errors.push('blog: ' + (err && err.message || err)); }
@@ -851,7 +852,8 @@ class BlogPhoto:
 # same address the page read gives them (the link's when it is a picture, else the picture's), so the window's list
 # and the page agree; `rev` goes up on every pick made in the page, `go` when its Download is pressed.
 PICK_JS = r"""
-(function(here){
+(function(arg){
+  var here = arg.here || [], want = {}; (arg.want || []).forEach(function(k){ want[k] = 1; });
   var P = window.__pbBlog;
   if (!P){
     P = window.__pbBlog = {picked: {}, rev: 0, go: 0, last: null, here: {}};
@@ -904,8 +906,13 @@ PICK_JS = r"""
       return a.querySelector('img') || /\.(jpe?g|png|webp|gif|heic|tiff?)(\?|$)/i.test(a.href); });
     [].slice.call(entries[e].querySelectorAll('img')).forEach(function(im){ if (!im.closest('a')) els.push(im); });
     els.forEach(function(el){
-      if (el.hasAttribute('data-pb-key')) return;
-      var k = P.keyOf(el); if (!k) return;
+      if (el.hasAttribute('data-pb-key')){
+        if (!want[el.getAttribute('data-pb-key')]){               // (no longer one of the photos: unmarked)
+          var old = el.querySelector('.pb-tick'); if (old) old.remove();
+          el.removeAttribute('data-pb-key'); el.style.outline = ''; el.style.cursor = ''; }
+        return;
+      }
+      var k = P.keyOf(el); if (!k || !want[k]) return;
       if (el.tagName === 'IMG'){ var w = document.createElement('span'); el.parentNode.insertBefore(w, el);
         w.appendChild(el); w.setAttribute('data-pb-key', k); el = w; }
       else el.setAttribute('data-pb-key', k);
@@ -950,6 +957,24 @@ def unthumbed(url: str) -> str:
     return (new + ext + (sep + query if sep else "")) if new != base else ""
 
 
+BLOG_PICTURES = re.compile(r"/content/contentthumbs/news-\d", re.I)
+
+
+def not_blog(page: dict) -> set[str]:
+    """The keys (`BlogPhoto.key`) of pictures in a blog page's posts that `read_blog` leaves out — what an earlier
+    version downloaded as blog photos, and the person may want taken back out (`Window._extras`)."""
+    taken = {p.key for p in read_blog(page)}
+    out: set[str] = set()
+    for e in page.get("blog") if isinstance(page.get("blog"), list) else []:
+        for ph in (e.get("photos") or []) if isinstance(e, dict) else []:
+            if not isinstance(ph, dict):
+                continue
+            k = BlogPhoto(ph.get("href") or "", ph.get("thumb") or "", 0, "", 0).key
+            if k != "blog:" and k not in taken:
+                out.add(k)
+    return out
+
+
 def read_blog(page: dict) -> list[BlogPhoto]:
     """Every photo the blog page shows, each with its own entry's date and words — a page holds many entries, and a
     photo's caption is always the entry it sits in."""
@@ -962,9 +987,15 @@ def read_blog(page: dict) -> list[BlogPhoto]:
         when = parse_date(e.get("date") or "")
         title = clean_caption(e.get("title") or "")
         words = clean_caption(e.get("text") or "") or title    # (a post of photos only: its title is its words)
-        for ph in e.get("photos") if isinstance(e.get("photos"), list) else []:
-            if not isinstance(ph, dict):
-                continue
+        photos = [ph for ph in (e.get("photos") if isinstance(e.get("photos"), list) else []) if isinstance(ph, dict)]
+        # A blog photo is a link straight to a picture (`how` "link": the post's own <a href="…news-N.jpg">). A picture
+        # in a link to a *page*, or one standing alone, is something else — an advert or another site's banner put in
+        # every post (Dec 22: "random photos of women added into each one") — and is taken only in a post that has
+        # no picture links at all, and then only from the blog's own picture folder (`BLOG_PICTURES`).
+        linked = [ph for ph in photos if (ph.get("how") or "link") == "link"]
+        if not linked:
+            linked = [ph for ph in photos if BLOG_PICTURES.search(ph.get("thumb") or "")]
+        for ph in linked:
             href, thumb = (ph.get("href") or "").strip(), (ph.get("thumb") or "").strip()
             if not (href or thumb) or not is_site(href or thumb):
                 continue

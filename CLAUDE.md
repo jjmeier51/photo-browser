@@ -831,6 +831,11 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   (tags follow, one undo — `set_aside` / `put_back`), never deleted. Only "same picture and the PNG no larger
   than the photo" comes ticked: **a larger PNG is an upscale made on purpose** (`Match.larger`) and a name-only
   match is the person's call. RAW is hashed through its preview (`raw_hash`; untried on a real RAW).
+- **Find iOS Errors (Mac, §6cf)** — right-click a folder / Tools: photos that are only iOS's stand-in ("iOS cannot
+  supply the full resolution image" on a black band) found by the band (`ios_errors.band`: true-black rows at the edge,
+  centred white lines) **and its words** (`says_ios`, read by PaddleOCR via `jersey`, else Apple's reader; unread =
+  unticked "Check"; other words = left alone), moved into "iOS Errors" (one here or one beside each) through
+  `rename_tools.apply`, one Undo. Untried on real stand-ins.
 - **Restore and Upscale to PNG (Mac, §6br)** — small, compressed photos made larger and clearer **without the AI
   look**, in bulk, each a new "name (upscaled).png" with the original's EXIF block byte for byte (only orientation
   + pixel size patched), ICC, XMP, xattrs, both dates and tags + "upscaled" (`mac/photo_restore.py`,
@@ -963,7 +968,9 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   (thumbnails, multi-select across entries); each at its largest (`BlogPhoto.sources`: link → un-`_thumb`ed → shown),
   its **own entry's** words as caption and `.blog_date` as capture date (`write_date`, over the file's own), into
   `<folder>/Blog/`, tagged "hotwiferio" + "blog"; **links resolve against `document.baseURI`** (the blog has a `<base>`);
-  photos are picked **in the page** (`PICK_JS`: ticks, a bar with Select All / Clear / Download, in step with the list). Pages are read in their own script world (`WORLD`), a still-loading
+  photos are picked **in the page** (`PICK_JS`: ticks, a bar with Select All / Clear / Download, in step with the list);
+  a blog photo is a **link straight to a picture** — a picture in a link to a page (an advert) or a lone one isn't, and
+  ones an earlier version took are offered by Remove Extra Photos… (to the Trash, Undo). Pages are read in their own script world (`WORLD`), a still-loading
   page after `LOAD_PATIENCE`, and the remembered login is given to every address that asks (only the same address asking
   again = refused; one box at a time) — the box over a busy page had held it unread. **The Mac viewer's Info reads a video's caption and
   title** (`media_info` — QuickTime keys, `ilst`, `©des`/`dscp` user data).

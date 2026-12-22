@@ -537,6 +537,9 @@ def install(win, sf) -> None:
     act(t, "Find Duplicate PNGs…", lambda: pane().find_duplicate_pngs(dup_target()), None, dup_target,
         "PNGs that the folder also has as a JPEG, HEIC or RAW photo — the ones you confirm are moved into a "
         "“Duplicate PNGs” folder beside them")
+    act(t, "Find iOS Errors…", lambda: pane().find_ios_errors(folder_target()), None, folder_target,
+        "Photos that are only iOS's stand-in — “iOS cannot supply the full resolution image” on a black band — "
+        "found in this folder and the folders inside, and moved into an “iOS Errors” folder (Undo puts them back)")
     act(t, "Smart Merge Across the Drive…", lambda: pane().content_merge(), None, lambda: bool(pane().merge_root()),
         "Folders anywhere on the drive that hold the same photos and videos — each group merged into the folder "
         "you choose (one is recommended); copies already there go to the Trash, with Undo")

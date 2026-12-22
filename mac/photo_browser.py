@@ -1186,7 +1186,14 @@ def open_hotwiferio(folder: str, parent: QWidget | None = None) -> None:
             w.raise_()
             w.activateWindow()
             return
-    win = hotwiferio_downloader.HotWifeRioWindow(folder, tags=tag_store())
+    def trash(paths: list[str], line: str) -> list[str]:
+        """Blog pictures an earlier version took that weren't the post's (`HotWifeRioWindow.remove_extras`, agreed
+        to there): to the Trash through the pane, so they come back with Undo."""
+        pane = getattr(parent, "active_pane", None)        # (a property of the main window)
+        if pane is not None:
+            return pane._trash_now(paths, line=line)
+        return [p for p in paths if MainWindow.trash_to(Path(p)) is not None]
+    win = hotwiferio_downloader.HotWifeRioWindow(folder, tags=tag_store(), trash=trash)
     win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     win.finished.connect(lambda _dest, files: files and tags_changed())
     win.covered.connect(lambda _folder: covers_changed())
@@ -9011,6 +9018,50 @@ class Pane(QWidget):
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
         win.show()
 
+    def find_ios_errors(self, folder: str) -> None:
+        """Find iOS Errors… (ios_errors_window.py): the photos under `folder` that are only iOS's stand-in ("iOS
+        cannot supply the full resolution image" on a black band), moved into an "iOS Errors" folder once agreed,
+        with their tags; Undo puts them back."""
+        import ios_errors
+        import ios_errors_window
+        import rename_tools
+
+        def thumb(p: str) -> QPixmap | None:
+            try:
+                return THUMBS.get(p, os.stat(p).st_mtime) if THUMBS is not None else None
+            except OSError:
+                return None
+
+        def follow(pairs: list[tuple[str, str]]) -> None:
+            self._names_changed(rename_tools.Result([rename_tools.Rename(a, b, False, b) for a, b in pairs], [], []))
+            sizer().clear()
+            self.refresh_results()
+
+        def set_aside(paths: list[str], each: bool):
+            moved = ios_errors.set_aside(paths, folder, each, tag_store())
+            if not moved.done:
+                return moved
+            follow(moved.done)
+            n = len(moved.done)
+
+            def undo() -> str:
+                back = ios_errors.put_back(moved, tag_store())
+                follow(back.done)
+                k = len(back.done)
+                return (f"Put {k:,} photo{'s' if k != 1 else ''} back." if k else "The photos couldn't be put back.") + \
+                    (f" {len(back.failed):,} stayed in {ios_errors.FOLDER}." if back.failed and k else "")
+            self._undoable(f"Move {n:,} Photo{'s' if n != 1 else ''} to {ios_errors.FOLDER}", undo,
+                           f"Moved {n:,} photo{'s' if n != 1 else ''} to {ios_errors.FOLDER}.")
+            return moved
+
+        hooks = ios_errors_window.IosHooks(
+            thumb=thumb, set_aside=set_aside, thumbs_ready=THUMBS.ready if THUMBS is not None else None,
+            view=lambda paths, start: self.view_media(start, among=paths))
+        win = ios_errors_window.IosErrorsWindow(folder, hooks, self.window())
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+
     def merge_root(self) -> str:
         """Where Smart Merge looks by default: the whole drive this folder is on."""
         if self.is_virtual or not self.location or not os.path.isdir(self.location):
@@ -10509,6 +10560,8 @@ class Pane(QWidget):
                        lambda: self.find_duplicates(folder))
         menu.addAction("Find Duplicate PNGs in This Folder…" if here else "Find Duplicate PNGs…",
                        lambda: self.find_duplicate_pngs(folder))
+        menu.addAction("Find iOS Errors in This Folder…" if here else "Find iOS Errors…",
+                       lambda: self.find_ios_errors(folder))
         menu.addAction("Smart Merge Folders in Here…" if here else "Smart Merge Folders Inside…",
                        lambda: self.content_merge(folder))
         menu.addAction("Cache Thumbnails Here…" if here else "Cache Thumbnails…",

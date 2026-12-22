@@ -55,7 +55,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import QFile, QObject, QSize, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QIcon, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,  # noqa: E402
                                QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -289,10 +289,12 @@ class HotWifeRioWindow(QMainWindow):
     covered = Signal(str)                     # a folder given the site's picture as its cover
     SECURE = True                             # the site's own addresses are fetched over https (only a test says not)
 
-    def __init__(self, folder: str, start: str = "", tags=None, parent=None) -> None:
+    def __init__(self, folder: str, start: str = "", tags=None, parent=None, trash=None) -> None:
         super().__init__(parent)
         self.folder = folder
         self.tags = tags
+        self.trash = trash                    # (paths, line) → the ones moved to the Trash, with Undo (the pane's)
+        self.extras: list[tuple[str, str]] = []   # (key, file) — pictures an earlier version took that aren't the post's
         self.running = False                  # (MainWindow.busy_windows: Quit asks)
         self.stopping = False
         self.closed = False
@@ -441,6 +443,12 @@ class HotWifeRioWindow(QMainWindow):
         self.undate_btn.clicked.connect(self.undate_names)
         lrow.addWidget(self.report_btn)
         lrow.addStretch(1)
+        self.extras_btn = QPushButton("Remove Extra Photos…")
+        self.extras_btn.setToolTip("Pictures an earlier version downloaded from these posts that aren't the posts' "
+                                   "own photos (a picture linking to another page) — listed before they go to the Trash")
+        self.extras_btn.clicked.connect(self.remove_extras)
+        self.extras_btn.setVisible(False)
+        lrow.addWidget(self.extras_btn)
         lrow.addWidget(self.undate_btn)
         lrow.addWidget(self.folder_btn)
         sv.addLayout(lrow)
@@ -599,6 +607,13 @@ class HotWifeRioWindow(QMainWindow):
 
     def _understand(self, page: dict) -> None:
         self.blog = H.read_blog(page)
+        blog = self.record.data.get("blog") or {}
+        extras = []
+        for key in sorted(H.not_blog(page)) if self.blog else []:
+            name = str((blog.get(key) or {}).get("file") or "")
+            if name and (Path(self.folder) / H.BLOG_FOLDER / name).is_file():
+                extras.append((key, name))
+        self.extras = extras
         if self.blog:                                      # a blog page: its photos are the list
             self.updates, self.here, self.listing_next = [], None, ""
             self._fill()
@@ -703,7 +718,8 @@ class HotWifeRioWindow(QMainWindow):
         names = self._page_keys()
         here = [name for name, key in names.items()
                 if (have := self.record.blog_file(key)) and (Path(self.folder) / H.BLOG_FOLDER / have).exists()]
-        self.view.page().runJavaScript(H.PICK_JS.replace("%s", json.dumps(here)), WORLD, self._picks_in)
+        arg = {"here": here, "want": list(names)}
+        self.view.page().runJavaScript(H.PICK_JS.replace("%s", json.dumps(arg)), WORLD, self._picks_in)
 
     def _picks_in(self, raw) -> None:
         try:
@@ -863,8 +879,51 @@ class HotWifeRioWindow(QMainWindow):
         self._say("Done — folders named by their titles.")
         self._fill(force=True)
 
+    def remove_extras(self) -> None:
+        """The pictures an earlier version downloaded from this page's posts that aren't the posts' own photos — each
+        named, with why — to the Trash once the person agrees (with Undo), and out of the record."""
+        if self.running or not self.extras:
+            return
+        files = [str(Path(self.folder) / H.BLOG_FOLDER / name) for _k, name in self.extras]
+        box = QMessageBox(self)
+        box.setWindowTitle("Remove Extra Photos")
+        box.setText(f"Move {len(files):,} picture{'s' if len(files) != 1 else ''} in “Blog” to the Trash?")
+        box.setInformativeText(
+            "An earlier version took these from this page's posts, but they aren't the posts' own photos: each is a "
+            "picture that links to another page (an advert or another site's banner), not to a photo. The posts' own "
+            "photos link straight to the full picture.\n\n" + "\n".join(os.path.basename(f) for f in files[:15]) +
+            (f"\n… and {len(files) - 15:,} more" if len(files) > 15 else "") +
+            "\n\nThey can be put back with Undo in the main window, or from the Trash.")
+        box.setStandardButtons(QMessageBox.StandardButton.Cancel)
+        go = box.addButton("Move to Trash", QMessageBox.ButtonRole.DestructiveRole)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        line = f"{len(files):,} extra blog picture{'s' if len(files) != 1 else ''} moved to the Trash"
+        if self.trash is not None:
+            went = set(self.trash(files, line))
+        else:
+            went = {f for f in files if QFile.moveToTrash(f)}
+        with self._record_lock:
+            blog = self.record.data.get("blog") or {}
+            for (key, _name), f in zip(self.extras, files):
+                if f in went:
+                    blog.pop(key, None)
+            try:
+                self.record.save()
+            except OSError as err:
+                self._log(f"  The record couldn't be saved: {err}")
+        self._log(f"✓ {len(went):,} of {len(files):,} extra picture{'s' if len(files) != 1 else ''} moved to the Trash")
+        self.extras = [(k, n) for (k, n), f in zip(self.extras, files) if f not in went]
+        self._buttons()
+
     def _buttons(self) -> None:
         idle = not self.running
+        if hasattr(self, "extras_btn"):
+            n = len(self.extras)
+            self.extras_btn.setVisible(bool(n))
+            self.extras_btn.setText(f"Remove {n:,} Extra Photo{'s' if n != 1 else ''}…")
+            self.extras_btn.setEnabled(idle)
         if hasattr(self, "undate_btn"):
             self.undate_btn.setVisible(any(
                 re.match(r"^\d{4}-\d{2}-\d{2} ", os.path.basename((e.get("folder") or "").rstrip(os.sep)))

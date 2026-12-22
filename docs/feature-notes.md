@@ -7660,6 +7660,19 @@ else the picture). Tested in the window on the public blog's HTML served with a 
 the page (one by ⇧-click range), the list followed, a change in the list showed on the page, the page's Download
 fetched four photos at full size (1600×1200) from `/newmembers/content/…` with their dates and titles.
 
+**Dec 22, later — "random photos of women added into each one".** Every post got an extra picture that isn't the
+post's. Not seen on the members' blog; taken to be a picture inside a link to *another page* (an advert or a sister
+site's banner put in each post) or one standing alone — the reader took any picture in a post. A blog photo is now a
+**link straight to a picture** (`how` "link" in the page read: the post's own `<a href="…news-N.jpg">`); the others are
+taken only in a post with no picture links at all, and then only from the blog's own folder (`BLOG_PICTURES`,
+`/content/contentthumbs/news-`). The ticks in the page go only on the photos the list has (`PICK_JS` is handed the
+list's names, `want`; one marked before and no longer listed is unmarked). **What an earlier version took** is found on
+the page (`not_blog`: pictures in the posts that aren't taken now, recorded as downloaded) and offered by **Remove N
+Extra Photos…** — each named, with why, to the Trash through the pane's `_trash_now` (Undo), and out of the record.
+Tested with an advert (picture linking to another site) and a lone picture added to every post of the public blog's
+HTML: 15 photos listed and ticked, neither extra; one taken earlier offered, moved to the Trash, the real one kept.
+If extras still appear, Save Page Report… on the blog shows what they are.
+
 
 
 
@@ -8723,6 +8736,32 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 (`NSGlassEffectView` on macOS 26, `NSVisualEffectView` before) behind the sidebar, which also needs every Qt widget
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
+
+### 6cf. Find iOS Errors (Mac, Dec 22)
+
+"Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given
+folder, and put them in an 'iOS Errors' folder." Such a photo is iOS's stand-in — a small copy of the picture with a
+black band across the bottom saying "iOS cannot supply the full resolution image" (what an app gets from the Photos
+library when the original is in iCloud and can't be had). Right-click a folder ▸ **Find iOS Errors…** / Tools ▸ Find
+iOS Errors… (`mac/ios_errors.py`, `mac/ios_errors_window.py`, `Pane.find_ios_errors`).
+- **The band** (`band`, on a copy ≤ 640 px): black rows right against the bottom (or top) edge, 3–30 % of the height,
+  black **at the band's own level** (`deep`: iOS's black is true black — a night photo above it isn't more band), with
+  1–3 lines of white text centred in it and black margins round them, and a picture beyond it (a row or two blended by
+  resizing skipped). A letter's tail doesn't split a line (gaps under a sixth of its height).
+- **The words decide** (`says_ios`, letters only, forgiving a reader's slips — "jiOS", "jOS"): each line read by
+  PaddleOCR (`jersey.PictureReader._read`, white on black and inverted; the models Find Jersey Number downloads, 15 MB,
+  SHA-checked), else Apple's reader on the band (`jersey.vision`, `ocr_helper.swift` — never compiled). A band saying
+  something else (a film's subtitle) is left alone and counted. With nothing to read the words, a band is listed
+  **unticked** as "Check".
+- **The window**: whole-picture tiles (not the app's square tiles, which crop the band off — `whole_picture`, made on
+  the looking thread), sure ones ticked; Look in the folders inside too; into one "iOS Errors" folder in the chosen
+  folder, or one beside each photo. **Move N to iOS Errors** is the confirmation: moved through `rename_tools.apply`
+  (tags, labels, the iPhone's renames journal), folders made with `spare_folders.make_dir`, never onto another file
+  ("name 2"); one Undo (`put_back`, emptied folders removed).
+Tested on drawn photos in iOS's layout (portrait two lines, landscape one line, a small PNG, a dark night photo): all
+four found and read; a subtitle band, a plain black bar and an ordinary photo left out; moved with tags, Undo put them
+back. **Not tried on the person's real stand-ins** (their screenshot couldn't be read from here) — if one is missed,
+its band's shape is the thing to look at.
 
 ### 6ce. Different photos called the same; the sidebar's Tags follow the folder; sort by video length (Dec 22)
 
