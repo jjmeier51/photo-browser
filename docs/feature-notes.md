@@ -4830,6 +4830,34 @@ Tested with ffmpeg here (640×360 → 1920×1080 new, portrait → 2160×3840 at
 audio kept, already-1080p skipped, stopped mid-run leaves no file) and the window offscreen. The helper's new
 arguments are read, not built.
 
+
+### 6ab-2. Faster, and safe for a long 4K upscale (Dec 22)
+
+"I am about to upscale a 4 GB 1080p video to 4K and I don't want it to take hours, and I don't want it to crash the
+app." The work was already a separate program (the helper or ffmpeg — a failure there can't take the app down);
+what made it slow or fragile, and what changed:
+- **ffmpeg encoded on the processor first** — x264 "medium" at 4K, a few frames a second (hours for a long video);
+  the Mac's video hardware was only the fallback. Now `encoders()` puts **VideoToolbox first** on a Mac (constant
+  quality, Apple silicon; then a bit rate, Intel), then x264 **"faster"** CRF 18 (measured here: 25 % quicker than
+  medium CRF 17 and 12 % smaller; the hardware encoder is the real gain and couldn't be measured off a Mac), with the
+  Mac's decoder too (`-hwaccel videotoolbox`, falls back by itself). Scaling is ~10 % of the time; encoding the rest.
+- **4K is HEVC** (helper: `codec` "hevc" → `AVAssetExportPresetHEVCHighestQuality`; ffmpeg: `hevc_videotoolbox`,
+  `hvc1` tag) — half the size of H.264 at the same quality, so half the writing; H.264 when this Mac can't (an
+  attempt that fails before `EARLY` (2 %) goes on to the next way — one that fails further in never starts hours of
+  work over). 1080p stays H.264. HDR as before (HEVC 10-bit).
+- **No "faststart"** on the encode or the MP4 repack: it rewrites the whole file a second time (for web streaming).
+  The helper still writes a .mov repacked into .mp4 by stream copy — AVFoundation writing MP4 directly may drop the
+  QuickTime capture date, untested, so the proven way stays (a minute or two of copying beside the encode).
+- **Room first** (`estimate`: length × `MBPS` — 4K HEVC ≈ 45 Mb/s; `VideoUpscaleDialog._room`): when a drive hasn't
+  the room (+15 % and 2 GB), the window asks before starting — a full drive used to fail the video at the very end.
+  The window says about how big the result will be.
+- **The Mac is kept awake** for the run (`clone_drive.keep_awake`, caffeinate) — a sleeping Mac paused it.
+- **The window is its own window, not a sheet** — the app stays usable; Quit asks while it runs (`busy_windows`).
+- A run cut off by a crash or power cut left a hidden multi-gigabyte `.name.upscaling.mov`; the next upscale of that
+  video clears it first.
+Tested off a Mac with ffmpeg: 1080p → 4K with sound and capture date kept, an encoder that fails at once handing on
+to the next, Stop leaving nothing behind, the room question. **The helper's HEVC path and VideoToolbox are untested
+here** (they need a Mac); the helper is rebuilt by itself because its source changed.
 ## 6ac. Clone Drive to a New SSD — `mac/clone_drive.py`, `mac/clone_window.py` (Nov 10, 2026)
 
 "Ensure that I can safely transfer all of my data to a new APFS SSD without data or metadata loss." The

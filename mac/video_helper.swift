@@ -7,7 +7,8 @@
 // installed.
 //
 //   video_helper mux <video> <audio> <out.mp4> <unix time> [<lat> <lng>]   → exit 0 when <out> is written
-//   video_helper upscale <in> <out.mov> <short side> [<fps|0> [progress]]  → prints upscaled / skipped / failed
+//   video_helper upscale <in> <out.mov> <short side> [<fps|0> [progress [h264|hevc]]]
+//                                       → prints upscaled / skipped / failed
 //                                       (with `progress`: "progress <0–1>" lines first, the outcome last)
 //   video_helper size <in>                                                 → prints "<width> <height>" (as shown)
 //   video_helper frame <in> <seconds> <out.png>                            → exit 0 when <out> is written
@@ -32,8 +33,9 @@
 //
 // The mux copies the streams as they are (no re-encode, HDR kept) and writes the post's date and place as
 // the iPhone does. The upscale scales so the short side is <short side> (1080, or 2160 for 4K — never down),
-// H.264 at the highest quality — HEVC for HDR, so it stays HDR — with the source's metadata and capture date
-// carried over. <fps> 30 or 60 retimes the output as the iPhone's upscale does (frames repeated or dropped,
+// H.264 at the highest quality — HEVC for HDR, so it stays HDR, and HEVC when asked (`hevc`: Photo Browser for
+// Mac asks it for 4K — half the size of H.264 at the same quality, and encoded by the Mac's video hardware too) —
+// with the source's metadata and capture date carried over. <fps> 30 or 60 retimes the output as the iPhone's upscale does (frames repeated or dropped,
 // nothing interpolated); 0 keeps the source's rate.
 import AVFoundation
 import CoreImage
@@ -95,7 +97,7 @@ func shownSize(_ url: URL) async -> CGSize? {
 }
 
 func upscale(_ url: URL, to dest: URL, short targetShort: CGFloat, fps requested: Double = 0,
-             progress: Bool = false) async -> String {
+             progress: Bool = false, codec: String = "") async -> String {
     let asset = AVURLAsset(url: url)
     guard let track = try? await asset.loadTracks(withMediaType: .video).first else { return "failed" }
     let natural = (try? await track.load(.naturalSize)) ?? .zero
@@ -136,8 +138,9 @@ func upscale(_ url: URL, to dest: URL, short targetShort: CGFloat, fps requested
     comp.instructions = [instruction]
 
     let meta = ((try? await asset.load(.metadata)) ?? []) + ((try? await asset.loadMetadata(for: .quickTimeMetadata)) ?? [])
-    guard let session = AVAssetExportSession(asset: asset, presetName: hdr ? AVAssetExportPresetHEVCHighestQuality
-                                                                          : AVAssetExportPresetHighestQuality) else { return "failed" }
+    let hevc = hdr || codec == "hevc"
+    guard let session = AVAssetExportSession(asset: asset, presetName: hevc ? AVAssetExportPresetHEVCHighestQuality
+                                                                           : AVAssetExportPresetHighestQuality) else { return "failed" }
     session.videoComposition = comp
     session.outputURL = dest
     session.outputFileType = .mov
@@ -463,7 +466,8 @@ struct VideoHelper {
             exit(ok ? 0 : 1)
         case "upscale" where a.count >= 5:
             let r = await upscale(URL(fileURLWithPath: a[2]), to: URL(fileURLWithPath: a[3]), short: CGFloat(Double(a[4]) ?? 1080),
-                                  fps: a.count >= 6 ? (Double(a[5]) ?? 0) : 0, progress: a.count >= 7 && a[6] == "progress")
+                                  fps: a.count >= 6 ? (Double(a[5]) ?? 0) : 0, progress: a.count >= 7 && a[6] == "progress",
+                                  codec: a.count >= 8 ? a[7] : "")
             say(r)
             exit(r == "failed" ? 1 : 0)
         case "size":

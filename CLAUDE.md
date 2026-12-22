@@ -691,7 +691,10 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   (`RenameJournal.swift` → `applyMacRenames` → `itemsMoved`, called from `syncDriveTags`). §6aa.
 - **Photo Browser for Mac Upscale Video** — right-click videos ▸ Upscale Video… : 1080p or 4K (never down), source / 30 / 60 fps,
   replace or save as new "name (1080p).mp4", tagged "upscaled" (`video_tools.upscale`, `mac/video_upscale_window.py`;
-  the helper's AVFoundation code, else ffmpeg with HDR kept as 10-bit HEVC). §6ab.
+  the helper's AVFoundation code, else ffmpeg with HDR kept as 10-bit HEVC). §6ab. **4K is HEVC; the Mac's video
+  hardware first** (`encoders()`: VideoToolbox, then x264 "faster"); an attempt that fails early hands on, one that
+  fails late never restarts; no faststart; a free-space check (`estimate`, `_room`); caffeinate; a window of its
+  own — §6ab-2.
 - **Photo Browser for Mac photo editor** (⌘E / right-click ▸ Edit ▸ Photo Editor… / viewer ⋯; `mac/photo_edit.py` the
   arithmetic, `mac/photo_text.py` text layers drawn with Qt, `mac/photo_editor_window.py`): one `Edit` (dataclasses →
   dict) rendered on a small copy by a worker thread and on every pixel at save — **radii are fractions of the long

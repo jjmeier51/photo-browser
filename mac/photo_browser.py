@@ -11288,7 +11288,10 @@ class Pane(QWidget):
 
         dlg = video_upscale_window.VideoUpscaleDialog(self.window(), videos, self.settings, done)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dlg.open()
+        # a window of its own, not a sheet over the main window: a 4K upscale runs a long time, and the app stays
+        # usable meanwhile (Quit asks while it's running — MainWindow.busy_windows)
+        dlg.setWindowModality(Qt.WindowModality.NonModal)
+        dlg.show()
 
     # -- stitch videos (stitch_window.py / video_stitch.py)
     def stitch_videos(self, paths: list[str]) -> None:

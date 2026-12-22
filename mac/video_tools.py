@@ -162,6 +162,62 @@ def size(path: str) -> tuple[int, int] | None:
 
 
 TARGETS = {"1080p": 1080, "4K": 2160}           # the short side each one means
+EARLY = 0.02                                     # an attempt that failed before this much was done: try the next way
+# What an upscale makes, megabits a second — for the free-space check (`estimate`): Apple's highest-quality presets
+# run about this (HEVC 4K ≈ half of H.264 4K); ffmpeg's settings are made to come out no larger.
+MBPS = {(2160, "hevc"): 45, (2160, "h264"): 90, (1080, "h264"): 30, (1080, "hevc"): 18}
+
+
+def encoders(target: int, hdr: bool, transfer: str = "") -> list[list[str]]:
+    """ffmpeg's ways to encode an upscale, fastest first. On a Mac the video hardware (VideoToolbox): constant
+    quality where the Mac has it (Apple silicon), else a bit rate (Intel); then the processor — the "faster"
+    preset (x264 "medium" at 4K ran at a few frames a second: hours for a long video). 4K and HDR are HEVC (half the
+    size at the same quality; HDR keeps its 10 bits), 1080p H.264."""
+    hevc = hdr or target >= 2160
+    rate = f"{MBPS[(2160 if target >= 2160 else 1080, 'hevc' if hevc else 'h264')]}M"
+    color = ["-color_primaries", "bt2020", "-color_trc", transfer, "-colorspace", "bt2020nc"] if hdr else []
+    out: list[list[str]] = []
+    if hevc:
+        pix_hw, pix_sw = ("p010le", "yuv420p10le") if hdr else ("yuv420p", "yuv420p")
+        prof = ["-profile:v", "main10"] if hdr else []
+        if IS_MAC:
+            out.append(["-c:v", "hevc_videotoolbox", "-q:v", "65", *prof, "-pix_fmt", pix_hw, "-tag:v", "hvc1", *color])
+            out.append(["-c:v", "hevc_videotoolbox", "-b:v", rate, "-maxrate", rate, *prof, "-pix_fmt", pix_hw,
+                        "-tag:v", "hvc1", *color])
+        if hdr:
+            out.append(["-c:v", "libx265", "-crf", "19", "-preset", "fast", "-pix_fmt", pix_sw, "-tag:v", "hvc1", *color])
+        else:                                          # (x265 is several times slower than x264: H.264 here)
+            out.append(["-c:v", "libx264", "-crf", "18", "-preset", "faster", "-pix_fmt", "yuv420p"])
+    else:
+        if IS_MAC:
+            out.append(["-c:v", "h264_videotoolbox", "-q:v", "70", "-pix_fmt", "yuv420p"])
+            out.append(["-c:v", "h264_videotoolbox", "-b:v", rate, "-maxrate", rate, "-pix_fmt", "yuv420p"])
+        out.append(["-c:v", "libx264", "-crf", "18", "-preset", "faster", "-pix_fmt", "yuv420p"])
+    return out
+
+
+def estimate(path: str, target: int, shown: tuple[int, int] | None = None) -> int:
+    """About how many bytes an upscale of `path` will take (its length × `MBPS`, the sound added) — else, when its
+    length can't be read, by its size and how many more pixels it gets."""
+    secs = duration(path) or ((probe(path).get("duration") or 0) if ffmpeg() else 0)
+    hevc = target >= 2160
+    if secs:
+        return int(secs * (MBPS[(2160 if hevc else 1080, "hevc" if hevc else "h264")] + 0.3) * 1e6 / 8)
+    try:
+        size_now = os.path.getsize(path)
+    except OSError:
+        return 0
+    grow = (target / min(shown)) ** 2 if shown and min(shown) else (4 if hevc else 2)
+    return int(size_now * max(1.0, grow * 0.6))
+
+
+def duration(path: str) -> float | None:
+    """The video's length in seconds, from its own header (media_info — no program run): None when unknown."""
+    try:
+        import media_info
+        return media_info.video_duration(path)
+    except Exception:  # noqa: BLE001
+        return None
 SIZE_TAG = "upscaled"
 
 
@@ -303,22 +359,36 @@ def upscale(path: str, target: int = TARGET, fps: float | None = None, out: str 
     stem = os.path.join(os.path.dirname(final), f".{os.path.basename(final)}.upscaling")
     say = progress or (lambda _f: None)
     stopped = lambda: stop is not None and stop()      # noqa: E731
+    for leftover in (stem + ".mov", stem + ".mp4", stem + ".m4v"):
+        _remove(leftover)                              # (a run cut off by a crash or a power cut: gigabytes, hidden)
 
     def by_helper() -> tuple[str, str]:
         tmp = stem + ".mov"                            # AVFoundation writes QuickTime
+        reached = [0.0]
 
         def line(text: str) -> None:
             if text.startswith("progress "):
                 try:
-                    say(max(0.0, min(1.0, float(text.split()[1]))))
+                    reached[0] = max(0.0, min(1.0, float(text.split()[1])))
+                    say(reached[0])
                 except (ValueError, IndexError):
                     pass
-        _code, last = _stream([*helper(), "upscale", path, tmp, str(target), str(fps or 0), "progress"], line, stop, 6 * 3600)
-        got = last if last in ("upscaled", "skipped", "failed") else "failed"
+        # 4K as HEVC: half the size of H.264 at the same quality, from the Mac's video hardware all the same; if
+        # this Mac can't (it fails straight away), H.264 as before. A failure further in isn't the codec — never
+        # start hours of work again for it.
+        for codec in (["hevc", "h264"] if target >= 2160 else ["h264"]):
+            reached[0] = 0.0
+            _code, last = _stream([*helper(), "upscale", path, tmp, str(target), str(fps or 0), "progress", codec],
+                                  line, stop, 8 * 3600)
+            got = last if last in ("upscaled", "skipped", "failed") else "failed"
+            if got != "failed" or stopped() or reached[0] > EARLY:
+                break
+            _remove(tmp)
         if got == "upscaled" and ext != ".mov" and ffmpeg() and not stopped():
             packed = stem + ext                        # a .mp4 name gets an MP4 inside: repacked, nothing re-encoded
+            # (no "faststart": it writes the whole file a second time, for streaming over the web — not wanted here)
             r = _run([ffmpeg(), "-y", "-v", "error", "-i", tmp, "-map", "0", "-c", "copy", "-map_metadata", "0",
-                      "-movflags", "+faststart+use_metadata_tags", packed], 3600)
+                      "-movflags", "+use_metadata_tags", packed], 3600)
             if r is not None and r.returncode == 0 and os.path.isfile(packed) and os.path.getsize(packed) > 0:
                 _remove(tmp)
                 tmp = packed
@@ -337,31 +407,31 @@ def upscale(path: str, target: int = TARGET, fps: float | None = None, out: str 
         hdr = info.get("transfer") in ("smpte2084", "arib-std-b67")
         scale = (f"scale={target}:-2" if shown[0] <= shown[1] else f"scale=-2:{target}") + ":flags=lanczos"
         vf = scale + (f",fps={int(fps)}" if fps else "")
-        if hdr:
-            color = ["-color_primaries", "bt2020", "-color_trc", info["transfer"], "-colorspace", "bt2020nc"]
-            codecs = (["-c:v", "libx265", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", *color],
-                      ["-c:v", "hevc_videotoolbox", "-q:v", "70", "-profile:v", "main10", "-pix_fmt", "p010le", "-tag:v", "hvc1", *color])
-        else:
-            codecs = (["-c:v", "libx264", "-crf", "17", "-preset", "medium", "-pix_fmt", "yuv420p"],
-                      ["-c:v", "h264_videotoolbox", "-q:v", "75", "-pix_fmt", "yuv420p"])
+        codecs = encoders(target, hdr, info.get("transfer") or "")
         sound = audio_codec(path)                      # Opus, Vorbis or PCM don't go into an MP4 as they are
         keep = not sound or sound in MP4_AUDIO or (ext == ".mov" and sound.startswith("pcm"))
         audio = ["-c:a", "copy"] if keep else ["-c:a", "aac", "-b:a", "192k"]
 
+        reached = [0.0]
+
         def line(text: str) -> None:
             if total and text.startswith("out_time_ms="):
                 try:
-                    say(max(0.0, min(1.0, int(text.split("=", 1)[1]) / 1e6 / total)))
+                    reached[0] = max(0.0, min(1.0, int(text.split("=", 1)[1]) / 1e6 / total))
+                    say(reached[0])
                 except ValueError:
                     pass
+        decode = ["-hwaccel", "videotoolbox"] if IS_MAC else []    # the Mac's decoder too (falls back by itself)
         for codec in codecs:
-            code, _last = _stream([ffmpeg(), "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", path,
-                                   "-map", "0:v:0", "-map", "0:a?", "-vf", vf, *codec, *audio,
-                                   "-map_metadata", "0", "-movflags", "+faststart+use_metadata_tags", tmp], line, stop, 12 * 3600)
+            reached[0] = 0.0
+            code, _last = _stream([ffmpeg(), "-y", "-v", "error", "-nostats", "-progress", "pipe:1", *decode,
+                                   "-i", path, "-map", "0:v:0", "-map", "0:a?", "-vf", vf, *codec, *audio,
+                                   "-map_metadata", "0", "-movflags", "+use_metadata_tags", tmp], line, stop, 12 * 3600)
             if code == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
                 return "upscaled", tmp
-            if stopped():
-                break
+            _remove(tmp)
+            if stopped() or reached[0] > EARLY:
+                break                                  # (failed well in: not the encoder — don't start over)
         return "failed", tmp
 
     outcome, tmp = by_helper() if tool == "helper" else by_ffmpeg()

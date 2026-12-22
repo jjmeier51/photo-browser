@@ -9,17 +9,22 @@ in place — what comes out is an MP4 — so it's always saved as a new video.
 from __future__ import annotations
 
 import os
+import shutil
 import threading
 import time
 from typing import Callable
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import (QButtonGroup, QDialog, QFormLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton,
-                               QRadioButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
+                               QPushButton, QRadioButton, QVBoxLayout, QWidget)
 
 import video_tools as vt
 
 IN_PLACE_EXT = {".mp4", ".mov", ".m4v"}
+
+
+def human(n: float) -> str:
+    return f"{n / 1024 ** 3:,.1f} GB" if n >= 1024 ** 3 else f"{n / 1024 ** 2:,.0f} MB"
 
 
 class _Bridge(QObject):
@@ -47,6 +52,7 @@ class VideoUpscaleDialog(QDialog):
         super().__init__(parent)
         self.videos, self.settings, self.done_cb = list(videos), settings, done
         self.sizes: dict[str, tuple[int, int] | None] = {}
+        self.need: dict[tuple[str, int], int] = {}     # (video, short side) → about how many bytes it will make
         self.running = self.stopping = False
         self.upscaled: list[tuple[str, str]] = []
         self.skipped: list[str] = []
@@ -114,6 +120,14 @@ class VideoUpscaleDialog(QDialog):
     def _read_sizes(self) -> None:
         tool = vt.available()
         sizes = {p: (vt.size(p) if tool else None) for p in self.videos}
+        need = {}
+        for p in self.videos:                          # (lengths read from the files' headers: quick)
+            for target in vt.TARGETS.values():
+                try:
+                    need[(p, target)] = vt.estimate(p, target, sizes.get(p))
+                except Exception:  # noqa: BLE001 — unknown: no estimate
+                    need[(p, target)] = 0
+        self.need = need
         self.bridge.sized.emit(sizes)
 
     def _sized(self, sizes: dict) -> None:
@@ -145,8 +159,13 @@ class VideoUpscaleDialog(QDialog):
         if forced and self._value(self.save_group) == "replace":
             lines.append(f"{len(forced):,} WebM/MKV video{'s' if len(forced) != 1 else ''} can't be replaced in place "
                          "— saved as new MP4s instead.")
+        total = sum(self.need.get((p, vt.TARGETS[label]), 0) for p in todo)
+        if total:
+            lines.append(f"It will make about {human(total)}" + (" (4K is saved as HEVC — half the size of H.264 at "
+                                                                 "the same quality)." if label == "4K" else "."))
         if label == "4K":
-            lines.append("4K takes a while and makes large files — several minutes a minute of video on most Macs.")
+            lines.append("4K is done by the Mac's video hardware — usually faster than the video plays on Apple "
+                         "silicon. The Mac is kept awake until it's done, and you can go on using Photo Browser.")
         if self._value(self.fps_group) != "source":
             lines.append("A different frame rate repeats or drops frames; nothing is invented between them.")
         lines.append("The capture date, metadata and tags are kept; each result is tagged “upscaled”."
@@ -164,6 +183,8 @@ class VideoUpscaleDialog(QDialog):
             for key, value in (("size", label), ("fps", fps), ("save", save)):
                 self.settings.setValue(f"videoUpscale/{key}", value)
         self.todo = self._todo()
+        if not self._room(self.todo, vt.TARGETS[label], save == "new"):
+            return
         self.skipped = [p for p in self.videos if p not in self.todo]
         self.as_new = save == "new"
         self.running = True
@@ -177,6 +198,12 @@ class VideoUpscaleDialog(QDialog):
         todo, as_new = list(self.todo), self.as_new
 
         def work() -> None:
+            awake = None
+            try:
+                import clone_drive
+                awake = clone_drive.keep_awake()       # a Mac that sleeps mid-way pauses it for hours
+            except Exception:  # noqa: BLE001 — not a Mac: nothing to keep awake
+                pass
             try:
                 for i, path in enumerate(todo):
                     if self.stopping:
@@ -191,9 +218,51 @@ class VideoUpscaleDialog(QDialog):
                         outcome = "failed"
                     self.bridge.one.emit(i, outcome, out or path)
             finally:
+                if awake is not None:
+                    try:
+                        awake.terminate()
+                    except OSError:
+                        pass
                 self.bridge.finished.emit()            # always: a sheet that never hears this can never be closed
         threading.Thread(target=work, daemon=True, name="video-upscale").start()
         self._progress(0, 0.0)
+
+    def _room(self, todo: list[str], target: int, as_new: bool) -> bool:
+        """Whether there's room for what the upscale makes (on each drive it writes to) — asked about when not:
+        a drive that fills up fails the video at the very end, after all the time it took. Replacing a video
+        still needs the room for the new one first (the old one goes only when the new one is whole)."""
+        by_drive: dict[int, list] = {}
+        for p in todo:
+            folder = os.path.dirname(p)
+            try:
+                dev = os.stat(folder).st_dev
+            except OSError:
+                continue
+            entry = by_drive.setdefault(dev, [folder, 0])
+            entry[1] += self.need.get((p, target), 0)
+        short = []
+        for folder, need in by_drive.values():
+            try:
+                free = shutil.disk_usage(folder).free
+            except OSError:
+                continue
+            if need and free < need * 1.15 + 2 * 1024 ** 3:      # (and a little to spare)
+                short.append((folder, need, free))
+        if not short:
+            return True
+        lines = "\n".join(f"•  {os.path.basename(f) or f}: about {human(n)} needed, {human(fr)} free"
+                           for f, n, fr in short)
+        ask = QMessageBox(self)
+        ask.setIcon(QMessageBox.Icon.Warning)
+        ask.setWindowTitle("Upscale Video")
+        ask.setText("There may not be room for the upscaled video" + ("s" if len(todo) != 1 else "") + ".")
+        ask.setInformativeText(lines + "\n\nA drive that fills up stops the upscale at the end, and nothing is "
+                               "saved. Free some space first, or upscale anyway?")
+        ask.setStandardButtons(QMessageBox.StandardButton.Cancel)
+        go = ask.addButton("Upscale Anyway", QMessageBox.ButtonRole.AcceptRole)
+        ask.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        ask.exec()
+        return ask.clickedButton() is go
 
     def _progress(self, index: int, fraction: float) -> None:
         if not self.running:
