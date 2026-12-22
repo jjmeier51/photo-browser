@@ -553,6 +553,20 @@ class TagStore:
         """Every tag, A to Z — for suggestions."""
         return sorted((name for name, _n in self.counts()), key=str.casefold)
 
+    def under(self, folder: str) -> list[tuple[str, list[str]]]:
+        """(full path, tags) of everything at or under `folder` that carries a tag — read from the tag file alone
+        (a prefix match on its keys, no file looked at), so it's quick enough to do on every folder change."""
+        t = self.table_for(folder)
+        t.refresh()
+        p = _nfc(os.path.abspath(folder)).rstrip("/")
+        if t.base is not None and p == _nfc(str(t.base)).rstrip("/"):
+            return [(t.path(k), tags) for k, tags in t.files.items() if tags]      # the drive's top: all of it
+        own = t.key(folder)
+        if own is None:
+            return []
+        prefix = own.rstrip("/") + "/"
+        return [(t.path(k), tags) for k, tags in t.files.items() if tags and (k == own or k.startswith(prefix))]
+
     def files_with(self, tag: str) -> list[str]:
         """Full paths of the files carrying `tag` (they may have gone missing since — check)."""
         f = fold(normalized(tag))

@@ -3722,7 +3722,7 @@ _SKIP_ANYWHERE = {"node_modules"}
 _BUNDLE_EXT = {".app", ".photoslibrary", ".imovielibrary", ".fcpbundle", ".fcpcache", ".tvlibrary",
                ".musiclibrary", ".bundle", ".framework", ".xcarchive", ".playground", ".pkg", ".lrlibrary"}
 SORT_KEYS = [("name", "Name"), ("kind", "Kind"), ("modified", "Date Modified"), ("created", "Date Created"),
-             ("added", "Date Added"), ("size", "Size"), ("reactions", "Reactions / Likes")]
+             ("added", "Date Added"), ("size", "Size"), ("length", "Video Length"), ("reactions", "Reactions / Likes")]
 DATE_KEYS = {"modified", "created", "added"}
 HIGH_FIRST = DATE_KEYS | {"reactions"}            # keys the menu sorts highest / newest first
 
@@ -5118,6 +5118,7 @@ class PaneModel(QSortFilterProxyModel):
         self.place: str | None = None                # a Location label ("" = no location), None = any
         self.label_of: Callable[[str, int, int], str | None] | None = None   # (path, mtime, size) → label
         self.labelled = ""                           # "favorite" / "tagged" / "untagged": only those items (LABEL_FILTERS)
+        self.tag_hits: set[str] | None = None        # the sidebar's tag filter: paths (NFC) that pass, None = off
         self.year: int | None = None                 # Filter ▸ Year: files taken that year, folders holding any
         self.years: dict[str, object] = {}           # path (NFC) → a file's year / a folder's frozenset (YearPass)
         self.folder_favs = ""                        # "show": only favorite folders; "hide": none of them (files stay)
@@ -5141,6 +5142,7 @@ class PaneModel(QSortFilterProxyModel):
         self._resort.setSingleShot(True)
         self._resort.setInterval(200)
         self._resort.timeout.connect(self.invalidate)
+        self.lengths_waiting = False                 # sorting by Video Length with some lengths still being read
 
     def set_size_filter(self, bounds: tuple[int | None, int | None] | None) -> None:
         self.size_filter = bounds
@@ -5181,6 +5183,13 @@ class PaneModel(QSortFilterProxyModel):
             self.labelled = which
             self.invalidateFilter()
 
+    def set_tag_hits(self, hits: set[str] | None) -> None:
+        """The items the sidebar's chosen tags let through (`Pane._apply_tag_filter`): the files carrying them and
+        the folders holding such files; None lets everything through."""
+        if hits != self.tag_hits:
+            self.tag_hits = hits
+            self.invalidateFilter()
+
     def set_name_sizes(self, on: bool) -> None:
         self.name_sizes = bool(on)
         if self._is_fs and self.root_path:           # every name in the listing is drawn again
@@ -5219,7 +5228,7 @@ class PaneModel(QSortFilterProxyModel):
     def filtering(self) -> bool:
         return bool(self.size_filter is not None or self.type_filter or self.format_exts or self.place is not None
                     or self.by_spec() or self.folder_favs or self.labelled or self.year is not None
-                    or self.media_type)
+                    or self.media_type or self.tag_hits is not None)
 
     def filterAcceptsRow(self, row: int, parent: QModelIndex) -> bool:  # noqa: N802
         if self.hide_motion and LIVE is not None and LIVE.any():
@@ -5243,6 +5252,10 @@ class PaneModel(QSortFilterProxyModel):
             return True                              # never the listed folder's own ancestors
         idx = src.index(row, 0, parent)
         is_dir = src.isDir(idx)
+        if self.tag_hits is not None:                # the sidebar's tags: carried, or held somewhere inside
+            path = src.filePath(idx)
+            if (path if path.isascii() else unicodedata.normalize("NFC", path)) not in self.tag_hits:
+                return False
         if self.labelled:                            # files and folders alike: favorited / carrying a tag / carrying none
             path = src.filePath(idx)
             if self.labelled == "favorite":
@@ -5409,6 +5422,13 @@ class PaneModel(QSortFilterProxyModel):
     def forget_keys(self) -> None:
         self._keys.clear()
 
+    def lengths_in(self) -> None:
+        """Videos' lengths were read (facts()[0].ready): under Video Length the order is made again with them."""
+        if self.key == "length" and self.lengths_waiting and not self._resort.isActive():
+            self.lengths_waiting = False
+            self._keys.clear()
+            self._resort.start()
+
     # -- QFileSystemModel's face
     def filePath(self, index: QModelIndex) -> str:  # noqa: N802
         return self.sourceModel().filePath(self.mapToSource(index)) if index.isValid() else ""
@@ -5464,6 +5484,16 @@ class PaneModel(QSortFilterProxyModel):
         if key in ("created", "added"):
             created, added = file_times(src.filePath(idx))
             return (group, added if key == "added" else created, nat)
+        if key == "length":                            # videos first, by how long they run; then the rest by name
+            if is_dir:
+                return (group, 0, nat)
+            path = src.filePath(idx)
+            if os.path.splitext(path)[1].lower() not in VIDEO_EXT:
+                return (2, 0, nat)
+            seconds = facts()[0].get((path, src.lastModified(idx).toSecsSinceEpoch()))
+            if seconds is None:
+                self.lengths_waiting = True            # (read in the background: the order catches up — `lengths_in`)
+            return (1, seconds if seconds is not None else -1.0, nat)
         if key == "reactions":                         # no score: below every score (last, highest first)
             score = None if is_dir else reaction_score(src.filePath(idx))
             return (group, -1 if score is None else score, nat)
@@ -5545,6 +5575,7 @@ class Pane(QWidget):
     activated = Signal(object)           # this pane got focus/clicked
     location_changed = Signal(str)
     selection_changed = Signal()
+    tag_filter_changed = Signal()        # the sidebar's tags chosen for this pane changed (MainWindow redraws them)
     airdrop_note = Signal(str)           # lines from the AirDrop thread → the status line
     _bubbles_found = Signal(str, object, object)   # (folder, highlights.Listing, {path: mtime}) from its reading thread
     _live_found = Signal(str, bool)                # (folder, anything new) — its Live Photos were read (live_photo.Index)
@@ -5612,6 +5643,7 @@ class Pane(QWidget):
         self.results.rowsRemoved.connect(lambda *_: self._status_soon.start())
         self.model = PaneModel(self)               # what the views show: fs or results, in the chosen order
         self.model.set_source(self.fs)
+        facts()[0].ready.connect(self.model.lengths_in, Qt.ConnectionType.QueuedConnection)
         self.model.show_sizes = settings.value(f"{role}/sizes", "true") == "true"
         self.model.name_sizes = self.model.show_sizes and settings.value(f"{role}/name_sizes", "false") == "true"
         self.size_filter_key = ""
@@ -5622,6 +5654,12 @@ class Pane(QWidget):
         self._ages_for = ""                         # the folder `_age_counts` is of
         self._ages_at = 0.0
         self.label_filter_key = ""                  # "favorite" / "tagged" / "untagged": only those items
+        # The sidebar's Tags, chosen for this folder (§6ce): what carries them — all of them, or any with Match Any —
+        # and the folders holding such files. Kept going down into the folders inside; going anywhere else clears it.
+        self.tag_filter: list[str] = []
+        self.tag_any = False
+        self._tag_home = ""                         # the folder the first tag was chosen in
+        self.location_changed.connect(self._tag_filter_follow)
         self.year_filter: int | None = None         # Filter ▸ Year (stays as you move from folder to folder)
         self._year_run: YearPass | None = None      # the count of a folder's years, while it runs
         self._year_counts: dict[int, int] = {}
@@ -6422,7 +6460,79 @@ class Pane(QWidget):
         left = self.specs_left()
         return self.filter_summary() + (f"; reading {left:,} more…" if left else "")
 
+    # ------------------------------------------------------------------ the sidebar's tags (§6ce)
+    def tags_here(self) -> bool:
+        """Whether this pane shows a real folder — where the sidebar lists the tags inside it as filters."""
+        return not self.is_virtual and bool(self.location) and os.path.isdir(self.location)
+
+    def toggle_tag_filter(self, name: str) -> None:
+        """A tag in the sidebar clicked: on (narrowing the listing to what carries it — with others, all of them) or,
+        clicked again, off."""
+        f = shared_tags.fold(name)
+        have = [t for t in self.tag_filter if shared_tags.fold(t) != f]
+        if len(have) == len(self.tag_filter):
+            have.append(name)
+        self.set_tag_filter(have)
+
+    def set_tag_filter(self, names: list[str], any_: bool | None = None) -> None:
+        if not self.tags_here():
+            names = []
+        if names and not self.tag_filter:
+            self._tag_home = self.location
+        self.tag_filter = list(dict.fromkeys(names))
+        if any_ is not None:
+            self.tag_any = any_
+        self._apply_tag_filter()
+        self._filters_changed(apply=False)
+        self.tag_filter_changed.emit()
+
+    def _tag_filter_follow(self, loc: str) -> None:
+        """Going into a folder inside keeps the chosen tags (the listing narrowed the same way); going anywhere
+        else lets them go."""
+        if not self.tag_filter:
+            return
+        home = self._tag_home.rstrip(os.sep) + os.sep
+        if self.tags_here() and (loc == self._tag_home or loc.startswith(home)):
+            self._apply_tag_filter()
+        else:
+            self.tag_filter = []
+            self._apply_tag_filter()
+        self.tag_filter_changed.emit()
+
+    def _apply_tag_filter(self) -> None:
+        """The listing's items that pass: each file under this folder carrying the chosen tags (all, or any), and
+        every folder between it and here. Read from the tag file alone (`TagStore.under`)."""
+        if not self.tag_filter or not self.tags_here():
+            self.model.set_tag_hits(None)
+            self._update_chips()
+            return
+        want = {shared_tags.fold(t) for t in self.tag_filter}
+        root = unicodedata.normalize("NFC", os.path.abspath(self.location)).rstrip(os.sep)
+        hits: set[str] = set()
+        try:
+            rows = tag_store().under(self.location)
+        except OSError:
+            rows = []
+        for path, tags in rows:
+            have = {shared_tags.fold(t) for t in tags}
+            if not (want & have if self.tag_any else want <= have):
+                continue
+            p = unicodedata.normalize("NFC", path)
+            hits.add(p)
+            d = os.path.dirname(p)
+            while len(d) > len(root) and d.startswith(root + os.sep):
+                hits.add(d)
+                d = os.path.dirname(d)
+        self.model.set_tag_hits(hits)
+        self._update_chips()
+
+    def _tag_chip(self) -> str:
+        joiner = " or " if self.tag_any else " + "
+        return joiner.join(f"#{t}" for t in self.tag_filter)
+
     def clear_filters(self) -> None:
+        if self.tag_filter:
+            self.set_tag_filter([])
         self.type_filter_key = self.format_filter_key = ""
         self.video_res_key = self.image_res_key = ""
         self.hdr_only = False
@@ -6436,13 +6546,15 @@ class Pane(QWidget):
         self._filters_changed()
 
     def any_filter(self) -> bool:
-        return bool(self.type_filter_key or self.format_filter_key or self.place_filter is not None
+        return bool(self.tag_filter or self.type_filter_key or self.format_filter_key or self.place_filter is not None
                     or self.size_filter_key or self.res_filtering() or self.folder_fav_key or self.label_filter_key
                     or self.year_filter is not None or self.media_type_key)
 
     def active_filters(self) -> list[tuple[str, Callable[[], None]]]:
         """Every filter in force as (what it's called on its chip, how to take it off), in the funnel's order."""
         out: list[tuple[str, Callable[[], None]]] = []
+        if self.tag_filter:
+            out.append((self._tag_chip(), lambda: self.set_tag_filter([])))
         if self.label_filter_key:
             out.append((dict(LABEL_FILTERS)[self.label_filter_key], lambda: self.set_label_filter("")))
         if self.folder_fav_key:
@@ -6569,6 +6681,8 @@ class Pane(QWidget):
     def filter_summary(self) -> str:
         """What the filters let through, for the status line ("photos · HEIF · Hauppauge, NY")."""
         parts = []
+        if self.tag_filter:
+            parts.append(self._tag_chip())
         if self.label_filter_key:
             parts.append({"favorite": "favorites", "tagged": "tagged", "untagged": "not tagged"}[self.label_filter_key])
         if self.folder_fav_key:
@@ -11527,6 +11641,8 @@ class Pane(QWidget):
         drops the files that no longer carry it."""
         self.grid.viewport().update()
         self.list.viewport().update()
+        if self.tag_filter:                                 # the chosen tags: what carries them now
+            self._apply_tag_filter()
         if self.folder_fav_key or self.label_filter_key:   # favorited, unfavorited, tagged, untagged: it comes or goes
             self.model.invalidateFilter()
         if self.location.startswith(TAG):
@@ -11899,6 +12015,7 @@ SECTION_ROLE = 260                        # a sidebar heading's lasting name ("h
 SIDEBAR_FOLDED = "sidebar/collapsed"      # the headings folded away (remembered)
 FOLDED_AT_FIRST = ("hdr", "empty")        # long lists that start folded
 COUNT_ROLE = 259                          # a number shown at the row's right end (a tag's files)
+FILTER_ROLE = 262                         # "tag" / "clear" / "mode": a row of the folder's Tags (§6ce), not a place
 
 
 class Sidebar(QWidget):
@@ -11907,9 +12024,15 @@ class Sidebar(QWidget):
     reveal = Signal(str)
     tag_drop = Signal(str, list)          # tag, paths dropped on it
     tag_renamed = Signal(str, str)        # old, new
+    tag_toggle = Signal(str)              # a tag of the folder's clicked: on or off as a filter of the listing
+    tag_any = Signal(bool)                # Match Any (True) / Match All the chosen tags
+    tag_clear = Signal()                  # every chosen tag off
 
     def __init__(self) -> None:
         super().__init__(objectName="Sidebar")
+        self._tag_folder: str | None = None    # the active pane's folder: its tags are listed (None: every tag)
+        self._tag_chosen: list[str] = []
+        self._tag_match_any = False
         self.empty: list[str] = []              # the empty folders found under empty_roots()
         self._empty_scan: EmptyFolderScanner | None = None
         self._empty_found: list[str] = []
@@ -12150,14 +12273,29 @@ class Sidebar(QWidget):
             self._collection(sec, f"… and {len(folders) - cap} more folders", HDR, glyph("film", THEME.secondary, 16),
                              "Open All HDR Videos to see every one")
 
+    def show_tags_for(self, folder: str | None, chosen: list[str], match_any: bool) -> None:
+        """The active pane is in `folder` (None: a collection or search) with these tags chosen: the Tags section
+        lists that folder's tags — what's in it and in the folders inside — ticked where chosen (§6ce)."""
+        state = (folder, list(chosen), bool(match_any))
+        if state == (self._tag_folder, self._tag_chosen, self._tag_match_any):
+            return
+        self._tag_folder, self._tag_chosen, self._tag_match_any = state
+        self._fill_tags()
+
     def _fill_tags(self) -> None:
-        """The Tags section: every tag on this Mac and the connected drives, A to Z, with how many files
-        carry it. A click shows those files; files dropped on one get it."""
+        """The Tags section. In a folder: the tags on anything in it or in the folders inside, A to Z, with how
+        many items carry each — a click narrows the listing to what carries it (several: all of them, or any with
+        Match Any), clicked again it's off. In a collection or a search: every tag on this Mac and the connected
+        drives, and a click shows its files. Files dropped on a tag get it either way."""
         sec = self._tags_section
         if sec is None:
             return
         for child in sec.takeChildren():
             del child
+        if self._tag_folder:
+            self._fill_folder_tags(sec)
+            return
+        sec.setText(0, "Tags")
         counts = sorted(tag_store().counts(), key=lambda x: x[0].casefold())
         if not counts:
             it = QTreeWidgetItem(["⌘T to tag files"])
@@ -12178,6 +12316,71 @@ class Sidebar(QWidget):
             it.setIcon(0, tag_dot(name, 14))
             it.setToolTip(0, f"{n:,} file{'s' if n != 1 else ''} tagged “{name}” — click to see them, drop files "
                              "here to tag them, right-click to rename")
+            sec.addChild(it)
+
+    def _fill_folder_tags(self, sec: QTreeWidgetItem) -> None:
+        folder = self._tag_folder or ""
+        name = os.path.basename(folder.rstrip(os.sep)) or folder
+        sec.setText(0, f"Tags in {name}" if len(name) <= 22 else f"Tags in {name[:20]}…")
+        sec.setToolTip(0, f"The tags on what's in “{name}” and the folders inside it — click one to see only what "
+                          "carries it. Click the heading to show or hide this section.")
+        counts: dict[str, int] = {}
+        shown: dict[str, str] = {}
+        try:
+            rows = tag_store().under(folder)
+        except OSError:
+            rows = []
+        for _path, tags in rows:
+            for tag in tags:
+                f = shared_tags.fold(tag)
+                counts[f] = counts.get(f, 0) + 1
+                shown.setdefault(f, tag)
+        chosen = {shared_tags.fold(t): t for t in self._tag_chosen}
+        for f, t in chosen.items():                       # a chosen tag stays listed (to be clicked off)
+            shown.setdefault(f, t)
+            counts.setdefault(f, 0)
+        if chosen:
+            clear = QTreeWidgetItem(["Show Everything"])
+            clear.setData(0, PATH_ROLE, "@tags-clear")
+            clear.setData(0, FILTER_ROLE, "clear")
+            clear.setData(0, EJECT_ROLE, False)
+            clear.setIcon(0, glyph("list", THEME.accent, 16))
+            clear.setToolTip(0, "Take every chosen tag off — the whole folder again")
+            sec.addChild(clear)
+            if len(chosen) > 1:
+                mode = QTreeWidgetItem(["Matching: Any Tag" if self._tag_match_any else "Matching: All Tags"])
+                mode.setData(0, PATH_ROLE, "@tags-mode")
+                mode.setData(0, FILTER_ROLE, "mode")
+                mode.setData(0, EJECT_ROLE, False)
+                mode.setIcon(0, glyph("swap", THEME.secondary, 16))
+                mode.setToolTip(0, "Click to show what carries " + ("all of the chosen tags" if self._tag_match_any
+                                                                    else "any one of the chosen tags"))
+                sec.addChild(mode)
+        if not counts:
+            it = QTreeWidgetItem(["No tags in this folder"])
+            it.setData(0, PATH_ROLE, "")
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            it.setIcon(0, glyph("tag", THEME.tertiary, 16))
+            it.setToolTip(0, "Nothing in this folder or the folders inside it carries a tag — select files and press "
+                             "⌘T to tag them")
+            sec.addChild(it)
+            return
+        for f in sorted(counts, key=lambda f: shown[f].casefold()):
+            tag, n = shown[f], counts[f]
+            on = f in chosen
+            it = QTreeWidgetItem([tag])
+            it.setData(0, PATH_ROLE, TAG + tag)
+            it.setData(0, FILTER_ROLE, "tag")
+            it.setData(0, EJECT_ROLE, False)
+            it.setData(0, COUNT_ROLE, n)
+            it.setIcon(0, glyph("ok", THEME.accent, 14) if on else tag_dot(tag, 14))
+            if on:
+                font = it.font(0)
+                font.setBold(True)
+                it.setFont(0, font)
+            it.setToolTip(0, f"{n:,} item{'s' if n != 1 else ''} here tagged “{tag}” — click to "
+                             + ("stop narrowing by it" if on else "see only those (click more tags to narrow further)")
+                             + "; drop files here to tag them; right-click for more")
             sec.addChild(it)
 
     def _fill_labels(self) -> None:
@@ -12234,7 +12437,19 @@ class Sidebar(QWidget):
             return
         name = path[len(TAG):]
         menu = QMenu(self)
-        menu.addAction(f"Show Files Tagged “{name}”", lambda: self.navigate.emit(path))
+        if item.data(0, FILTER_ROLE) == "tag":
+            on = any(shared_tags.fold(t) == shared_tags.fold(name) for t in self._tag_chosen)
+            menu.addAction(("Stop Narrowing by “{}”" if on else "Narrow This Folder to “{}”").format(name),
+                           lambda: self.tag_toggle.emit(name))
+            if self._tag_chosen:
+                any_act = menu.addAction("Match Any Chosen Tag", lambda: self.tag_any.emit(not self._tag_match_any))
+                any_act.setCheckable(True)
+                any_act.setChecked(self._tag_match_any)
+                menu.addAction("Show Everything (No Tag Chosen)", self.tag_clear.emit)
+            menu.addSeparator()
+            menu.addAction(f"Show Every File Tagged “{name}” Everywhere", lambda: self.navigate.emit(path))
+        else:
+            menu.addAction(f"Show Files Tagged “{name}”", lambda: self.navigate.emit(path))
         menu.addAction("Rename Tag…", lambda: self._rename_tag(name))
         menu.addSeparator()
         menu.addAction(f"Remove “{name}” from Every File…", lambda: self._remove_tag(name))
@@ -12291,6 +12506,16 @@ class Sidebar(QWidget):
             return
         path = item.data(0, PATH_ROLE)
         if not path:
+            return
+        how = item.data(0, FILTER_ROLE)
+        if how == "tag":                                  # a tag of the folder: on or off as a filter
+            self.tag_toggle.emit(path[len(TAG):])
+            return
+        if how == "clear":
+            self.tag_clear.emit()
+            return
+        if how == "mode":
+            self.tag_any.emit(not self._tag_match_any)
             return
         if item.data(0, REVEAL_ROLE):
             self.reveal.emit(path)
@@ -12583,6 +12808,9 @@ class MainWindow(QMainWindow):
         self.sidebar.eject.connect(self.eject)
         self.sidebar.tag_drop.connect(self._tag_dropped)
         self.sidebar.tag_renamed.connect(self._tag_renamed)
+        self.sidebar.tag_toggle.connect(lambda name: self.active_pane.toggle_tag_filter(name))
+        self.sidebar.tag_any.connect(lambda any_: self.active_pane.set_tag_filter(self.active_pane.tag_filter, any_))
+        self.sidebar.tag_clear.connect(lambda: self.active_pane.set_tag_filter([]))
         self.src = Pane("From", self.settings)
         self.dst = Pane("To", self.settings, self.src.views)
         for pane in (self.src, self.dst):
@@ -12594,6 +12822,7 @@ class MainWindow(QMainWindow):
             pane.dropped.connect(lambda paths, dest: self.confirm_transfer(
                 paths, dest, self.settings.value("move", "true") == "true"))
             pane.location_changed.connect(lambda _p, pane=pane: self._location_changed(pane))
+            pane.tag_filter_changed.connect(lambda pane=pane: pane.active and self._sidebar_tags(pane))
             pane.selection_changed.connect(self.update_actions)
             pane.selection_changed.connect(pane.update_status)
 
@@ -12775,7 +13004,12 @@ class MainWindow(QMainWindow):
         for p in (self.src, self.dst):
             p.set_active(p is pane)
         self.sidebar.select_path(pane.location)
+        self._sidebar_tags(pane)
         self._title_for(pane)
+
+    def _sidebar_tags(self, pane: Pane) -> None:
+        """The sidebar's Tags follow the active pane: its folder's tags, its chosen ones ticked (§6ce)."""
+        self.sidebar.show_tags_for(pane.location if pane.tags_here() else None, pane.tag_filter, pane.tag_any)
 
     # -- tags
     def _tags_changed(self) -> None:
@@ -12800,6 +13034,7 @@ class MainWindow(QMainWindow):
     def _location_changed(self, pane: Pane) -> None:
         if pane.active:
             self.sidebar.select_path(pane.location)
+            self._sidebar_tags(pane)
             self._title_for(pane)
         self.update_actions()
 

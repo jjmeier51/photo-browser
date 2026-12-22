@@ -323,7 +323,9 @@ struct PNGMatchesView: View {
             DuplicateDetection.HashCache.shared.flush()
             return out.compactMap { $0 }
         }.value
-        let rawPairs = await Task.detached(priority: .userInitiated) { PNGMatching.pairs(candidates) }.value
+        let rawPairs = await Task.detached(priority: .userInitiated) {
+            PNGMatching.confirmed(PNGMatching.pairs(candidates), candidates)
+        }.value
         // Dismissals live on the main actor (Library) — filter here, then cluster (cheap).
         let pairs = rawPairs.filter { !library.areNotDuplicates(candidates[$0.a].url.path, candidates[$0.b].url.path) }
         let clusters = PNGMatching.cluster(count: candidates.count, pairs: pairs)
@@ -463,6 +465,26 @@ nonisolated enum PNGMatching {
             out.insert(.visual)
         }
         return out
+    }
+
+    /// The pairs with each look-alike looked at closely (`PerceptualHash.samePicture`): one that turns out to be
+    /// another photo (the same room, another pose) loses `.visual`, and a pair with no reason left is dropped. A
+    /// file that can't be decoded at that size keeps the hash's answer. Reads the files — run it off the main actor.
+    nonisolated static func confirmed(_ pairs: [Pair], _ items: [Candidate]) -> [Pair] {
+        var prints: [Int: [Float]?] = [:]
+        func fingerprintAt(_ i: Int) -> [Float]? {
+            if let got = prints[i] { return got }
+            let made = PerceptualHash.fingerprint(items[i].url)
+            prints[i] = .some(made)
+            return made
+        }
+        return pairs.compactMap { pair in
+            guard pair.reasons.contains(.visual), let a = fingerprintAt(pair.a), let b = fingerprintAt(pair.b) else { return pair }
+            if PerceptualHash.samePicture(a, b) { return pair }
+            var reasons = pair.reasons
+            reasons.remove(.visual)
+            return reasons.isEmpty ? nil : Pair(a: pair.a, b: pair.b, reasons: reasons)
+        }
     }
 
     /// Every matching pair among `items`. Only PNGs are pivots, so the work is PNGs × files, not
@@ -727,7 +749,9 @@ nonisolated enum PNGMatchScanCache {
 
     private static var directory: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = support.appendingPathComponent("pngMatchScans", isDirectory: true)
+        // "2": scans since look-alikes are confirmed closely (Dec 22) — an older remembered scan could hold a
+        // pair the close look turns down, so those aren't shown again
+        let dir = support.appendingPathComponent("pngMatchScans2", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

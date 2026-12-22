@@ -248,7 +248,14 @@ actions the app makes no network calls.
   `PaneModel.filterAcceptsRow` unless View ▸ Show Hidden Items; Library ▸ Hidden Items (`HIDDEN`) shows them again;
   renames carry it (§6cc). **Find Duplicates' fingerprints are in SQLite** (`HashCache`, `dhash.sqlite` in Application
   Support — never back in Caches), exact groups are shown before the look-alikes (`scan(early=)`), and the last look
-  is shown at once (`last_look`).
+  is shown at once (`last_look`, `LOOK_VERSION`). **A dHash match is only a candidate** (§6ce): the same picture is
+  confirmed at 32×32, evened out (`duplicates.fingerprint` / `same_picture`, ≥ 0.97 alike, ≤ 2 % apart) — always in
+  Find Duplicate PNGs (`Match.close`), at Strict / Normal in Find Duplicates (Loose = the hash alone); the iPhone's
+  Compare PNGs the same (`PerceptualHash.samePicture`, `PNGMatching.confirmed`) — keep the two in step.
+  **The sidebar's Tags follow the active pane's folder** (§6ce: `Sidebar.show_tags_for`, `TagStore.under`): a click
+  narrows the listing (`Pane.tag_filter` → `PaneModel.tag_hits`; several = all of them, or Matching: Any), kept going
+  into folders inside, cleared elsewhere; in a collection / search it's every tag and a click shows its files.
+  **Sort ▸ Video Length** (`"length"`: videos first by `facts()[0]` lengths, the order catching up as they're read).
   **Liquid Glass** (`mac/glass.py`, §6cd; Settings ▸ Look, `look/glass`, on by default): the sidebar an inset panel
   (`#SidebarGlass`), header tools in glass capsules (`Pane._glass_group` — put a new related tool button in its group),
   capsule buttons and search, a glass toast; imitated with gradients (Qt has no blur) — with it off, the old look exactly.

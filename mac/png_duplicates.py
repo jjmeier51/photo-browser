@@ -7,7 +7,10 @@ not deleted, and put back by Undo. No Qt here (png_duplicates_window.py is the w
 The rules are the iPhone's (`PNGMatching` in PNGMatchesView.swift — keep the two in step):
 
 - **Look alike**: the dHash (duplicates.dhash — the iPhone's `PerceptualHash`) within `MAX_DISTANCE` bits **and**
-  the two shapes within 1 % (`ASPECT`; an unknown shape never blocks).
+  the two shapes within 1 % (`ASPECT`; an unknown shape never blocks) **and, looked at closely, the same picture**
+  (duplicates.same_picture — the iPhone's `PerceptualHash.samePicture`): the hash alone had called two different
+  photos taken in the same spot "Same picture". A pair that can't be looked at closely (a RAW nothing here reads)
+  is listed but never ticked.
 - **Same name**: the names line up (`similar_names`): equal once the extension and "(1)" / "copy" are off, or
   one is the other plus "_" / "-" and a tag with a letter in it or at most two digits ("img_2225_402c6dbe",
   "img_2225_1"). A bare space is not a separator and a longer number is not a tag, so "Frame" and "Frame 97" stay
@@ -128,27 +131,38 @@ def raw_hash(path: str) -> tuple[int | None, bool]:
     """A RAW photo's dHash from its own preview: (hash or None, whether a None is only for now). Tried in turn:
     Pillow (a DNG, and others that are TIFFs inside, when the picture it opens isn't a postage stamp), the
     preview ExifTool finds inside it, macOS's `sips`."""
+    return _raw_read(path, D.dhash)
+
+
+def raw_fingerprint(path: str):
+    """A RAW photo's close-comparison fingerprint (duplicates.fingerprint), from its preview the same way."""
+    return _raw_read(path, D.fingerprint)[0]
+
+
+def _raw_read(path: str, read) -> tuple:
+    """`read` (a file or file-like → a value or None) of a RAW photo's own picture or preview — (value or None,
+    whether a None is only for now)."""
     try:
         from PIL import Image
         with Image.open(path) as im:
             big_enough = min(im.size) >= 96
         if big_enough:
-            h = D.dhash(path)
-            if h is not None:
-                return h, False
+            got = read(path)
+            if got is not None:
+                return got, False
     except Exception:  # noqa: BLE001 — not a file Pillow reads: the next way
         pass
     tool = _exiftool()
     if tool:
         for tag in ("-PreviewImage", "-JpgFromRaw", "-OtherImage", "-ThumbnailImage"):
             try:
-                got = subprocess.run([tool, "-b", tag, path], capture_output=True, timeout=30).stdout
+                raw = subprocess.run([tool, "-b", tag, path], capture_output=True, timeout=30).stdout
             except (OSError, subprocess.SubprocessError):
                 break
-            if len(got) > 2000:
-                h = D.dhash(io.BytesIO(got))
-                if h is not None:
-                    return h, False
+            if len(raw) > 2000:
+                got = read(io.BytesIO(raw))
+                if got is not None:
+                    return got, False
     if sys.platform == "darwin" and shutil.which("sips"):
         with tempfile.TemporaryDirectory(prefix="pb-raw-") as tmp:
             out = os.path.join(tmp, "preview.jpg")
@@ -158,10 +172,14 @@ def raw_hash(path: str) -> tuple[int | None, bool]:
             except (OSError, subprocess.SubprocessError):
                 return None, True
             if os.path.exists(out):
-                h = D.dhash(out)
-                if h is not None:
-                    return h, False
+                got = read(out)
+                if got is not None:
+                    return got, False
     return None, False
+
+
+def fingerprint_of(path: str):
+    return raw_fingerprint(path) if os.path.splitext(path)[1].lower() in RAW_EXT else D.fingerprint(path)
 
 
 def hash_of(path: str, cache: D.HashCache) -> int | None:
@@ -178,6 +196,7 @@ class Match:
     name: bool                                 # the names line up
     look: bool                                 # the pictures look alike
     distance: int | None = None                # dHash bits apart from the best match (None: couldn't be compared)
+    close: bool | None = None                  # looked at closely and the same picture (None: couldn't be read so)
     png_pixels: tuple[int, int] = (0, 0)
     original_pixels: tuple[int, int] = (0, 0)  # the best match's
     sizes: dict[str, int] = field(default_factory=dict)
@@ -191,12 +210,14 @@ class Match:
 
     @property
     def sure(self) -> bool:
-        return self.look and not self.larger
+        return self.look and self.close is True and not self.larger
 
     @property
     def why(self) -> str:
         if self.look and self.larger:
             return "Larger than the photo — an upscale?"
+        if self.look and self.close is None:
+            return "Looks alike (couldn't be compared closely)"
         if self.look and self.name:
             return "Same name, same picture"
         if self.look:
@@ -295,6 +316,7 @@ def scan(folder: str | list[str], recursive: bool = False, not_dupes: D.NotDupli
     cache.save()
     say("Matching", 0, 0)
     found: list[Match] = []
+    fine = D.Fingerprints()                    # look-alikes by the hash are looked at closely (duplicates.py notes)
     for pngs, originals in work:
         keys = {p: name_key(os.path.basename(p)) for p in pngs + originals}
         for png in pngs:
@@ -303,16 +325,24 @@ def scan(folder: str | list[str], recursive: bool = False, not_dupes: D.NotDupli
                 named = similar_names(keys[png], keys[o])
                 d = D.distance(hashes[png], hashes[o]) if png in hashes and o in hashes else None
                 look = d is not None and d <= MAX_DISTANCE and aspect_agrees(_aspect(pixels[png]), _aspect(pixels[o]))
+                close = None
+                if look:
+                    if stop.is_set():
+                        return []
+                    close = fine.same(png, o, fingerprint_of)
+                    if close is False:         # alike as a sketch, another photo up close (same room, other pose)
+                        look = False
                 if not (named or look):
                     continue
                 if not_dupes is not None and not_dupes.all_dismissed([png, o]):
                     continue
-                scored.append((not look, 99 if d is None else d, not named, o, named, look, d))
+                scored.append((not look, close is not True, 99 if d is None else d, not named, o, named, look, d,
+                               close))
             if not scored:
                 continue
-            scored.sort(key=lambda t: t[:4])
+            scored.sort(key=lambda t: t[:5])
             best = scored[0]
-            paths = [png] + [t[3] for t in scored]
+            paths = [png] + [t[4] for t in scored]
             sizes, stamps = {}, {}
             for p in paths:
                 try:
@@ -320,8 +350,9 @@ def scan(folder: str | list[str], recursive: bool = False, not_dupes: D.NotDupli
                     sizes[p], stamps[p] = st.st_size, (st.st_size, st.st_mtime_ns)
                 except OSError:
                     pass
-            found.append(Match(png, [t[3] for t in scored], any(t[4] for t in scored), best[5], best[6],
-                               pixels.get(png, (0, 0)), pixels.get(best[3], (0, 0)), sizes, stamps))
+            found.append(Match(png, [t[4] for t in scored], any(t[5] for t in scored), best[6], best[7],
+                               best[8] if best[6] else None, pixels.get(png, (0, 0)), pixels.get(best[4], (0, 0)),
+                               sizes, stamps))
     found.sort(key=lambda m: (not m.sure, not m.look, os.path.dirname(m.png).lower(),
                               rename_tools.natural_key(os.path.basename(m.png))))
     return found

@@ -192,6 +192,77 @@ def _dhash(path) -> tuple[int | None, bool]:
     return h, False
 
 
+# ----------------------------------------------------------------------------- the same picture, looked at closely
+
+# The dHash is a 9×8 sketch, and two different photos taken from the same spot — the same door, the same room, the
+# person in another pose or outfit — can sketch alike (Dec 22: "IMG_8999.png ↔ IMG_2221.HEIC, Same picture" were two
+# different photos, 8 bits apart). So a look-alike by the hash is only a candidate: the two are then compared at
+# 32×32, each made even in brightness and contrast first (z-scored), and must agree almost cell for cell. Measured
+# on that pair and on copies made from a photo (half size, gamma 0.8, brighter and flatter, warmer, JPEG quality 40,
+# cropped 1 %): the pair 0.91 alike with 6.7 % of cells clearly apart (the next nearest 0.73 / 22 %); every copy
+# ≥ 0.99 with ≤ 0.1 % apart. The iPhone's `PerceptualHash.samePicture` does the same steps — keep them in step.
+FINE_SIDE = 32
+FINE_ALIKE = 0.97          # the least correlation of the two evened-out 32×32 pictures
+FINE_APART = 0.02          # the most of their cells that may differ by more than FINE_CELL
+FINE_CELL = 0.8            # (in standard deviations)
+
+
+def fingerprint(path):
+    """The picture at FINE_SIDE × FINE_SIDE, grey, upright, evened out (mean 0, spread 1) — a numpy array, or None
+    when it can't be read. `path` is a file or a file-like object (a RAW's preview)."""
+    from PIL import Image, ImageOps
+    try:
+        import numpy as np
+        import batch_crop  # noqa: F401 — registers HEIC with Pillow, when it can
+    except ImportError:
+        return None
+    try:
+        with Image.open(path) as im:
+            try:
+                im.draft("L", (FINE_SIDE * 4, FINE_SIDE * 4))
+            except Exception:  # noqa: BLE001 — draft is only a speed-up
+                pass
+            im = ImageOps.exif_transpose(im).convert("L")
+            im.thumbnail((FINE_SIDE * 4, FINE_SIDE * 4), Image.Resampling.BILINEAR)
+            a = np.asarray(im.resize((FINE_SIDE, FINE_SIDE), Image.Resampling.BILINEAR), dtype=np.float32)
+    except Exception:  # noqa: BLE001 — a picture that can't be read can't be compared
+        return None
+    return (a - a.mean()) / max(float(a.std()), 1.0)
+
+
+def same_picture(a, b) -> bool:
+    """Whether two fingerprints are the same picture (any size, brightness or colour; not another shot)."""
+    import numpy as np
+    alike = float((a * b).mean())
+    apart = float((np.abs(a - b) > FINE_CELL).mean())
+    return alike >= FINE_ALIKE and apart <= FINE_APART
+
+
+class Fingerprints:
+    """Fingerprints made as they're asked for, kept for one look (thread-safe). `how(path)` reads a file Pillow
+    can't (a RAW, through its preview)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.got: dict[str, object] = {}
+
+    def get(self, path: str, how: Callable | None = None):
+        with self.lock:
+            if path in self.got:
+                return self.got[path]
+        fp = (how or fingerprint)(path)
+        with self.lock:
+            self.got[path] = fp
+        return fp
+
+    def same(self, a: str, b: str, how: Callable | None = None) -> bool | None:
+        """True / False, or None when either couldn't be read."""
+        fa, fb = self.get(a, how), self.get(b, how)
+        if fa is None or fb is None:
+            return None
+        return same_picture(fa, fb)
+
+
 CACHE_MOST = 1_000_000                             # rows kept; a big library is a few hundred thousand photos
 DB = SUPPORT / "dhash.sqlite"
 
@@ -465,8 +536,10 @@ def _dims(path: str) -> tuple[int, int]:
         return 0, 0
 
 
-def similar_clusters(hashes: dict[str, int], threshold: int = THRESHOLD) -> list[list[str]]:
-    """Union-find over the pairs within `threshold` bits, compared only where a band agrees."""
+def similar_clusters(hashes: dict[str, int], threshold: int = THRESHOLD,
+                     confirm: Callable[[str, str], bool | None] | None = None) -> list[list[str]]:
+    """Union-find over the pairs within `threshold` bits, compared only where a band agrees — and, with `confirm`,
+    only the pairs it doesn't turn down (`Fingerprints.same`: a pair it can't read stays, as before)."""
     paths = list(hashes)
     parent = list(range(len(paths)))
 
@@ -502,11 +575,14 @@ def similar_clusters(hashes: dict[str, int], threshold: int = THRESHOLD) -> list
             for x in range(len(members) - 1):
                 near = np.nonzero(count(vals[x + 1:] ^ vals[x]) <= threshold)[0]
                 for k in near:
-                    parent[find(members[x])] = find(members[x + 1 + int(k)])
+                    j = members[x + 1 + int(k)]
+                    if confirm is None or confirm(paths[members[x]], paths[j]) is not False:
+                        parent[find(members[x])] = find(j)
             continue
         for x, i in enumerate(members):
             for j in members[x + 1:]:
-                if distance(hashes[paths[i]], hashes[paths[j]]) <= threshold:
+                if distance(hashes[paths[i]], hashes[paths[j]]) <= threshold and \
+                        (confirm is None or confirm(paths[i], paths[j]) is not False):
                     parent[find(i)] = find(j)
     clusters: dict[int, list[str]] = {}
     for i, p in enumerate(paths):
@@ -646,7 +722,10 @@ def scan(folder: str | list[str], recursive: bool = False, exclude_frames: bool 
 
     for ps in exact.values():
         add(ps, "exact")
-    for ps in similar_clusters(hashes, threshold):
+    # Strict and Normal mean the same picture (any size or tone), looked at closely; Loose keeps every look-alike
+    # (other shots of a scene, crops, edits) by the hash alone
+    fine = Fingerprints() if threshold <= THRESHOLD else None
+    for ps in similar_clusters(hashes, threshold, fine.same if fine is not None else None):
         add(ps, "similar")
     for ps in by_name.values():
         if named_as_copies([os.path.basename(p) for p in ps]):
@@ -657,6 +736,7 @@ def scan(folder: str | list[str], recursive: bool = False, exclude_frames: bool 
 
 LAST = SUPPORT / "duplicates-last.json"
 LAST_MOST = 12                                     # looks kept (one per folder set and options)
+LOOK_VERSION = 2                                   # 2: look-alikes confirmed closely (Dec 22)
 
 
 def _last_key(folders: list[str], options: dict) -> str:
@@ -671,7 +751,7 @@ def keep_last(folders: list[str], options: dict, groups: list[Group]) -> None:
         doc, _how = net_fetch.load_json(LAST)
         looks = doc.get("looks") if isinstance(doc.get("looks"), dict) else {}
         looks[_last_key(folders, options)] = {
-            "at": time.time(),
+            "at": time.time(), "v": LOOK_VERSION,
             "groups": [{"kind": g.kind, "paths": g.paths, "size": g.size, "width": g.width, "height": g.height,
                         "identical": g.identical, "spread": g.spread, "stamps": g.stamps} for g in groups[:5000]]}
         if len(looks) > LAST_MOST:
@@ -692,8 +772,8 @@ def last_look(folders: list[str], options: dict) -> tuple[float, list[Group]] | 
         import net_fetch
         doc, _how = net_fetch.load_json(LAST)
         got = (doc.get("looks") or {}).get(_last_key(folders, options))
-        if not isinstance(got, dict):
-            return None
+        if not isinstance(got, dict) or int(got.get("v") or 0) < LOOK_VERSION:
+            return None                            # (a look made by rules since changed isn't shown)
         out: list[Group] = []
         for raw in got.get("groups") or []:
             g = Group(str(raw["kind"]), list(raw["paths"]), int(raw.get("size") or 0), int(raw.get("width") or 0),

@@ -8639,6 +8639,53 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
 
+### 6ce. Different photos called the same; the sidebar's Tags follow the folder; sort by video length (Dec 22)
+
+"The Find Duplicates functionality isn't working — IMG_8999.png ↔ IMG_2221.HEIC, 'Same picture': two different
+photos that look different." · "Navigating into a subfolder, the Tags on the left should show that folder's tags;
+clicking one narrows to what has it, and several can be chosen." · "In the folder filters, sort videos by length."
+
+**The same picture, looked at closely** (`duplicates.fingerprint` / `same_picture` / `Fingerprints`, both apps). The
+look-alike test was the 64-bit dHash alone: a 9×8 grey sketch. Two photos taken from the same spot — the same white
+door, the person in another outfit or pose — sketch alike (the screenshot's pair measured 8 bits apart from its
+thumbnails; ≤ 7 at full size). Now a hash match is a candidate, then both pictures are drawn at 32×32 grey, each
+evened out (mean 0, spread 1 — so size, brightness, contrast, colour and an HDR tone-map don't count), and must
+correlate ≥ 0.97 with ≤ 2 % of cells more than 0.8 apart. Measured on the three photos cut from the screenshot and
+on copies of each (half size, gamma 0.8, brighter + flatter, warmer, JPEG 40, 1 % crop): the false pair 0.91 / 6.7 %,
+the others 0.73 / 22 %; every copy ≥ 0.99 / ≤ 0.1 % — a wide margin both ways.
+- **Find Duplicate PNGs**: every look-alike is confirmed (`png_duplicates.scan`; a RAW through its preview —
+  `raw_fingerprint`, the same three ways as `raw_hash`); one turned down is "Same name, different picture" if the
+  names line up, else not listed; one that can't be looked at closely is listed but never ticked
+  (`Match.close`, "Looks alike (couldn't be compared closely)"). The iPhone's Compare PNGs does the same
+  (`PerceptualHash.fingerprint` / `samePicture`, `PNGMatching.confirmed`; its remembered scans moved to
+  `pngMatchScans2` so an old scan's bad pair isn't shown again) — **keep the numbers and steps in step**.
+- **Find Duplicates' Visually similar**: at **Strict and Normal** a pair joins a group only when confirmed
+  (`similar_clusters(…, confirm=)`); **Loose** stays the hash alone — other shots of a scene, crops and edits, for
+  whoever wants them. Last looks made before are not shown (`LOOK_VERSION`).
+
+**The sidebar's Tags follow the folder** (`Sidebar.show_tags_for` / `_fill_folder_tags`, `Pane.tag_filter`). While
+the active pane shows a folder, the section is "Tags in <folder>": every tag on anything in it or in the folders
+inside, with how many items carry it — read from the tag file alone (`TagStore.under`: a prefix match on its keys,
+no file opened), so it follows each folder change at once. A click narrows the listing (`FILTER_ROLE` "tag" →
+`Pane.toggle_tag_filter`): the files carrying the tag and every folder holding one (`_apply_tag_filter` →
+`PaneModel.tag_hits`); more tags narrow further — a file must carry them all, or any with **Matching: Any Tag** (a row
+once two are chosen; right-click too) — **Show Everything** clears; a chosen tag is ticked and bold, and clicked again
+it's off. The chosen tags are a chip (`active_filters`, "#beach + #sunset"), in the status line and Clear Filters.
+They stay while going into folders inside (the narrowed view continues) and go when going anywhere else
+(`_tag_filter_follow`). In a collection or a search the section is every tag again and a click shows its files, as
+before; right-click a folder's tag ▸ Show Every File Tagged … Everywhere for that. Files dropped on a tag still get it.
+
+**Sort ▸ Video Length** (`SORT_KEYS` "length", `PaneModel._make_key`): videos first, by how long they run (either
+way), then the other files by name; folders on top as always. Lengths are the tiles' own (`facts()[0]`, kept between
+launches); one not read yet sorts as unknown and the order catches up when it's in (`lengths_waiting`,
+`PaneModel.lengths_in` on the facts' `ready`).
+
+Tested: the duplicates on the screenshot's three photos (no match left; the true copy found and ticked; Find
+Duplicates Normal grouping only the copies, Loose still the near shot); the tags in a real window offscreen (Tags in
+Trip with counts; beach → the beach file and the folder holding one; + sunset → only the file with both; Any → either;
+into a folder inside → kept; elsewhere → cleared; on and off again → everything); Video Length 9 s / 5 s / 2 s then
+the photo, and reversed. The iPhone's Swift is not compiled here.
+
 ## 14. iPhone app — UI/UX, look, performance and usability: research, audit, and what was done (Dec 6, 2026)
 
 **Asked for:** "Do deep research on how to improve the UI/UX, look and feel, performance, and usability of the iOS
