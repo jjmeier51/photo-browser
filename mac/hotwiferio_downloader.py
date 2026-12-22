@@ -59,8 +59,8 @@ from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal  # noqa: E40
 from PySide6.QtGui import QIcon, QPixmap  # noqa: E402
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QDialog, QDialogButtonBox,  # noqa: E402
                                QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QSplitter,
-                               QVBoxLayout, QWidget)
+                               QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
+                               QSplitter, QVBoxLayout, QWidget)
 from PySide6.QtWebEngineCore import (QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile,  # noqa: E402
                                      QWebEngineScript)
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
@@ -433,8 +433,13 @@ class HotWifeRioWindow(QMainWindow):
         self.report_btn.clicked.connect(self.save_report)
         self.folder_btn = QPushButton("Show Folder")
         self.folder_btn.clicked.connect(self._show_folder)
+        self.undate_btn = QPushButton("Remove Dates from Names…")
+        self.undate_btn.setToolTip("Folders an earlier version named “<date> <Title>” (and their videos) renamed to the "
+                                   "title alone — tags, labels and covers kept; you see every change first")
+        self.undate_btn.clicked.connect(self.undate_names)
         lrow.addWidget(self.report_btn)
         lrow.addStretch(1)
+        lrow.addWidget(self.undate_btn)
         lrow.addWidget(self.folder_btn)
         sv.addLayout(lrow)
         split.addWidget(side)
@@ -704,8 +709,109 @@ class HotWifeRioWindow(QMainWindow):
             if it.data(KEY + 2) == url:
                 it.setIcon(icon)
 
+    # ------------------------------------------------------------------ dates out of earlier names (Dec 22)
+    def _undate_plan(self) -> tuple[list, list[tuple[str, str]], list[str]]:
+        """(the renames, (record key, new folder) for the record, what can't be renamed and why) — every update
+        folder of the record named "<date> <Title>" by an earlier version, and the files in it named the same way."""
+        dated = re.compile(r"^\d{4}-\d{2}-\d{2} (.+)$")
+        import rename_tools
+        plan, moves, skipped = [], [], []
+        taken: set[str] = set()
+        for key, e in (self.record.data.get("updates") or {}).items():
+            old = e.get("folder") or ""
+            m = dated.match(os.path.basename(old.rstrip(os.sep))) if old else None
+            if not m or not os.path.isdir(old):
+                continue
+            new = os.path.join(os.path.dirname(old.rstrip(os.sep)), m.group(1))
+            if os.path.lexists(new) or new.casefold() in taken:
+                skipped.append(f"{os.path.basename(old)} — “{m.group(1)}” is already taken")
+                continue
+            taken.add(new.casefold())
+            try:
+                names = sorted(os.listdir(old))
+            except OSError:
+                names = []
+            for name in names:                             # its files named "<date> <Title>…" first (inside the
+                fm = dated.match(name)                     # folder as it is now), then the folder itself
+                if fm and fm.group(1).casefold().startswith(m.group(1).casefold()) and fm.group(1) not in names:
+                    plan.append(rename_tools.Rename(os.path.join(old, name), os.path.join(old, fm.group(1)), False))
+            plan.append(rename_tools.Rename(old, new, True))
+            moves.append((key, new))
+        return plan, moves, skipped
+
+    def undate_names(self) -> None:
+        if self.running:
+            return
+        self.record = H.Record(self.folder)
+        plan, moves, skipped = self._undate_plan()
+        if not plan:
+            self._say("No folder names with a date in front." + (" (" + "; ".join(skipped[:3]) + ")" if skipped else ""))
+            self._buttons()
+            return
+        folders = [r for r in plan if r.is_dir]
+        lines = [f"{os.path.basename(r.old)}  →  {os.path.basename(r.new)}" for r in folders[:12]]
+        more = len(folders) - len(lines)
+        box = QMessageBox(self)
+        box.setWindowTitle("Remove Dates from Names")
+        box.setText(f"Rename {len(folders):,} folder{'s' if len(folders) != 1 else ''} (and {len(plan) - len(folders):,} "
+                    "video" + ("s" if len(plan) - len(folders) != 1 else "") + " inside named the same way) to the title "
+                    "alone?")
+        box.setInformativeText("\n".join(lines) + (f"\n… and {more:,} more" if more > 0 else "") +
+                               ("\n\nLeft as they are: " + "; ".join(skipped[:5]) if skipped else "") +
+                               "\n\nTags, Favorites, covers and birthdays go with them, and the iPhone hears of it.")
+        box.setStandardButtons(QMessageBox.StandardButton.Cancel)
+        go = box.addButton("Rename", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        import rename_tools
+        self.running = True
+        self._buttons()
+        self._say(f"Renaming {len(folders):,} folder{'s' if len(folders) != 1 else ''}…")
+
+        def work() -> None:
+            emit = self.bridge.call.emit
+            try:
+                result = rename_tools.apply(plan, tags=self.tags)
+                done = {r.old for r in result.done}
+                with self._record_lock:
+                    updates = self.record.data.get("updates") or {}
+                    for key, new in moves:
+                        e = updates.get(key) or {}
+                        old = e.get("folder") or ""
+                        if old in done:
+                            e["folder"] = new
+                            e["files"] = [re.sub(r"^\d{4}-\d{2}-\d{2} ", "", n) for n in e.get("files") or []]
+                    try:
+                        self.record.save()
+                    except OSError as err:
+                        emit(self._log, f"  The record couldn't be saved: {err}")
+                renamed = sum(1 for r in result.done if r.is_dir)
+                emit(self._log, f"✓ {renamed:,} folder{'s' if renamed != 1 else ''} renamed without the date" +
+                     (f"; {len(result.failed):,} couldn't be: " + "; ".join(f"{os.path.basename(r.old)} ({why})"
+                                                                         for r, why in result.failed[:5])
+                      if result.failed else ""))
+                emit(lambda _x: (self.finished.emit(self.folder, [r.new for r in result.done if not r.is_dir]),
+                                 self.covered.emit(self.folder)), None)
+            except Exception as err:  # noqa: BLE001 — said; the window is never left "running"
+                emit(self._log, f"The renaming stopped: {err}")
+            finally:
+                emit(self._undated, None)
+
+        threading.Thread(target=work, daemon=True, name="hotwiferio-undate").start()
+
+    def _undated(self, _x) -> None:
+        self.running = False
+        self._say("Done — folders named by their titles.")
+        self._fill(force=True)
+
     def _buttons(self) -> None:
         idle = not self.running
+        if hasattr(self, "undate_btn"):
+            self.undate_btn.setVisible(any(
+                re.match(r"^\d{4}-\d{2}-\d{2} ", os.path.basename((e.get("folder") or "").rstrip(os.sep)))
+                for e in (self.record.data.get("updates") or {}).values()))
+            self.undate_btn.setEnabled(idle)
         picked = len(self.list.selectedItems())
         if self.blog:
             self.sel_btn.setText(f"Download {picked:,} Selected Photo{'s' if picked != 1 else ''}" if picked

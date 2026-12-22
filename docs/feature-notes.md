@@ -7627,6 +7627,13 @@ two updates of one title get " 2" (`_new_folder`). Folders an earlier version na
 and used (`folder_of` + the title check), and a video already in one under its dated name isn't fetched again
 (`_here_dated` — measured: a run over such a folder fetched the video twice before it). The leftovers check reads
 names with or without the date. Existing folders are not renamed by this.
+**Then "Rename existing folders"**: the window's **Remove Dates from Names…** (shown while the record holds a folder
+named "<date> <Title>"; `undate_names`, `_undate_plan`) lists every folder → its title alone — and the files inside
+named the same way ("<date> <Title>.mp4", "… - Part 1.mp4") — before anything changes; a name already taken is left
+and said. The renames go through `rename_tools.apply` (tags, labels, folder covers, birthdays, folder options, item
+covers follow; the renames journal tells the iPhone), and the record's `folder` / `files` are brought along. Tested:
+two folders and their videos renamed, a tagged video's tags and a folder's chosen cover kept, the one whose title was
+taken left as it was.
 
 
 
