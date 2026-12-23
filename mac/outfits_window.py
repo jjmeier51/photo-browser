@@ -14,6 +14,11 @@ Photos Only is the quick way in). While it looks the status says how far it is, 
 left; when it's done, how many a second and on what (the processor, or the Mac's graphics chip). A look that's
 stopped, or run again, reads nothing it has read before (`outfits.Kept`).
 
+**Leave Out…** (`outfits_leave.py`, `outfits.LeaveOut`, kept by folder on the Mac): subfolders a Find doesn't go
+into, single videos, videos longer than so many minutes (a concert film is four frames of nothing in particular),
+and videos dated outside a span of days. Also from a right-click on a result: Leave This Video / Its Folder Out
+of Finds. What's left out comes off the list at once and is said in the status after a Find.
+
 **What's tagged already isn't gone through again**: a file that carries an outfit's own tag ("Lover Bodysuit", …,
 "Reputation Tour") is left out of a Find — not read at all — unless **Already tagged too** is ticked; the status
 says how many were left out. Read from the real tags as Find starts (`outfits.settled`), so an Undo of the tagging
@@ -92,6 +97,8 @@ class OutfitsWindow(QMainWindow):
         #                                                       outfit → {path: answer}, as kept by folder
         self.kept: outfits.Kept | None = None
         self.left_out = 0                                      # already tagged, so not looked at in the last Find
+        self.leave = outfits.leave_out_of(folder)              # folders and videos the person passes over (kept)
+        self.passed_over: dict[str, int] = {}                  # videos the last Find passed over: {"long": n, "date": n}
         self._began, self._began_at = 0.0, 0                   # when the look's first count came, and what it was
         self._speed = ""                                       # the engine's own last word on how fast it went
         self.running = False                                   # (MainWindow.busy_windows: Quit asks)
@@ -104,6 +111,7 @@ class OutfitsWindow(QMainWindow):
         self._build()
         for key, fn in (("Y", lambda: self.decide(True)), ("N", lambda: self.decide(False)), ("U", lambda: self.decide(None))):
             QShortcut(QKeySequence(key), self, activated=fn)
+        self._show_leave()
         self._refresh()
 
     # ------------------------------------------------------------------ the window
@@ -133,7 +141,10 @@ class OutfitsWindow(QMainWindow):
         self.tagged_box = QCheckBox("Already tagged too")
         self.tagged_box.setToolTip("A photo or video that already carries an outfit's tag is left out of a Find.\n"
                                    "Tick this to go through all of them again.")
+        self.leave_btn = QPushButton("Leave Out…")
+        self.leave_btn.clicked.connect(self.choose_leave_out)
         top.addWidget(self.kinds_box)
+        top.addWidget(self.leave_btn)
         top.addWidget(self.tagged_box)
         top.addWidget(self.status, 1)
         v.addLayout(top)
@@ -168,6 +179,8 @@ class OutfitsWindow(QMainWindow):
         self.grid.currentItemChanged.connect(lambda item, _old: self._show_item(item))
         self.grid.itemSelectionChanged.connect(self._update_buttons)
         self.grid.itemDoubleClicked.connect(lambda _i: self.open_viewer())
+        self.grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.grid.customContextMenuRequested.connect(self._grid_menu)
         mv.addWidget(self.grid, 1)
         split.addWidget(mid)
 
@@ -230,8 +243,9 @@ class OutfitsWindow(QMainWindow):
         self.answers = {}
         self._saved = saved
         self.left_out = 0
+        self.passed_over = {}
         self._refresh()
-        threading.Thread(target=self._work, args=(self.kinds_box.currentData(), self._settled()), daemon=True,
+        threading.Thread(target=self._work, args=(self.kinds_box.currentData(), self._settled(), self.leave), daemon=True,
                          name="outfits").start()
 
     def _settled(self) -> set[str] | None:
@@ -249,7 +263,7 @@ class OutfitsWindow(QMainWindow):
     def _tell(self, what: str, value=None) -> None:
         self.bridge.told.emit(what, value)
 
-    def _work(self, videos: str, settled: set[str] | None = None) -> None:
+    def _work(self, videos: str, settled: set[str] | None = None, leave: outfits.LeaveOut | None = None) -> None:
         try:
             if not outfits.installed() or not __import__("faces").installed():
                 outfits.download(lambda t: self._tell("note", t), self.stop_flag.is_set)
@@ -267,7 +281,9 @@ class OutfitsWindow(QMainWindow):
             skip = (lambda p: outfits.same_file_key(p) in settled) if settled else None
             outfits.scan(self.folder, refs, self.kept, videos, taken=taken, found=found, stop=self.stop_flag.is_set,
                          progress=lambda d, t, n: self._tell("progress", (d, t, n)), note=lambda t: self._tell("note", t),
-                         skip=skip, left_out=lambda n: self._tell("left_out", n))
+                         skip=skip, left_out=lambda n: self._tell("left_out", n),
+                         leave=leave if leave is not None and leave.any() else None,
+                         passed_over=lambda d: self._tell("passed_over", d))
             if batch:
                 self._tell("found", list(batch))
             self._tell("done", None)
@@ -290,6 +306,8 @@ class OutfitsWindow(QMainWindow):
             self.status.setText(f"Looked at {done:,} of {total:,} — {n:,} found so far…" + self._time_left(done, total))
         elif what == "left_out":
             self.left_out = int(value)
+        elif what == "passed_over":
+            self.passed_over = dict(value)
         elif what == "found":
             for f in value:
                 self.findings[f.path] = f
@@ -320,10 +338,94 @@ class OutfitsWindow(QMainWindow):
                      "None of the bodysuits was found in this folder.")
                     + (f" {self.left_out:,} already tagged {'was' if self.left_out == 1 else 'were'} left out — tick "
                        "“Already tagged too” to go through them again." if self.left_out else "")
+                    + self._left_out_words()
                     + (" (stopped early)" if self.stop_flag.is_set() else "")
                     + (f" {self._speed}" if self._speed else "")
                     + (f" {self.learnt.count():,} of your earlier answers counted as references." if self.learnt.count() else ""))
             self._refresh()
+
+    def _left_out_words(self) -> str:
+        """" Left out by your choice: 2 folders, 3 videos, 14 videos over 20 min." — "" when nothing was."""
+        if not self.leave.any():
+            return ""
+        parts = []
+        if self.leave.folders:
+            parts.append(f"{len(self.leave.folders):,} folder{'' if len(self.leave.folders) == 1 else 's'}")
+        if self.leave.videos:
+            parts.append(f"{len(self.leave.videos):,} video{'' if len(self.leave.videos) == 1 else 's'}")
+        if self.passed_over.get("long"):
+            n = self.passed_over["long"]
+            parts.append(f"{n:,} video{'' if n == 1 else 's'} over {self.leave.longer:g} min")
+        if self.passed_over.get("date"):
+            n = self.passed_over["date"]
+            parts.append(f"{n:,} video{'' if n == 1 else 's'} by date")
+        return f" Left out by your choice: {', '.join(parts)}." if parts else ""
+
+    def _show_leave(self) -> None:
+        said = self.leave.summary()
+        self.leave_btn.setText("Leave Out… ✓" if said else "Leave Out…")
+        self.leave_btn.setToolTip(("Left out of a Find: " + said + ".\n" if said else "")
+                                  + "Subfolders and videos a Find passes over — single ones, long ones, or by date.")
+
+    def choose_leave_out(self) -> None:
+        if self.running:
+            return
+        import outfits_leave
+        dialog = outfits_leave.LeaveOutDialog(self.folder, self.leave, self.hooks.taken, self)
+        if dialog.exec() == dialog.DialogCode.Accepted:
+            self._set_leave(dialog.rules())
+
+    def _set_leave(self, rules: outfits.LeaveOut) -> None:
+        """The choices kept, and what's now left out taken off the list (the next Find won't bring it back)."""
+        self.leave = rules
+        outfits.keep_leave_out(self.folder, rules)
+        self._show_leave()
+        gone = [p for p in self.findings if self._left_out_now(p)]
+        for p in gone:
+            self.findings.pop(p, None)
+        if gone:
+            self._refresh()
+        self.status.setText(("Left out of the next Find: " + rules.summary() + "." if rules.any()
+                             else "Nothing is left out: a Find looks at everything.")
+                            + (f" {len(gone):,} taken off this list." if gone else ""))
+
+    def _left_out_now(self, path: str) -> bool:
+        """Is this file one the choices name outright — in a folder left out, or a video left out? (Length and
+        date are the next Find's to work out.)"""
+        rel = outfits.rel_key(path, self.folder)
+        return rel in self.leave.videos or any(rel.startswith(f + "/") for f in self.leave.folders)
+
+    def _grid_menu(self, pos) -> None:
+        item = self.grid.itemAt(pos)
+        f = self.findings.get(item.data(PATH)) if item is not None else None
+        if f is None or self.running:
+            return
+        from PySide6.QtWidgets import QMenu
+        chosen = [x.path for x in self.picked()] if item.isSelected() else [f.path]
+        videos = [p for p in chosen if os.path.splitext(p)[1].lower() in outfits.VIDEO_EXTS]
+        parent = outfits.rel_key(os.path.dirname(f.path), self.folder)
+        menu = QMenu(self)
+        one = menu.addAction(f"Leave {'This Video' if len(videos) == 1 else f'These {len(videos):,} Videos'} Out of Finds")
+        one.setEnabled(bool(videos))
+        its = menu.addAction(f"Leave Its Folder Out of Finds — “{os.path.basename(os.path.dirname(f.path))}”")
+        its.setEnabled(parent not in (".", ""))
+        menu.addSeparator()
+        more = menu.addAction("Leave Out…")
+        got = menu.exec(self.grid.viewport().mapToGlobal(pos))
+        if got is one:
+            self.leave_out_videos(videos)
+        elif got is its:
+            self.leave_out_folder(parent)
+        elif got is more:
+            self.choose_leave_out()
+
+    def leave_out_videos(self, paths: list[str]) -> None:
+        rules = outfits.LeaveOut(**{**self.leave.__dict__, "videos": sorted(
+            set(self.leave.videos) | {outfits.rel_key(p, self.folder) for p in paths})})
+        self._set_leave(rules)
+
+    def leave_out_folder(self, rel: str) -> None:
+        self._set_leave(outfits.LeaveOut(**{**self.leave.__dict__, "folders": sorted(set(self.leave.folders) | {rel})}))
 
     def _time_left(self, done: int, total: int) -> str:
         """" About 12 min left (9 a second)." — from how the look has gone so far; nothing in its first moments."""
@@ -581,6 +683,7 @@ class OutfitsWindow(QMainWindow):
         self.find_btn.setText("Find Again" if self.findings and idle else "Find")
         self.stop_btn.setVisible(self.running)
         self.kinds_box.setEnabled(idle)
+        self.leave_btn.setEnabled(idle)
         self.tagged_box.setEnabled(idle)
         n = len(self.picked())
         some = n > 0

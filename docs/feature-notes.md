@@ -9001,6 +9001,45 @@ model 401 (2.1 pictures a photo: the whole and its bodies), finding the bodies 1
 - What a second look costs was already nothing (`Kept`), a stopped look carries on where it stopped, and what's
   tagged is left out (§6cg-7) — so the long look is the first one only.
 
+**§6cg-9 — for the owner's Mac, and Leave Out… (Dec 25, later).** The Mac is a **Mac mini M1 (late 2020)**: 4 fast
+cores + 4 slow, an 8-core graphics chip, a Neural Engine, 16 GB. The asks: quicker on that Mac; leave out certain
+videos (some are hours long — the concert film); filter videos by length and date; leave out subfolders.
+- **Video frames at the next key frame** (`frame_export.frame_image(near=)`, `outfits.NEAR_FROM` 60 s): asking
+  ffmpeg for the exact moment makes it decode every frame from the key frame before — on a downloaded video,
+  whose key frames are 8–10 s apart, most of the cost. `-skip_frame nokey -ss T` decodes one. A 4K clip with
+  x264's usual key frames: 730 → 376 ms a frame here (1,168 two versions ago). Nothing comes when no key frame
+  follows the moment (the last stretch): then the exact frame, as before. Only for videos of a minute or more — a
+  short clip has one key frame and every try would fail first. **`-noaccurate_seek` was tried for "the key frame
+  before" and is slower than the exact seek on ffmpeg 6.1 (3.1 s against 0.8 s)** — don't.
+- **The graphics-chip trial tries the M1's two ways** (`_core_ml_sessions`): the graphics chip alone
+  (`CPUAndGPU`, first — quick to get ready) and everything (`ALL`, the Neural Engine too); of those that agree
+  with the processor and beat it, **the fastest**. In groups: when an onnxruntime refuses a group's options
+  (the kept-on-disk Core ML model, `ModelCacheDirectory`) the next group asks for less; once a group is
+  understood the later ones aren't tried. `TRIAL_PATIENCE` 300 s, and what has passed by then is used even if
+  the trial is still at it. The processor's copy of the model is let go when the chip is used. The verdict's key
+  gained a "|2" (the list changed). Still stand-ins only — 13 checks, all pass; **not run on the Mac**.
+- On the processor an M1 runs the model on its 4 fast cores (`cores`) and 4 files are made ready beside it; on
+  the chip, 7.
+- **Leave Out…** (`outfits.LeaveOut`, `outfits_leave.LeaveOutDialog`; kept by folder on the Mac in
+  `Outfits/leave-out.json`, paths relative to the folder looked at, composed):
+  - **Folders**: a tree of the subfolders, a tick each; unticked = not gone into (`files_under(leave=)` prunes the
+    walk — nothing inside is listed, let alone read).
+  - **Videos**: every video under the folder with its length and date, listed off the window's thread; lengths
+    kept (`Kept.length`, table `d`); the list opens longest first — the film is on top — and sorts by any
+    heading (cells sort by seconds / time, not words); a tick each; search by name or folder; Show: All / Left
+    Out / Looked At; each one left out says why (you chose · its folder · longer than N min · its date).
+  - **Two rules** that also cover videos added later: leave out videos longer than N minutes; only videos dated
+    from / up to a day (when it was taken, else the file's — `taken_of`). Applied by `by_the_clock` before a
+    Find starts (lengths read eight at a time; a video whose length can't be told is looked at).
+  - A right-click on a result: Leave This Video / Its Folder Out of Finds. What's left out comes off the list at
+    once; after a Find the status says what was ("Left out by your choice: 1 folder, 1 video, 1 video over 20
+    min…"). Nothing is touched on the drive.
+  - Why a long video is worth leaving out though it costs no more than a short one (four frames either way):
+    four frames of a three-hour film say nothing about it, and tagging the film as one outfit would be wrong.
+  - Tried: 12 engine checks (folders, folders inside folders, named videos, each rule, both, kept and read
+    back, a Find with all four) and 19 in the windows (the dialog's tree, list, sorting, search, reasons, round
+    trip, Look at Everything; the Find's status; both right-click actions).
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given

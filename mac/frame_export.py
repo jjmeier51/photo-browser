@@ -167,11 +167,15 @@ def frame_time(seconds: float) -> str:
     return f"{math.floor(max(0.0, seconds) * 1e6) / 1e6:.6f}"
 
 
-def frame_image(video: str, seconds: float, longest: int | None = None):
+def frame_image(video: str, seconds: float, longest: int | None = None, near: bool = False):
     """The frame of `video` at `seconds` as a Pillow RGB picture (standard range), or None. A worker thread, or a
     moment's wait: it runs the helper (AVFoundation) or ffmpeg once. With `longest`, a frame no bigger than that
     is all that's wanted (a look at the picture, not a saved frame): ffmpeg makes it small itself — a 4K frame
-    written whole as a PNG and read back costs far more than the frame — and is asked first."""
+    written whole as a PNG and read back costs far more than the frame — and is asked first. `near`: the next
+    key frame at or after the moment will do (`-skip_frame nokey`): one frame decoded instead of every frame from
+    the key frame before up to the moment — on a downloaded video, whose key frames are seconds apart, most of
+    the cost. Nothing comes when no key frame follows (a moment in the last stretch): then the exact frame.
+    (`-noaccurate_seek` was tried for "the key frame before": slower than the exact seek on ffmpeg 6.1.)"""
     from PIL import Image
     tmp = Path(tempfile.mkdtemp(prefix="photo-browser-frame-"))
     out = tmp / "frame.png"
@@ -181,13 +185,17 @@ def frame_image(video: str, seconds: float, longest: int | None = None):
             small = (f"scale=w='if(gte(iw,ih),min({longest},iw),-2)':h='if(gte(iw,ih),-2,min({longest},ih))'"
                      ":flags=bilinear")
             chain = ",".join([*_ffmpeg_filters(video, True), small, "format=rgb24"])
-            try:
-                r = subprocess.run([ff, "-y", "-v", "error", "-ss", frame_time(seconds), "-i", video,
-                                    "-frames:v", "1", "-vf", chain, "-compression_level", "1", str(out)],
-                                   capture_output=True, timeout=120)
-                ok = r.returncode == 0 and out.is_file() and out.stat().st_size > 0
-            except (OSError, subprocess.SubprocessError):
-                ok = False
+            for key_frames_only in ([True, False] if near else [False]):
+                try:
+                    r = subprocess.run([ff, "-y", "-v", "error", *(["-skip_frame", "nokey"] if key_frames_only else []),
+                                        "-ss", frame_time(seconds), "-i", video, "-an", "-sn",
+                                        "-frames:v", "1", "-vf", chain, "-compression_level", "1", str(out)],
+                                       capture_output=True, timeout=120)
+                    ok = r.returncode == 0 and out.is_file() and out.stat().st_size > 0
+                except (OSError, subprocess.SubprocessError):
+                    ok = False
+                if ok:
+                    break
         helper = None if ok else video_tools.helper()
         if helper:
             try:

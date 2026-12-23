@@ -88,6 +88,8 @@ NO_BODY = 0.79                             # a photo with no body found goes by 
 #                                            (under SURE on purpose: a dark silhouette from another set read 0.96 — §6cg-6)
 SURE, LIKELY, CHECK = 0.80, 0.60, 0.35
 FRAMES = 4                                 # of a video, evenly spread
+NEAR_FROM = 60.0                           # s: a video this long has its frames taken at the next key frame (quicker —
+#                                            `frame_export.frame_image(near=)`); a short one's moments are exact
 OTHER = "other"
 
 
@@ -206,7 +208,7 @@ SKIP_BODIES = 0.004                        # a whole picture reading under this 
 CORE_ML_BATCH = 8                          # Core ML wants a fixed number: short batches are filled out
 AGREE = 0.995                              # Core ML's numbers must be this like the processor's, picture by picture…
 FASTER = 0.8                               # …and take at most this much of its time, or the processor is used
-TRIAL_PATIENCE = 180.0                     # seconds to wait for Core ML to get the model ready before giving up
+TRIAL_PATIENCE = 300.0                     # seconds to wait for Core ML to get the model ready before giving up
 
 
 def cores() -> tuple[int, int]:
@@ -277,16 +279,17 @@ class Engine:
         return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 
-def _core_ml_sessions():
-    """Ways of asking Core ML for the model, the best first — an onnxruntime that doesn't know an option refuses
-    it, and the next is tried."""
+def _core_ml_sessions() -> list[list]:
+    """Ways of asking Core ML for the model, in groups, the best group first: an onnxruntime that doesn't know an
+    option refuses it, and the next group (asking for less) is tried. Within a group, the Mac's graphics chip
+    alone and then everything it has (on an Apple chip, the Neural Engine too) — whichever turns out faster."""
     import onnxruntime as ort
     if sys.platform != "darwin" or "CoreMLExecutionProvider" not in ort.get_available_providers():
-        return
+        return []
     cache = folder() / "coreml"
-    for options in ({"ModelFormat": "MLProgram", "MLComputeUnits": "ALL", "ModelCacheDirectory": str(cache)},
-                    {"ModelFormat": "MLProgram", "MLComputeUnits": "ALL"}, {}):
-        def make(options=options):
+
+    def maker(options: dict):
+        def make():
             if "ModelCacheDirectory" in options:
                 cache.mkdir(parents=True, exist_ok=True)
             opts = ort.SessionOptions()
@@ -294,7 +297,11 @@ def _core_ml_sessions():
             opts.add_free_dimension_override_by_name("batch_size", CORE_ML_BATCH)   # Core ML: fixed shapes only
             return ort.InferenceSession(str(_model_path()), opts,
                                         providers=[("CoreMLExecutionProvider", options), "CPUExecutionProvider"])
-        yield make
+        return make
+    kept = {"ModelCacheDirectory": str(cache)}                                  # (made ready once, not at every Find)
+    return [[maker({"ModelFormat": "MLProgram", "MLComputeUnits": units, **kept}) for units in ("CPUAndGPU", "ALL")],
+            [maker({"ModelFormat": "MLProgram", "MLComputeUnits": units}) for units in ("CPUAndGPU", "ALL")],
+            [maker({})]]
 
 
 def _trial_pictures() -> np.ndarray:
@@ -312,19 +319,22 @@ def _choice_file() -> Path:
 def choose(candidates=None, note: Callable[[str], None] = lambda _t: None, patience: float = TRIAL_PATIENCE) -> Engine:
     """The engine to use. Core ML is used only after a trial on this Mac: the same eight pictures through both, its
     numbers as good as the same (`AGREE` — the references were made on the processor) and its time well under
-    (`FASTER`). The verdict is kept (by onnxruntime's version), so the trial is run once. A trial that never came
-    back — the app quit or crashed in the middle of it — isn't tried again."""
-    cpu = Engine(session())
+    (`FASTER`); of the ways that pass, the fastest. The verdict is kept (by onnxruntime's version), so the trial
+    is run once. A trial that never came back — the app quit or crashed in the middle of it — isn't tried again.
+    `candidates`: groups of session makers (a plain list = each its own group)."""
+    global _session
     if os.environ.get("PHOTO_BROWSER_OUTFIT_CPU"):
-        return cpu
+        return Engine(session())
     try:
         import onnxruntime as ort
-        version = f"{ort.__version__}|{VERSION}"
+        version = f"{ort.__version__}|{VERSION}|2"
     except ImportError:
-        return cpu
-    makers = list(_core_ml_sessions() if candidates is None else candidates)
+        return Engine(session())
+    groups = _core_ml_sessions() if candidates is None else [g if isinstance(g, list) else [g] for g in candidates]
+    makers = [m for g in groups for m in g]
     if not makers:
-        return cpu
+        return Engine(session())
+    name = "the Mac's graphics chip"
     path = _choice_file()
     try:
         kept = json.loads(path.read_text())
@@ -334,14 +344,14 @@ def choose(candidates=None, note: Callable[[str], None] = lambda _t: None, patie
         which = kept.get("use")
         if which == "trying":
             note("The Mac's graphics chip wasn't tried again: the last trial never finished.")
-            return cpu
+            return Engine(session())
         if isinstance(which, int) and 0 <= which < len(makers):
             try:
-                return Engine(makers[which](), "the Mac's graphics chip", CORE_ML_BATCH)
+                return Engine(makers[which](), name, CORE_ML_BATCH)
             except Exception:  # noqa: BLE001 — it worked before and doesn't now: the processor
-                return cpu
+                return Engine(session())
         if which == "cpu":
-            return cpu
+            return Engine(session())
 
     def keep(use) -> None:
         try:
@@ -350,40 +360,51 @@ def choose(candidates=None, note: Callable[[str], None] = lambda _t: None, patie
         except OSError:
             pass
 
-    note("Trying the Mac's graphics chip for speed (once)…")
+    note("Trying the Mac's graphics chip for speed (once — it can take a few minutes)…")
     keep("trying")
+    cpu = Engine(session())
     x = _trial_pictures()
     cpu.run(x)
     began = time.perf_counter()
     want = cpu.run(x)
     cpu_time = time.perf_counter() - began
-    verdict: dict = {}
+    best: dict = {}
 
     def trial() -> None:
-        for i, make in enumerate(makers):
-            try:
-                e = Engine(make(), "the Mac's graphics chip", CORE_ML_BATCH)
-                e.run(x)                                                        # the first run readies it
-                began = time.perf_counter()
-                got = e.run(x)
-                took = time.perf_counter() - began
-            except Exception:  # noqa: BLE001 — this way isn't to be had: the next
-                continue
-            if float((got * want).sum(axis=1).min()) >= AGREE and took <= FASTER * cpu_time:
-                verdict.update(use=i, engine=e, took=took)
-                return
+        at = 0
+        for group in groups:
+            made_one = False
+            for make in group:
+                i, at = at, at + 1
+                try:
+                    e = Engine(make(), name, CORE_ML_BATCH)
+                    made_one = True
+                    e.run(x)                                                    # the first run readies it
+                    began = time.perf_counter()
+                    got = e.run(x)
+                    took = time.perf_counter() - began
+                except Exception:  # noqa: BLE001 — this way isn't to be had: the next
+                    continue
+                if float((got * want).sum(axis=1).min()) >= AGREE and took <= FASTER * cpu_time \
+                        and took < best.get("took", 1e9):
+                    best.update(use=i, engine=e, took=took)
+            if made_one:                                                        # this onnxruntime knows these options:
+                return                                                          # the groups after only ask for less
 
     worker = threading.Thread(target=trial, daemon=True, name="outfits-core-ml")
     worker.start()
     worker.join(patience)
-    if worker.is_alive() or "engine" not in verdict:
+    got = dict(best)                                                            # (what has passed so far, if it's still at it)
+    if "engine" not in got:
         keep("cpu")
         note("The processor is used: the graphics chip was no faster, or not to be had." if not worker.is_alive()
              else "The processor is used: the graphics chip took too long to get ready.")
         return cpu
-    keep(verdict["use"])
-    note(f"Using the Mac's graphics chip — {cpu_time / max(verdict['took'], 1e-6):.1f} times the processor's speed.")
-    return verdict["engine"]
+    keep(got["use"])
+    note(f"Using the Mac's graphics chip — {cpu_time / max(got['took'], 1e-6):.1f} times the processor's speed.")
+    with _session_lock:
+        _session = None                                                         # the processor's copy isn't needed now
+    return got["engine"]
 
 
 _engine: Engine | None = None
@@ -485,6 +506,7 @@ class Kept:
         self.lock = threading.Lock()
         with self.lock:
             self.db.execute("CREATE TABLE IF NOT EXISTS f (path TEXT PRIMARY KEY, stamp TEXT, doc BLOB)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS d (path TEXT PRIMARY KEY, stamp TEXT, seconds REAL)")
             self.db.commit()
         self.pending = 0
 
@@ -530,6 +552,30 @@ class Kept:
         with self.lock:
             self.db.commit()
             self.pending = 0
+
+    def length(self, path: str) -> float | None:
+        """A video's length in seconds — read once and kept while the file is the same; None when it can't be told."""
+        try:
+            stamp = self.stamp(path)
+        except OSError:
+            return None
+        with self.lock:
+            row = self.db.execute("SELECT stamp, seconds FROM d WHERE path = ?", (path,)).fetchone()
+        if row and row[0] == stamp:
+            return row[1] if row[1] and row[1] > 0 else None
+        seconds = video_length(path)
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO d (path, stamp, seconds) VALUES (?, ?, ?)", (path, stamp, seconds or 0))
+            self.pending += 1
+        return seconds
+
+
+def video_length(path: str) -> float | None:
+    try:
+        import media_info
+        return media_info.video_duration(path)
+    except Exception:  # noqa: BLE001 — a video that can't be read has no length to go by
+        return None
 
 
 # ----------------------------------------------------------------------------- references
@@ -797,7 +843,7 @@ def frames_of(video: str, stop: Callable[[], bool] = lambda: False) -> list:
     for t in moments:
         if stop():
             return []
-        im = frame_export.frame_image(video, t, longest=DECODE)
+        im = frame_export.frame_image(video, t, longest=DECODE, near=length >= NEAR_FROM)
         if im is not None:
             im.thumbnail((DECODE, DECODE))
             out.append(im)
@@ -879,19 +925,157 @@ def settled(tagged: Iterable[tuple[str, list[str]]], turned_down: dict[str, Iter
 KINDS = ("both", "photos", "videos")
 
 
-def files_under(root: str, videos: bool | str = True, stop: Callable[[], bool] = lambda: False) -> list[str]:
-    """The photos and videos under `root`. `videos`: "both" / "photos" / "videos" (True and False = both, photos)."""
+@dataclass
+class LeaveOut:
+    """What a Find passes over, by the person's choice (kept by folder on the Mac — `leave_out_of`): subfolders
+    and single videos (paths relative to the folder looked at), videos longer than so many minutes, and videos
+    dated outside a span of days ("2024-05-01"; a video's date is when it was taken, else its file's)."""
+    folders: list[str] = field(default_factory=list)
+    videos: list[str] = field(default_factory=list)
+    longer: float | None = None                       # minutes
+    since: str = ""
+    until: str = ""
+
+    def any(self) -> bool:
+        return bool(self.folders or self.videos or self.longer or self.since or self.until)
+
+    def timed(self) -> bool:
+        """Does it take reading the videos (their lengths, their dates) to apply?"""
+        return bool(self.longer or self.since or self.until)
+
+    def span(self) -> tuple[float | None, float | None]:
+        """The dates as times: from the first day's start to the last day's end."""
+        def at(day: str, end: bool) -> float | None:
+            try:
+                d = datetime.strptime(day, "%Y-%m-%d")
+            except ValueError:
+                return None
+            return d.timestamp() + (86400 if end else 0)
+        return at(self.since, False), at(self.until, True)
+
+    def why(self, seconds: float | None, taken: float | None) -> str:
+        """"long" / "date" when a video of this length and date is passed over, else ""."""
+        if self.longer and seconds is not None and seconds > self.longer * 60:
+            return "long"
+        lo, hi = self.span()
+        if taken is not None and ((lo is not None and taken < lo) or (hi is not None and taken >= hi)):
+            return "date"
+        return ""
+
+    def summary(self) -> str:
+        """"2 folders, 3 videos, videos over 20 min" — "" when nothing is left out."""
+        parts = []
+        if self.folders:
+            parts.append(f"{len(self.folders):,} folder{'' if len(self.folders) == 1 else 's'}")
+        if self.videos:
+            parts.append(f"{len(self.videos):,} video{'' if len(self.videos) == 1 else 's'}")
+        if self.longer:
+            parts.append(f"videos over {self.longer:g} min")
+        if self.since and self.until:
+            parts.append(f"videos not from {self.since} to {self.until}")
+        elif self.since:
+            parts.append(f"videos before {self.since}")
+        elif self.until:
+            parts.append(f"videos after {self.until}")
+        return ", ".join(parts)
+
+
+def rel_key(path: str, root: str) -> str:
+    """A path as `LeaveOut` keeps it: relative to the folder looked at, composed, "/" between names."""
+    return unicodedata.normalize("NFC", os.path.relpath(path, root)).replace(os.sep, "/")
+
+
+def _leave_file() -> Path:
+    return folder() / "leave-out.json"
+
+
+def leave_out_of(root: str) -> LeaveOut:
+    try:
+        got = json.loads(_leave_file().read_text()).get(same_file_key(root)) or {}
+        return LeaveOut(folders=[str(x) for x in got.get("folders", [])], videos=[str(x) for x in got.get("videos", [])],
+                        longer=float(got["longer"]) if got.get("longer") else None,
+                        since=str(got.get("since") or ""), until=str(got.get("until") or ""))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return LeaveOut()
+
+
+def keep_leave_out(root: str, rules: LeaveOut) -> None:
+    path = _leave_file()
+    try:
+        doc = json.loads(path.read_text())
+        if not isinstance(doc, dict):
+            doc = {}
+    except (OSError, ValueError):
+        doc = {}
+    key = same_file_key(root)
+    if rules.any():
+        doc[key] = {"folders": sorted(rules.folders), "videos": sorted(rules.videos), "longer": rules.longer,
+                    "since": rules.since, "until": rules.until}
+    else:
+        doc.pop(key, None)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(doc, indent=1))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def files_under(root: str, videos: bool | str = True, stop: Callable[[], bool] = lambda: False,
+                leave: LeaveOut | None = None) -> list[str]:
+    """The photos and videos under `root`. `videos`: "both" / "photos" / "videos" (True and False = both, photos).
+    A subfolder `leave` names isn't gone into at all, and a video it names isn't listed."""
     kinds = videos if isinstance(videos, str) else ("both" if videos else "photos")
     wanted = (PHOTO_EXTS if kinds != "videos" else set()) | (VIDEO_EXTS if kinds != "photos" else set())
+    no_dirs = set(leave.folders) if leave else set()
+    no_videos = set(leave.videos) if leave else set()
     out = []
     for base, dirs, names in os.walk(root):
         if stop():
             break
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".")
+                         and not (no_dirs and rel_key(os.path.join(base, d), root) in no_dirs))
         for n in sorted(names):
-            if not n.startswith(".") and os.path.splitext(n)[1].lower() in wanted:
-                out.append(os.path.join(base, n))
+            ext = os.path.splitext(n)[1].lower()
+            if n.startswith(".") or ext not in wanted:
+                continue
+            if no_videos and ext in VIDEO_EXTS and rel_key(os.path.join(base, n), root) in no_videos:
+                continue
+            out.append(os.path.join(base, n))
     return out
+
+
+def by_the_clock(paths: list[str], leave: LeaveOut, kept: Kept | None, taken: Callable[[str], float | None],
+                 stop: Callable[[], bool] = lambda: False) -> tuple[list[str], dict[str, int]]:
+    """`paths` without the videos `leave` passes over for their length or date, and how many of each
+    ({"long": n, "date": n}). Lengths are read several at once and kept; a video whose length can't be told
+    is looked at."""
+    from concurrent.futures import ThreadPoolExecutor
+    videos = [p for p in paths if os.path.splitext(p)[1].lower() in VIDEO_EXTS]
+    if not videos or not leave.timed():
+        return paths, {}
+    lengths: dict[str, float | None] = {}
+    if leave.longer:
+        read = kept.length if kept is not None else video_length
+        with ThreadPoolExecutor(8, thread_name_prefix="outfits-lengths") as pool:
+            for p, seconds in zip(videos, pool.map(lambda p: None if stop() else read(p), videos)):
+                lengths[p] = seconds
+        if kept is not None:
+            kept.flush()
+    dated = bool(leave.since or leave.until)
+    out_of: dict[str, int] = {}
+    gone = set()
+    for p in videos:
+        if stop():
+            break
+        why = leave.why(lengths.get(p), None)
+        if not why and dated:
+            why = leave.why(None, taken(p))
+        if why:
+            gone.add(p)
+            out_of[why] = out_of.get(why, 0) + 1
+    return [p for p in paths if p not in gone], out_of
 
 
 def workers_for(engine_name: str = "") -> int:
@@ -907,10 +1091,12 @@ def scan(root: str, refs: References, kept: Kept | None = None, videos: bool | s
          found: Callable[[Finding], None] = lambda f: None, stop: Callable[[], bool] = lambda: False,
          note: Callable[[str], None] = lambda _t: None, skip: Callable[[str], bool] | None = None,
          left_out: Callable[[int], None] = lambda _n: None, workers: int | None = None,
-         use: Engine | None = None, cut: float = SKIP_BODIES) -> list[Finding]:
+         use: Engine | None = None, cut: float = SKIP_BODIES, leave: LeaveOut | None = None,
+         passed_over: Callable[[dict], None] = lambda _d: None) -> list[Finding]:
     """Every photo and / or video under `root` looked at (`videos`: "both" / "photos" / "videos"); the ones showing
     an outfit, most sure first. Files `skip` says yes to aren't read at all (the window's "already tagged" —
-    `left_out` is told how many).
+    `left_out` is told how many). `leave`: the subfolders and videos the person has chosen to pass over, and
+    videos by length and date (`passed_over` is told how many went for being long, or for their date).
 
     **Side by side**: `workers` threads open the files and make their pictures ready (Pillow, ffmpeg and the face
     finder all work outside Python's lock); this thread alone puts pictures through the model, `BATCH` at a time,
@@ -920,11 +1106,15 @@ def scan(root: str, refs: References, kept: Kept | None = None, videos: bool | s
     What a file comes to doesn't depend on which others it shared a batch with."""
     import queue
     note("Listing the folder…")
-    paths = files_under(root, videos, stop)
+    paths = files_under(root, videos, stop, leave)
     if skip is not None:
         wanted = [p for p in paths if not skip(p)]
         left_out(len(paths) - len(wanted))
         paths = wanted
+    if leave is not None and leave.timed() and paths:
+        note("Checking the videos' lengths and dates…")
+        paths, gone = by_the_clock(paths, leave, kept, taken, stop)
+        passed_over(gone)
     out: list[Finding] = []
     if not paths:
         note("Nothing to look at.")
