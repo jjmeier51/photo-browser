@@ -8964,6 +8964,43 @@ shouldn't come up again in later Finds, unless asked for. And the leather-corset
   "Lover Bodysuit" off though it isn't listed → Undo of the tagging, nothing left out. Also holds in a new
   window (the tags are on the drive).
 
+**§6cg-8 — a faster Find (Dec 25).** The owner: 15,000 photos and videos, "much faster", and a choice of photos,
+videos or both. **Where the time went** (this 4-core machine, 40 of the owner's photos): 589 ms a photo — the
+model 401 (2.1 pictures a photo: the whole and its bodies), finding the bodies 109, opening 43, sizing 36.
+- **What didn't help**: bigger batches (163 → 158 ms a picture; the model just scales with cores, 214 → 163 ms
+  from 3 threads to 4), and two sessions side by side (150). On the processor the model is the wall.
+- **Side by side** (`scan`): `workers` threads open files, find bodies, cut and size (`prepare_file`,
+  `bodies_ready` — Pillow, ffmpeg and the face finder release Python's lock), one thread runs the model `BATCH`
+  pictures at a time and judges. Alone worth 1.09–1.16× here (the model already had every core); more where
+  there are more cores than the model uses. Model threads = the Mac's fast cores (`cores`, `sysctl
+  hw.perflevel0.physicalcpu` — spread over the slow ones as well it runs slower), was at most 6.
+- **In two steps** (`SKIP_BODIES` 0.004): a picture goes through whole first; only one that reads at least the cut
+  for some outfit has its bodies found and read. **Measured before choosing** (every reference photo, 5 folds):
+  of 277 true finds the lowest whole-picture readings were 0.008, 0.014, 0.025 (all To Check) — a cut of 0.005
+  loses none, 0.01 loses one — while 212 of the 423 *other* photos (themselves concert photos; a mixed folder has
+  far more) read under it and are done at half the work. Such a picture is kept `partial` (`Features.partial`,
+  `"p"` in `Kept`), and a later look whose classifier reads it higher (the person's answers teach it) goes back
+  for the bodies (`"full"`). The 62-photo folder: 38.7 s → 26.6 s (**1.45×**), the same 13 findings to the third
+  decimal; kept-partial → usual cut gives what a fresh look gives; a third look reads nothing (0.0 s).
+  **Don't raise the cut without that measure** — what it risks is exactly the far-off figure the bodies are for.
+- **Videos**: `frame_export.frame_image(…, longest=)` has ffmpeg make the frame small itself and asks it first — a
+  4K frame written whole as a PNG and read back cost more than the frame: 866 → 464 ms each here. Several videos
+  at once on the workers. Six clips 15.7 → 11.9 s here (every frame a bodysuit, so no step saved).
+- **The Mac's graphics chip** (`Engine`, `choose`, `_core_ml_sessions`): Core ML through onnxruntime, as
+  `lama.py` / `matte.py` already ask for it — but **only after a trial on that Mac**: the same eight made-up
+  pictures through both; Core ML is used if every row is ≥ `AGREE` (0.995) like the processor's (the references
+  were made on the processor) and it took ≤ `FASTER` (0.8) of the time. The verdict is kept
+  (`Outfits/engine.json`, by onnxruntime's version); "trying" is written first, so a trial the app died in is not
+  tried again; `TRIAL_PATIENCE` 180 s. Core ML wants fixed shapes: batch pinned at `CORE_ML_BATCH`, short batches
+  filled out. `PHOTO_BROWSER_OUTFIT_CPU=1` keeps it off. **Tried here only with stand-ins** (right and fast →
+  used; wrong numbers, no faster, never comes back → the processor; first way refused → the next; verdict kept) —
+  **never on a Mac**: whether Core ML takes this model, and how much faster it is, isn't known.
+- **The window**: Look at: Photos and Videos / Photos Only / Videos Only (`outfits/kinds`; `files_under(root,
+  kinds)`); the status counts, gives the rate and about how long is left, and ends with "Looked at N files in S s
+  (R a second, on the processor / the Mac's graphics chip)" — what to quote when saying how it went.
+- What a second look costs was already nothing (`Kept`), a stopped look carries on where it stopped, and what's
+  tagged is left out (§6cg-7) — so the long look is the first one only.
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given

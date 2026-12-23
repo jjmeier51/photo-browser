@@ -167,15 +167,28 @@ def frame_time(seconds: float) -> str:
     return f"{math.floor(max(0.0, seconds) * 1e6) / 1e6:.6f}"
 
 
-def frame_image(video: str, seconds: float):
+def frame_image(video: str, seconds: float, longest: int | None = None):
     """The frame of `video` at `seconds` as a Pillow RGB picture (standard range), or None. A worker thread, or a
-    moment's wait: it runs the helper (AVFoundation) or ffmpeg once."""
+    moment's wait: it runs the helper (AVFoundation) or ffmpeg once. With `longest`, a frame no bigger than that
+    is all that's wanted (a look at the picture, not a saved frame): ffmpeg makes it small itself — a 4K frame
+    written whole as a PNG and read back costs far more than the frame — and is asked first."""
     from PIL import Image
     tmp = Path(tempfile.mkdtemp(prefix="photo-browser-frame-"))
     out = tmp / "frame.png"
     try:
         ok = False
-        helper = video_tools.helper()
+        if longest and (ff := video_tools.ffmpeg()):
+            small = (f"scale=w='if(gte(iw,ih),min({longest},iw),-2)':h='if(gte(iw,ih),-2,min({longest},ih))'"
+                     ":flags=bilinear")
+            chain = ",".join([*_ffmpeg_filters(video, True), small, "format=rgb24"])
+            try:
+                r = subprocess.run([ff, "-y", "-v", "error", "-ss", frame_time(seconds), "-i", video,
+                                    "-frames:v", "1", "-vf", chain, "-compression_level", "1", str(out)],
+                                   capture_output=True, timeout=120)
+                ok = r.returncode == 0 and out.is_file() and out.stat().st_size > 0
+            except (OSError, subprocess.SubprocessError):
+                ok = False
+        helper = None if ok else video_tools.helper()
         if helper:
             try:
                 r = subprocess.run([*helper, "frame", video, frame_time(seconds), str(out)],

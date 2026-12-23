@@ -9,6 +9,11 @@ boxed, and why. **The person's word decides**: **Yes** (Y) or **No** (N), for on
 confirmed (and, if ticked, the Likely ones not answered), and takes the outfit's own tag off any turned down; one ⌘Z
 in the main window takes all of it back.
 
+**Look at: Photos and Videos / Photos Only / Videos Only** (a video is four frames — several photos' worth — so
+Photos Only is the quick way in). While it looks the status says how far it is, how fast, and about how long is
+left; when it's done, how many a second and on what (the processor, or the Mac's graphics chip). A look that's
+stopped, or run again, reads nothing it has read before (`outfits.Kept`).
+
 **What's tagged already isn't gone through again**: a file that carries an outfit's own tag ("Lover Bodysuit", …,
 "Reputation Tour") is left out of a Find — not read at all — unless **Already tagged too** is ticked; the status
 says how many were left out. Read from the real tags as Find starts (`outfits.settled`), so an Undo of the tagging
@@ -24,6 +29,7 @@ from __future__ import annotations
 import os
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +52,7 @@ TILE = 150
 MOST = 1500                 # tiles shown at once (Tag still covers everything)
 PATH = Qt.ItemDataRole.UserRole
 BAND_COLOURS = {"sure": "#30D158", "likely": "#FFD60A", "check": "#FF9F0A"}
+KINDS = [("both", "Photos and Videos"), ("photos", "Photos Only"), ("videos", "Videos Only")]
 SHOWS = [("all", "Everything Found"), ("sure", "Sure"), ("likely", "Likely"), ("check", "To Check"),
          ("yes", "Confirmed"), ("no", "Turned Down")]
 ALL = "*"
@@ -85,6 +92,8 @@ class OutfitsWindow(QMainWindow):
         #                                                       outfit → {path: answer}, as kept by folder
         self.kept: outfits.Kept | None = None
         self.left_out = 0                                      # already tagged, so not looked at in the last Find
+        self._began, self._began_at = 0.0, 0                   # when the look's first count came, and what it was
+        self._speed = ""                                       # the engine's own last word on how fast it went
         self.running = False                                   # (MainWindow.busy_windows: Quit asks)
         self.stop_flag = threading.Event()
         self.pool = ThreadPoolExecutor(3, thread_name_prefix="outfit-pictures")
@@ -108,9 +117,14 @@ class OutfitsWindow(QMainWindow):
         self.find_btn.clicked.connect(self.find)
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.clicked.connect(self.stop)
-        self.videos_box = QCheckBox("Videos too")
-        self.videos_box.setChecked(self.settings.value("outfits/videos", True, type=bool))
-        self.videos_box.setToolTip("Four frames of each video are looked at — slower than photos")
+        self.kinds_box = QComboBox()
+        for key, text in KINDS:
+            self.kinds_box.addItem(text, key)
+        was = "both" if self.settings.value("outfits/videos", True, type=bool) else "photos"     # (the old tick box)
+        at = self.kinds_box.findData(str(self.settings.value("outfits/kinds", was)))
+        self.kinds_box.setCurrentIndex(max(0, at))
+        self.kinds_box.setToolTip("What Find looks at. Four frames of each video are looked at, so a video takes\n"
+                                  "several times as long as a photo — Photos Only first is the quick way in.")
         self.status = QLabel("Find looks at every photo and video in this folder for the Lover, Midnights and Reputation "
                              "bodysuits. Nothing is tagged until you say so.")
         self.status.setWordWrap(True)
@@ -119,7 +133,7 @@ class OutfitsWindow(QMainWindow):
         self.tagged_box = QCheckBox("Already tagged too")
         self.tagged_box.setToolTip("A photo or video that already carries an outfit's tag is left out of a Find.\n"
                                    "Tick this to go through all of them again.")
-        top.addWidget(self.videos_box)
+        top.addWidget(self.kinds_box)
         top.addWidget(self.tagged_box)
         top.addWidget(self.status, 1)
         v.addLayout(top)
@@ -203,7 +217,8 @@ class OutfitsWindow(QMainWindow):
     def find(self) -> None:
         if self.running:
             return
-        self.settings.setValue("outfits/videos", self.videos_box.isChecked())
+        self.settings.setValue("outfits/kinds", self.kinds_box.currentData())
+        self._began, self._speed = 0.0, ""
         self.running = True
         self.stop_flag.clear()
         self.findings.clear()
@@ -216,7 +231,7 @@ class OutfitsWindow(QMainWindow):
         self._saved = saved
         self.left_out = 0
         self._refresh()
-        threading.Thread(target=self._work, args=(self.videos_box.isChecked(), self._settled()), daemon=True,
+        threading.Thread(target=self._work, args=(self.kinds_box.currentData(), self._settled()), daemon=True,
                          name="outfits").start()
 
     def _settled(self) -> set[str] | None:
@@ -234,7 +249,7 @@ class OutfitsWindow(QMainWindow):
     def _tell(self, what: str, value=None) -> None:
         self.bridge.told.emit(what, value)
 
-    def _work(self, videos: bool, settled: set[str] | None = None) -> None:
+    def _work(self, videos: str, settled: set[str] | None = None) -> None:
         try:
             if not outfits.installed() or not __import__("faces").installed():
                 outfits.download(lambda t: self._tell("note", t), self.stop_flag.is_set)
@@ -266,11 +281,13 @@ class OutfitsWindow(QMainWindow):
     def _told(self, what: str, value) -> None:
         if what == "note":
             self.status.setText(str(value))
+            if str(value).startswith("Looked at"):
+                self._speed = str(value)                         # "Looked at 1,240 files in 96 s (12.9 a second, on …)."
         elif what == "progress":
             done, total, n = value
             self.bar.setRange(0, max(total, 1))
             self.bar.setValue(done)
-            self.status.setText(f"Looked at {done:,} of {total:,} — {n:,} found so far…")
+            self.status.setText(f"Looked at {done:,} of {total:,} — {n:,} found so far…" + self._time_left(done, total))
         elif what == "left_out":
             self.left_out = int(value)
         elif what == "found":
@@ -304,8 +321,23 @@ class OutfitsWindow(QMainWindow):
                     + (f" {self.left_out:,} already tagged {'was' if self.left_out == 1 else 'were'} left out — tick "
                        "“Already tagged too” to go through them again." if self.left_out else "")
                     + (" (stopped early)" if self.stop_flag.is_set() else "")
+                    + (f" {self._speed}" if self._speed else "")
                     + (f" {self.learnt.count():,} of your earlier answers counted as references." if self.learnt.count() else ""))
             self._refresh()
+
+    def _time_left(self, done: int, total: int) -> str:
+        """" About 12 min left (9 a second)." — from how the look has gone so far; nothing in its first moments."""
+        now = time.monotonic()
+        if not self._began:
+            self._began, self._began_at = now, done
+            return ""
+        took, went = now - self._began, done - self._began_at
+        if took < 8 or went < 20 or done >= total:
+            return ""
+        rate = went / took
+        left = (total - done) / rate
+        say = f"{left / 3600:.1f} hours" if left >= 5400 else f"{max(1, round(left / 60)):,} min" if left >= 90 else "under 2 min"
+        return f" About {say} left ({rate:.1f} a second)." if rate < 10 else f" About {say} left ({rate:.0f} a second)."
 
     # ------------------------------------------------------------------ the lists
     def _state(self, f: outfits.Finding) -> str:
@@ -548,7 +580,7 @@ class OutfitsWindow(QMainWindow):
         self.find_btn.setEnabled(idle)
         self.find_btn.setText("Find Again" if self.findings and idle else "Find")
         self.stop_btn.setVisible(self.running)
-        self.videos_box.setEnabled(idle)
+        self.kinds_box.setEnabled(idle)
         self.tagged_box.setEnabled(idle)
         n = len(self.picked())
         some = n > 0

@@ -44,6 +44,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import threading
 import time
 import unicodedata
@@ -199,31 +200,208 @@ def download(progress: Callable[[str], None] = lambda _t: None, stop: Callable[[
 
 _session = None
 _session_lock = threading.Lock()
+BATCH = 16                                 # pictures to the model at once (a body counts as one)
+SKIP_BODIES = 0.004                        # a whole picture reading under this for every outfit: its bodies aren't looked
+#                                            for (of 277 true finds none read under 0.008; half the other photos do — §6cg-8)
+CORE_ML_BATCH = 8                          # Core ML wants a fixed number: short batches are filled out
+AGREE = 0.995                              # Core ML's numbers must be this like the processor's, picture by picture…
+FASTER = 0.8                               # …and take at most this much of its time, or the processor is used
+TRIAL_PATIENCE = 180.0                     # seconds to wait for Core ML to get the model ready before giving up
+
+
+def cores() -> tuple[int, int]:
+    """(fast cores, all cores). An Apple chip has slow cores too, and the model spread over those as well runs
+    slower than on the fast ones alone."""
+    total = os.cpu_count() or 4
+    fast = total
+    if sys.platform == "darwin":
+        try:
+            import subprocess
+            got = subprocess.run(["sysctl", "-n", "hw.perflevel0.physicalcpu"], capture_output=True, text=True, timeout=5)
+            fast = max(1, min(total, int(got.stdout.strip())))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            fast = total
+    return fast, total
+
+
+def _model_path() -> Path:
+    try:
+        import onnxruntime  # noqa: F401
+    except ImportError as e:
+        raise Missing("onnxruntime isn't installed") from e
+    path = models_folder() / MODELS["vision"]["file"]
+    if not path.is_file():
+        raise Missing("the picture model isn't downloaded")
+    return path
+
+
+def _cpu_session():
+    import onnxruntime as ort
+    opts = ort.SessionOptions()
+    fast, total = cores()
+    opts.intra_op_num_threads = max(1, min(12, fast if fast < total else total - 1))
+    opts.log_severity_level = 3
+    return ort.InferenceSession(str(_model_path()), opts, providers=["CPUExecutionProvider"])
 
 
 def session():
+    """The model on the processor (what the references were made with)."""
     global _session
     with _session_lock:
         if _session is None:
-            try:
-                import onnxruntime as ort
-            except ImportError as e:
-                raise Missing("onnxruntime isn't installed") from e
-            path = models_folder() / MODELS["vision"]["file"]
-            if not path.is_file():
-                raise Missing("the picture model isn't downloaded")
-            opts = ort.SessionOptions()
-            opts.intra_op_num_threads = max(1, min(6, (os.cpu_count() or 4) - 1))
-            opts.log_severity_level = 3
-            _session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+            _session = _cpu_session()
         return _session
+
+
+class Engine:
+    """What the pictures are put through: the model on the processor, or — on a Mac, when it has shown itself both
+    right and faster (`choose`) — on the Mac's graphics chip through Core ML."""
+
+    def __init__(self, sess, name: str = "the processor", batch: int | None = None) -> None:
+        self.sess, self.name, self.batch = sess, name, batch
+        self.input = sess.get_inputs()[0].name
+
+    def run(self, x: np.ndarray) -> np.ndarray:
+        """n prepared pictures → n rows of 512 numbers, each of length 1."""
+        if not len(x):
+            return np.zeros((0, 512), np.float32)
+        step = self.batch or BATCH
+        rows = []
+        for i in range(0, len(x), step):
+            part = np.ascontiguousarray(x[i:i + step], np.float32)
+            n = len(part)
+            if self.batch and n < self.batch:                       # a fixed-size engine: filled out, the extra dropped
+                part = np.concatenate([part, np.zeros((self.batch - n, *part.shape[1:]), np.float32)])
+            rows.append(self.sess.run(None, {self.input: part})[0][:n])
+        out = np.concatenate(rows).astype(np.float32)
+        return out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+def _core_ml_sessions():
+    """Ways of asking Core ML for the model, the best first — an onnxruntime that doesn't know an option refuses
+    it, and the next is tried."""
+    import onnxruntime as ort
+    if sys.platform != "darwin" or "CoreMLExecutionProvider" not in ort.get_available_providers():
+        return
+    cache = folder() / "coreml"
+    for options in ({"ModelFormat": "MLProgram", "MLComputeUnits": "ALL", "ModelCacheDirectory": str(cache)},
+                    {"ModelFormat": "MLProgram", "MLComputeUnits": "ALL"}, {}):
+        def make(options=options):
+            if "ModelCacheDirectory" in options:
+                cache.mkdir(parents=True, exist_ok=True)
+            opts = ort.SessionOptions()
+            opts.log_severity_level = 3
+            opts.add_free_dimension_override_by_name("batch_size", CORE_ML_BATCH)   # Core ML: fixed shapes only
+            return ort.InferenceSession(str(_model_path()), opts,
+                                        providers=[("CoreMLExecutionProvider", options), "CPUExecutionProvider"])
+        yield make
+
+
+def _trial_pictures() -> np.ndarray:
+    """Eight made-up pictures, the same every time — what the two engines are compared on."""
+    rng = np.random.default_rng(7)
+    base = rng.random((CORE_ML_BATCH, 3, 8, 8), dtype=np.float32)
+    x = np.repeat(np.repeat(base, 28, axis=2), 28, axis=3)                      # blocks of colour, 224 × 224
+    return (x - MEAN[None, :, None, None]) / STD[None, :, None, None]
+
+
+def _choice_file() -> Path:
+    return folder() / "engine.json"
+
+
+def choose(candidates=None, note: Callable[[str], None] = lambda _t: None, patience: float = TRIAL_PATIENCE) -> Engine:
+    """The engine to use. Core ML is used only after a trial on this Mac: the same eight pictures through both, its
+    numbers as good as the same (`AGREE` — the references were made on the processor) and its time well under
+    (`FASTER`). The verdict is kept (by onnxruntime's version), so the trial is run once. A trial that never came
+    back — the app quit or crashed in the middle of it — isn't tried again."""
+    cpu = Engine(session())
+    if os.environ.get("PHOTO_BROWSER_OUTFIT_CPU"):
+        return cpu
+    try:
+        import onnxruntime as ort
+        version = f"{ort.__version__}|{VERSION}"
+    except ImportError:
+        return cpu
+    makers = list(_core_ml_sessions() if candidates is None else candidates)
+    if not makers:
+        return cpu
+    path = _choice_file()
+    try:
+        kept = json.loads(path.read_text())
+    except (OSError, ValueError):
+        kept = {}
+    if kept.get("version") == version:
+        which = kept.get("use")
+        if which == "trying":
+            note("The Mac's graphics chip wasn't tried again: the last trial never finished.")
+            return cpu
+        if isinstance(which, int) and 0 <= which < len(makers):
+            try:
+                return Engine(makers[which](), "the Mac's graphics chip", CORE_ML_BATCH)
+            except Exception:  # noqa: BLE001 — it worked before and doesn't now: the processor
+                return cpu
+        if which == "cpu":
+            return cpu
+
+    def keep(use) -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"version": version, "use": use}))
+        except OSError:
+            pass
+
+    note("Trying the Mac's graphics chip for speed (once)…")
+    keep("trying")
+    x = _trial_pictures()
+    cpu.run(x)
+    began = time.perf_counter()
+    want = cpu.run(x)
+    cpu_time = time.perf_counter() - began
+    verdict: dict = {}
+
+    def trial() -> None:
+        for i, make in enumerate(makers):
+            try:
+                e = Engine(make(), "the Mac's graphics chip", CORE_ML_BATCH)
+                e.run(x)                                                        # the first run readies it
+                began = time.perf_counter()
+                got = e.run(x)
+                took = time.perf_counter() - began
+            except Exception:  # noqa: BLE001 — this way isn't to be had: the next
+                continue
+            if float((got * want).sum(axis=1).min()) >= AGREE and took <= FASTER * cpu_time:
+                verdict.update(use=i, engine=e, took=took)
+                return
+
+    worker = threading.Thread(target=trial, daemon=True, name="outfits-core-ml")
+    worker.start()
+    worker.join(patience)
+    if worker.is_alive() or "engine" not in verdict:
+        keep("cpu")
+        note("The processor is used: the graphics chip was no faster, or not to be had." if not worker.is_alive()
+             else "The processor is used: the graphics chip took too long to get ready.")
+        return cpu
+    keep(verdict["use"])
+    note(f"Using the Mac's graphics chip — {cpu_time / max(verdict['took'], 1e-6):.1f} times the processor's speed.")
+    return verdict["engine"]
+
+
+_engine: Engine | None = None
+
+
+def engine(note: Callable[[str], None] = lambda _t: None) -> Engine:
+    global _engine
+    if _engine is None:
+        _engine = choose(note=note)
+    return _engine
 
 
 def release() -> None:
     """The model's memory given back (a third of a gigabyte) — the window calls it when a look ends."""
-    global _session
+    global _session, _engine
     with _session_lock:
         _session = None
+        _engine = None
 
 
 def _prepare(im) -> np.ndarray:
@@ -239,13 +417,10 @@ def _prepare(im) -> np.ndarray:
 
 
 def embed(images: list) -> np.ndarray:
-    """One row of 512 numbers (length 1) for each Pillow picture."""
+    """One row of 512 numbers (length 1) for each Pillow picture — on the processor, as the references were made."""
     if not images:
         return np.zeros((0, 512), np.float32)
-    s = session()
-    x = np.stack([_prepare(im) for im in images]).astype(np.float32)
-    out = s.run(None, {s.get_inputs()[0].name: x})[0]
-    return (out / np.linalg.norm(out, axis=1, keepdims=True)).astype(np.float32)
+    return Engine(session()).run(np.stack([_prepare(im) for im in images]).astype(np.float32))
 
 
 def bodies(im) -> list[tuple[float, float, float, float]]:
@@ -271,14 +446,32 @@ class Features:
     whole: np.ndarray                                   # 512
     crops: np.ndarray                                   # n × 512
     boxes: list[tuple[float, float, float, float]]      # the crops' boxes, fractions of the picture
+    partial: bool = False                               # the bodies weren't looked for (`SKIP_BODIES`)
+
+
+def bodies_ready(im) -> tuple[np.ndarray, list[tuple[float, float, float, float]]]:
+    """The bodies in a picture as 224-px squares for the model, and their boxes (fractions of the picture)."""
+    W, H = im.size
+    found = bodies(im)
+    x = np.stack([_prepare(im.crop(tuple(int(v) for v in b))) for b in found]).astype(np.float32) if found \
+        else np.zeros((0, 3, 224, 224), np.float32)
+    return x, [(b[0] / W, b[1] / H, b[2] / W, b[3] / H) for b in found]
+
+
+def prepared(im) -> tuple[np.ndarray, list[tuple[float, float, float, float]]]:
+    """A picture made ready for the model — itself and each body in it, as 224-px squares — and the bodies' boxes
+    (fractions of the picture). Everything about a photo but the model itself: this is what runs side by side."""
+    W, H = im.size
+    found = bodies(im)
+    x = np.stack([_prepare(p) for p in [im] + [im.crop(tuple(int(v) for v in b)) for b in found]]).astype(np.float32)
+    return x, [(b[0] / W, b[1] / H, b[2] / W, b[3] / H) for b in found]
 
 
 def features_of(im) -> Features:
     """What a picture is compared by: the whole of it, and each body in it."""
-    W, H = im.size
-    found = bodies(im)
-    vectors = embed([im] + [im.crop(tuple(int(v) for v in b)) for b in found])
-    return Features(vectors[0], vectors[1:], [(b[0] / W, b[1] / H, b[2] / W, b[3] / H) for b in found])
+    x, boxes = prepared(im)
+    vectors = Engine(session()).run(x)
+    return Features(vectors[0], vectors[1:], boxes)
 
 
 # ----------------------------------------------------------------------------- kept features (on the Mac)
@@ -314,7 +507,7 @@ class Kept:
             out = []
             for d in doc:
                 v = np.frombuffer(bytes.fromhex(d["v"]), np.float16).astype(np.float32).reshape(-1, 512)
-                out.append(Features(v[0], v[1:], [tuple(b) for b in d["b"]]))
+                out.append(Features(v[0], v[1:], [tuple(b) for b in d["b"]], bool(d.get("p"))))
             return out
         except (ValueError, KeyError, IndexError):
             return None
@@ -324,8 +517,8 @@ class Kept:
             stamp = self.stamp(path)
         except OSError:
             return
-        doc = json.dumps([{"v": np.vstack([f.whole[None], f.crops]).astype(np.float16).tobytes().hex(), "b": f.boxes}
-                          for f in feats])
+        doc = json.dumps([{"v": np.vstack([f.whole[None], f.crops]).astype(np.float16).tobytes().hex(), "b": f.boxes,
+                           **({"p": 1} if f.partial else {})} for f in feats])
         with self.lock:
             self.db.execute("INSERT OR REPLACE INTO f (path, stamp, doc) VALUES (?, ?, ?)", (path, stamp, doc))
             self.pending += 1
@@ -594,34 +787,66 @@ def open_upright(path: str):
     return faces.open_upright(path, DECODE)
 
 
-def read_file(path: str, kept: Kept | None = None, stop: Callable[[], bool] = lambda: False) -> list[Features]:
-    """A file's features: a photo's one picture, a video's `FRAMES` frames. Kept from the last time when the file
-    hasn't changed. [] for what can't be read."""
+def frames_of(video: str, stop: Callable[[], bool] = lambda: False) -> list:
+    """`FRAMES` pictures of a video, evenly spread (one from the middle of a very short one)."""
+    import frame_export
+    import media_info
+    length = media_info.video_duration(video) or 0
+    moments = [length * (i + 0.5) / FRAMES for i in range(FRAMES)] if length > 2 else [max(0.0, length / 2)]
+    out = []
+    for t in moments:
+        if stop():
+            return []
+        im = frame_export.frame_image(video, t, longest=DECODE)
+        if im is not None:
+            im.thumbnail((DECODE, DECODE))
+            out.append(im)
+    return out
+
+
+def pictures_of(path: str, stop: Callable[[], bool] = lambda: False) -> list:
+    """A file's pictures: a photo's one, a video's `FRAMES` frames."""
+    if os.path.splitext(path)[1].lower() in VIDEO_EXTS:
+        return frames_of(path, stop)
+    return [open_upright(path)]
+
+
+def prepare_file(path: str, kept: Kept | None = None, stop: Callable[[], bool] = lambda: False):
+    """A file made ready for the model — everything but the model itself, so many files can be at this at once:
+    ("kept", features) when the file hasn't changed since it was last read, else ("new", [(pictures, boxes) for a
+    photo's one picture or each of a video's frames]); None for what can't be read."""
     if kept is not None:
         got = kept.get(path)
         if got is not None:
-            return got
-    ext = os.path.splitext(path)[1].lower()
-    out: list[Features] = []
+            return "kept", got
     try:
-        if ext in VIDEO_EXTS:
-            import frame_export
-            import media_info
-            length = media_info.video_duration(path) or 0
-            moments = [length * (i + 0.5) / FRAMES for i in range(FRAMES)] if length > 2 else [max(0.0, length / 2)]
-            for t in moments:
-                if stop():
-                    return []
-                im = frame_export.frame_image(path, t)
-                if im is not None:
-                    im.thumbnail((DECODE, DECODE))
-                    out.append(features_of(im))
-        else:
-            out.append(features_of(open_upright(path)))
+        made = [prepared(im) for im in pictures_of(path, stop)]
     except Missing:
         raise
     except Exception:  # noqa: BLE001 — a file that can't be read just isn't looked at
+        return None
+    return ("new", made) if made else None
+
+
+def finish(made: list, vectors: np.ndarray) -> list[Features]:
+    """`prepare_file`'s "new" pictures and the model's rows for them, in order → the file's features."""
+    out, i = [], 0
+    for x, boxes in made:
+        v = vectors[i:i + len(x)]
+        i += len(x)
+        out.append(Features(v[0], v[1:], boxes))
+    return out
+
+
+def read_file(path: str, kept: Kept | None = None, stop: Callable[[], bool] = lambda: False) -> list[Features]:
+    """A file's features: a photo's one picture, a video's `FRAMES` frames. Kept from the last time when the file
+    hasn't changed. [] for what can't be read."""
+    got = prepare_file(path, kept, stop)
+    if got is None:
         return []
+    if got[0] == "kept":
+        return got[1]
+    out = finish(got[1], Engine(session()).run(np.concatenate([x for x, _b in got[1]])))
     if kept is not None and out:
         kept.put(path, out)
     return out
@@ -651,29 +876,49 @@ def settled(tagged: Iterable[tuple[str, list[str]]], turned_down: dict[str, Iter
     return out
 
 
-def files_under(root: str, videos: bool = True, stop: Callable[[], bool] = lambda: False) -> list[str]:
+KINDS = ("both", "photos", "videos")
+
+
+def files_under(root: str, videos: bool | str = True, stop: Callable[[], bool] = lambda: False) -> list[str]:
+    """The photos and videos under `root`. `videos`: "both" / "photos" / "videos" (True and False = both, photos)."""
+    kinds = videos if isinstance(videos, str) else ("both" if videos else "photos")
+    wanted = (PHOTO_EXTS if kinds != "videos" else set()) | (VIDEO_EXTS if kinds != "photos" else set())
     out = []
     for base, dirs, names in os.walk(root):
         if stop():
             break
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for n in sorted(names):
-            if n.startswith("."):
-                continue
-            ext = os.path.splitext(n)[1].lower()
-            if ext in PHOTO_EXTS or (videos and ext in VIDEO_EXTS):
+            if not n.startswith(".") and os.path.splitext(n)[1].lower() in wanted:
                 out.append(os.path.join(base, n))
     return out
 
 
-def scan(root: str, refs: References, kept: Kept | None = None, videos: bool = True,
+def workers_for(engine_name: str = "") -> int:
+    """How many files are made ready at once. With the model on the processor it takes most of the cores itself;
+    on the graphics chip the cores are all free for opening photos."""
+    fast, total = cores()
+    return max(2, min(12, total - 1 if "graphics" in engine_name else max(2, total // 2)))
+
+
+def scan(root: str, refs: References, kept: Kept | None = None, videos: bool | str = True,
          taken: Callable[[str], float | None] = lambda _p: None,
          progress: Callable[[int, int, int], None] = lambda done, total, found: None,
          found: Callable[[Finding], None] = lambda f: None, stop: Callable[[], bool] = lambda: False,
          note: Callable[[str], None] = lambda _t: None, skip: Callable[[str], bool] | None = None,
-         left_out: Callable[[int], None] = lambda _n: None) -> list[Finding]:
-    """Every photo (and video) under `root` looked at; the ones showing an outfit, most sure first. Files `skip`
-    says yes to aren't read at all (the window's "already tagged" — `left_out` is told how many)."""
+         left_out: Callable[[int], None] = lambda _n: None, workers: int | None = None,
+         use: Engine | None = None, cut: float = SKIP_BODIES) -> list[Finding]:
+    """Every photo and / or video under `root` looked at (`videos`: "both" / "photos" / "videos"); the ones showing
+    an outfit, most sure first. Files `skip` says yes to aren't read at all (the window's "already tagged" —
+    `left_out` is told how many).
+
+    **Side by side**: `workers` threads open the files and make their pictures ready (Pillow, ffmpeg and the face
+    finder all work outside Python's lock); this thread alone puts pictures through the model, `BATCH` at a time,
+    and judges. **In two steps**: a picture goes through whole first, and only one that reads at least `cut` for
+    some outfit has its bodies found and read as well — the rest (most of a mixed folder) are done at half the
+    work, and kept as `partial` so a later, wiser look can go back for the bodies. `cut` 0 = bodies always.
+    What a file comes to doesn't depend on which others it shared a batch with."""
+    import queue
     note("Listing the folder…")
     paths = files_under(root, videos, stop)
     if skip is not None:
@@ -681,22 +926,172 @@ def scan(root: str, refs: References, kept: Kept | None = None, videos: bool = T
         left_out(len(paths) - len(wanted))
         paths = wanted
     out: list[Finding] = []
+    if not paths:
+        note("Nothing to look at.")
+        return out
+    eng = use or engine(note)
     began = time.monotonic()
-    for i, path in enumerate(paths):
-        if stop():
-            break
-        feats = read_file(path, kept, stop)
+    n_workers = max(1, min(workers or workers_for(eng.name), len(paths)))
+    todo = iter(paths)
+    todo_lock = threading.Lock()
+    ready: queue.Queue = queue.Queue(maxsize=max(2 * BATCH, 4 * n_workers))    # full → the workers wait for the model
+    second: queue.SimpleQueue = queue.SimpleQueue()      # work handed back: a picture's bodies, or a file over again
+    halt, all_done = threading.Event(), threading.Event()
+    halted = lambda: halt.is_set() or stop()  # noqa: E731
+    none = np.zeros((0, 512), np.float32)
+
+    def give(item) -> None:
+        while not halt.is_set():
+            try:
+                ready.put(item, timeout=0.25)
+                return
+            except queue.Full:
+                continue
+
+    def do(job):
+        kind, path = job[0], job[1]
+        try:
+            if kind == "first":
+                if kept is not None:
+                    got = kept.get(path)
+                    if got is not None:
+                        return "kept", path, got
+                ims = pictures_of(path, halted)
+                if not ims:
+                    return "fail", path
+                if cut <= 0:
+                    return "full", path, [prepared(im) for im in ims]
+                return "whole", path, ims, np.stack([_prepare(im) for im in ims]).astype(np.float32)
+            if kind == "bodies":
+                return "bodies", path, {i: bodies_ready(im) for i, im in job[2]}
+            ims = pictures_of(path, halted)                                    # "full": the file over again
+            return ("full", path, [prepared(im) for im in ims]) if ims else ("fail", path)
+        except Missing:
+            raise
+        except Exception:  # noqa: BLE001 — a file that can't be read just isn't looked at
+            return "fail", path
+
+    def work() -> None:
+        try:
+            while not halted():
+                try:
+                    job = second.get_nowait()                                  # what's begun is finished first
+                except queue.Empty:
+                    with todo_lock:
+                        path = next(todo, None)
+                    if path is None:
+                        if all_done.wait(0.1):
+                            break
+                        continue
+                    job = ("first", path)
+                give(do(job))
+        except BaseException as e:  # noqa: BLE001 — told to the one place that can raise it (Missing: no models)
+            give(("error", e))
+
+    threads = [threading.Thread(target=work, daemon=True, name=f"outfits-ready-{i}") for i in range(n_workers)]
+    for t in threads:
+        t.start()
+    done = 0
+    for_model: list[tuple[np.ndarray, Callable[[np.ndarray], None]]] = []
+    flight: dict[str, tuple[np.ndarray, dict]] = {}       # a file between its two steps: its whole pictures' rows
+
+    def top(whole: np.ndarray) -> float:
+        got = refs.reading(whole, True)
+        return max(got[k] for k in KEYS)
+
+    def settle(path: str, feats: list[Features], keep: bool = False) -> None:
+        nonlocal done
+        done += 1
         if feats:
+            if keep and kept is not None:
+                kept.put(path, feats)
             f = judge(path, feats, refs, tour_of(path, taken(path), root))
             if f is not None:
                 out.append(f)
                 found(f)
-        if i % 5 == 0 or i + 1 == len(paths):
-            progress(i + 1, len(paths), len(out))
-        if i and i % 200 == 0 and kept is not None:
+        if done % 5 == 0 or done == len(paths):
+            progress(done, len(paths), len(out))
+        if done % 200 == 0 and kept is not None:
             kept.flush()
-    if kept is not None:
-        kept.flush()
-    note(f"Looked at {min(len(paths), i + 1 if paths else 0):,} files in {time.monotonic() - began:.0f} s.")
+
+    def after_whole(path: str, ims: list, v: np.ndarray) -> None:
+        need = [i for i in range(len(ims)) if top(v[i]) >= cut]
+        if not need:
+            settle(path, [Features(v[i], none, [], True) for i in range(len(ims))], keep=True)
+        else:
+            flight[path] = (v, {})
+            second.put(("bodies", path, [(i, ims[i]) for i in need]))
+
+    def after_bodies(path: str, parts: dict, v: np.ndarray) -> None:
+        whole, _ = flight.pop(path)
+        feats, at = [], 0
+        for i in range(len(whole)):
+            if i in parts:
+                x, boxes = parts[i]
+                feats.append(Features(whole[i], v[at:at + len(x)], boxes))
+                at += len(x)
+            else:
+                feats.append(Features(whole[i], none, [], True))
+        settle(path, feats, keep=True)
+
+    def take(item) -> None:
+        kind, path = item[0], item[1]
+        if kind == "error":
+            raise path
+        if kind == "fail":
+            flight.pop(path, None)
+            settle(path, [])
+        elif kind == "kept":
+            feats = item[2]
+            if any(f.partial and (cut <= 0 or top(f.whole) >= cut) for f in feats):
+                second.put(("full", path))                                     # it reads differently now: the bodies too
+            else:
+                settle(path, feats)
+        elif kind == "full":
+            made = item[2]
+            for_model.append((np.concatenate([x for x, _b in made]), lambda v, p=path, m=made: settle(p, finish(m, v), keep=True)))
+        elif kind == "whole":
+            for_model.append((item[3], lambda v, p=path, ims=item[2]: after_whole(p, ims, v)))
+        elif kind == "bodies":
+            parts = item[2]
+            xs = [parts[i][0] for i in sorted(parts) if len(parts[i][0])]
+            if xs:
+                for_model.append((np.concatenate(xs), lambda v, p=path, parts=parts: after_bodies(p, parts, v)))
+            else:
+                after_bodies(path, parts, none)
+
+    def put_through() -> None:
+        if not for_model:
+            return
+        batch = list(for_model)
+        for_model.clear()
+        vectors = eng.run(np.concatenate([x for x, _fn in batch]))
+        at = 0
+        for x, fn in batch:
+            fn(vectors[at:at + len(x)])
+            at += len(x)
+
+    try:
+        while done < len(paths) and not stop():
+            try:
+                item = ready.get(timeout=0.2)
+            except queue.Empty:
+                put_through()                                                  # nothing arriving: what's waiting goes
+                if not for_model and ready.empty() and not any(t.is_alive() for t in threads):
+                    break
+                continue
+            take(item)
+            if sum(len(x) for x, _fn in for_model) >= BATCH:
+                put_through()
+    finally:
+        halt.set()
+        all_done.set()
+        for t in threads:
+            t.join(timeout=5)
+        if kept is not None:
+            kept.flush()
+    took = time.monotonic() - began
+    note(f"Looked at {done:,} file{'' if done == 1 else 's'} in {took:.0f} s"
+         + (f" ({done / took:.1f} a second, on {eng.name})." if took > 1 else "."))
     out.sort(key=lambda f: -f.score)
     return out
