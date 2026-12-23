@@ -843,7 +843,7 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   `outfit_refs_sources.json`) and the person's own Yes / No (`Learnt`, on the Mac) says what they show. **Nearest-
   neighbour votes were tried first and failed on close-ups** (a purple Lover bodysuit came out Midnights) — don't go
   back. A tour's name on a folder rules the other tour out; a date only supports. The window is Identify Players'
-  (Sure / Likely / To Check, Yes / No, `Pane.retag`, one undo). **Change a threshold, `PROBE_C` or the references
+  (Sure / Likely / To Check, Yes / No, `Pane.retag`, one undo). A photo with no body found is never Sure (`NO_BODY` < `SURE`, §6cg-6). **Change a threshold, `PROBE_C` or the references
   only against §6cg-3's measures**; the quantized model measured worse; a version ("blue and gold") is named only
   when one clearly leads. Never run on the real library.
 - **Find iOS Errors (Mac, §6cf)** — right-click a folder / Tools: photos that are only iOS's stand-in ("iOS cannot

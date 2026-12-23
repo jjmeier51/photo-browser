@@ -8914,6 +8914,34 @@ purple 12, tangerine 12, blue-and-gold 8, hot pink 8), **25 Midnights** (cut-out
 - **The 62-photo folder + video**: 12 of 12 Lover and the video Sure; the orange two-piece is now *Likely* (0.65,
   was Check) — the tangerine references pull at it. Not Sure, so not tagged unasked.
 
+**§6cg-6 — the owner's fourth round, and no-body photos never Sure (Dec 24, last).** Six more messages, 64 new
+photos after 10 repeats (found by the picture now — `add_batch.py` in the session's scripts compares a 32×32 grey
+copy, since a repeat often arrives re-compressed): Midnights 13, Reputation (Eras) red 15 and gold 4, Lover 16, and
+the first of the **2018 Reputation tour — 16, in three black looks**: large sequins with one sleeve (6), long
+sleeves and a hood (4), and a long-sleeved one with a leather corset waist (6; daylight, a band behind her — looks
+like a festival stage, filed as "Reputation Tour" because the owner sent it as that; asked, not yet answered). The
+owner's photos now: **76 Lover, 38 Midnights, 32 Reputation (Eras), 16 Reputation tour = 162**; 710 reference
+photos (129 / 67 / 63 / 28, 423 other).
+- **`NO_BODY` 0.85 → 0.79, under `SURE` on purpose.** Held out, a dark silhouette from the 1989 set (no face, so no
+  body crop) read Reputation at 0.96 × 0.85 = 0.82, *Sure* — the first wrong Sure on the first-show test, brought
+  on by the new dark, rainy, far-off Reputation examples. A photo judged by the whole picture alone now tops out at
+  Likely. Measured both ways on the same classifiers: the wrong Sure goes; the cost is 5 from-behind Midnights
+  photos Sure → Likely (10 of the owner's 162 have no body found); nothing else moves.
+- **Each of the 162 judged without itself** (with the cap): Lover 70 Sure / 1 Likely / 4 Check, 1 called Midnights
+  at Check (blue-and-gold); Midnights 19 / 15 / 2, 2 called Lover (the cut-out close-up at Likely, the red-lit dark
+  sequins at Check); Reputation (Eras) 21 / 3 / 3, 4 missed (dark, far, smoke), 1 called the 2018 one at Check;
+  Reputation tour 12 / 1 / 1, 2 of the one-sleeve look called Midnights at Check.
+- **First show, blocks apart**: Sure 28·0 / 18·0 / 20·0 / **8·0** (the 2018 outfit was 2 of 12 Sure, now 8);
+  Likely or better 35·0 / 25·2 / 26·3 / 8·0. The wrong Likelies are look-alikes worth knowing: **the blue 1989
+  two-piece reads as the blue-fringe Midnights** (2, at 0.63–0.66 — the new from-behind Midnights examples pull at
+  it), and a wide shot of the Reputation set with her too small to see (labelled "other"; it *is* that set).
+- **Non-outfit photos from other shows**: of 102, 0 Sure, 2 Likely, 12 Check. The 62-photo folder + video and the
+  window run as before (12 Lover + the video Sure, the orange two-piece Likely at 0.63).
+- **A version never seen** is weakest for the black ones: red-snake Reputation with all 24 left out → 7 Sure, 8
+  called something else (5 Midnights); the corset look → 3 Likely, 3 Check; the one-sleeve look → 1 Sure, 3 wrong.
+  Black sequins under stage light have little of their own to go by — each version needs its own examples, as
+  blue-and-gold Lover did.
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given

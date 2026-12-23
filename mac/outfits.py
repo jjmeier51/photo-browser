@@ -82,7 +82,8 @@ LEARNT_WEIGHT = 3.0                        # the person's own answers count this
 FAMILIAR = (0.50, 0.70)                    # the nearest reference's likeness: below → unknown, above → full weight
 VARIANT_NEAR = 0.85                        # a reference this alike may say which version of the outfit it is…
 VARIANT_LEAD = 0.04                        # …when no other version comes this close
-NO_BODY = 0.85                             # a photo with no body found: the whole picture alone, a little less sure
+NO_BODY = 0.79                             # a photo with no body found goes by the whole picture alone and is never Sure
+#                                            (under SURE on purpose: a dark silhouette from another set read 0.96 — §6cg-6)
 SURE, LIKELY, CHECK = 0.80, 0.60, 0.35
 FRAMES = 4                                 # of a video, evenly spread
 OTHER = "other"
