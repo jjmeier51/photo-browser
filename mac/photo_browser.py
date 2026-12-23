@@ -8928,6 +8928,26 @@ class Pane(QWidget):
         win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
         win.show()
 
+    def identify_outfits(self, folder: str) -> None:
+        """Identify Outfits… (outfits_window.py): which photos and videos under `folder` show Taylor Swift's Lover,
+        Midnights or Reputation bodysuits — read from the pictures (clothes, never a face), each with a confidence;
+        the person says Yes or No; Tag puts the outfit's tags on (one undo)."""
+        import outfits_window
+        for w in _VIEWERS:
+            if isinstance(w, outfits_window.OutfitsWindow) and w.folder == folder:
+                w.raise_()
+                w.activateWindow()
+                return
+        hooks = outfits_window.OutfitHooks(
+            retag=lambda add, remove: self.retag(add, remove, whose="outfit"),
+            carries=lambda p, tag: any(t.casefold() == tag.casefold() for t in tag_store().tags(p, fresh=False)),
+            view=lambda paths, start: self.view_media(start, among=paths), taken=taken_of)
+        win = outfits_window.OutfitsWindow(folder, hooks, self.window())
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+
     def find_duplicates(self, folder: str | list[str]) -> None:
         """Find Duplicates… (duplicates_window.py — the iPhone's): likely copies in `folder` — or in several
         folders looked at as one — ticked and moved to the Trash from there."""
@@ -10573,6 +10593,7 @@ class Pane(QWidget):
         menu.addAction("Randomized Clean Up…", lambda: self.clean_up(folder))
         menu.addAction("Find Jersey Number…", lambda: self.find_jersey(folder))
         menu.addAction("Identify Players…", lambda: self.find_players(folder))
+        menu.addAction("Identify Outfits…", lambda: self.identify_outfits(folder))
         menu.addAction("Rename Files Here…" if here else "Rename Files Inside…", lambda: self.rename_many([folder]))
         menu.addAction("Remove Leading Spaces from Names Here…" if here else "Remove Leading Spaces from Names…",
                        lambda: self.remove_leading_spaces(folder))
@@ -11410,7 +11431,7 @@ class Pane(QWidget):
         takes every one of them back. Returns how many photos got a tag they didn't have."""
         return self.retag(plan, {})[0]
 
-    def retag(self, add: dict, remove: dict) -> tuple[int, int]:
+    def retag(self, add: dict, remove: dict, whose: str = "player") -> tuple[int, int]:
         """Tags put on and taken off together ({tag: [paths]} each — Identify Players: a player's tag onto her
         photos, and off the ones the person said aren't her) as **one** step: one ⌘Z puts all of it back as it
         was. Only photos that change are touched. Returns (photos given a tag, photos that lost one)."""
@@ -11447,6 +11468,9 @@ class Pane(QWidget):
             tags_changed()
             if not n:
                 return f"The tag is back on {m:,} photo{'' if m == 1 else 's'}."
+            if whose != "player":               # (Identify Outfits: tags, not people)
+                return (f"{len(added)} tag{'s' if len(added) != 1 else ''} taken off again ({n:,} in all)"
+                        + (f", and put back on {m:,}" if m else "") + ".")
             return (f"{len(added)} player{'s’' if len(added) != 1 else '’s'} tags taken off {n:,} photos again"
                     + (f", and put back on {m:,}" if m else "") + ".")
         win = self.window()

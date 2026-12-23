@@ -1,0 +1,597 @@
+"""Identify Outfits (Dec 23) — which of Taylor Swift's tour bodysuits a photo or video shows, so it can be tagged:
+
+    Lover Bodysuit (The Eras Tour)        → "Lover Bodysuit", "The Eras Tour"
+    Midnights Bodysuit (The Eras Tour)    → "Midnights Bodysuit", "The Eras Tour"
+    Reputation Bodysuit (The Eras Tour)   → "Reputation Bodysuit", "The Eras Tour"
+    Reputation Bodysuit (Reputation Tour) → "Reputation Tour"
+
+The window (outfits_window.py) shows what was found, most likely first, and **the person says Yes or No** — like
+Identify Players. This is about clothes: nobody is recognised by their face, and nothing leaves the Mac.
+
+**How a picture is read.** CLIP (ViT-B/16, the image half only, through onnxruntime; 345 MB, downloaded on first
+use and SHA-checked like the face models) turns a picture into 512 numbers. Each photo gives up to four of them: the
+whole picture, and the body under each of the three largest faces (`bodies` — the face *detector* only, to know
+where a person stands). Each is compared with:
+
+- **reference pictures** (`outfit_refs.npz`, shipped: freely licensed concert photos — credits in
+  `outfit_refs_sources.json` — as numbers, labelled by hand: the four outfits, and "other": the tour's other
+  outfits, dancers, crowds, venues), by its nearest neighbours;
+- **the person's own answers** (`Learnt`, on the Mac): a photo confirmed joins the references for its outfit, one
+  turned down joins "other" — so it gets better at *this* library, its lighting and the outfit's colour variants;
+- **words** (the same file's text half, computed once when the file is made — no text model on the Mac): a
+  description of each outfit and of what it isn't.
+
+**What else counts** (`tour_of`): the folder's or file's name saying which tour ("Eras Tour", "Reputation Stadium
+Tour", "rep tour") — a photo named for the other tour can't be this tour's outfit — and, more weakly, the date being
+inside a tour's run (a saved picture's date may only be the day it was saved: it supports, it never rules out).
+
+**How sure** (`score`): Sure ≥ `SURE`, Likely ≥ `LIKELY`, Check ≥ `CHECK` — set against the measures in
+docs/feature-notes.md §6cg (photos of one show held apart in blocks, and a second set from other shows): change a
+threshold, `K` or the mix only against those. Videos: `FRAMES` frames, the outfit two of them agree on.
+
+Features are kept on the Mac (`features.sqlite`, by path + modified time + size) so a second look is quick.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+import app_identity
+
+HERE = Path(__file__).resolve().parent
+VERSION = "clip-b16-1"                     # stamped on kept features: another model, read again
+MODELS = {
+    "vision": {"file": "clip-vit-base-patch16-vision.onnx", "bytes": 345_060_583,
+               "sha256": "b5170b47c0ecc667c9af5b42ed460c341377706d1466d177798c65fe49ea1e6b",
+               "url": "https://huggingface.co/Xenova/clip-vit-base-patch16/resolve/"
+                      "342fdf2f67aded64d138ff074745fb4a5d2bba5f/onnx/vision_model.onnx",
+               "what": "picture model (CLIP ViT-B/16, MIT licence)"},
+}
+MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32)
+STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
+PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp", ".avif"}
+VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
+DECODE = 1600                              # a photo's longer side as looked at
+MOST_BODIES = 3
+MIN_FACE = 10                              # px: smaller than this, where the body is can't be told
+K = 7                                      # nearest references that vote
+FLOOR = 0.62                               # a reference less alike than this has no say
+WORDS = 0.25                               # the words' share of a reading (the references have the rest)
+FAMILIAR = (0.55, 0.80)                    # the nearest reference's likeness: below → unknown, above → full weight
+NO_BODY = 0.85                             # a photo with no body found: the whole picture alone, a little less sure
+SURE, LIKELY, CHECK = 0.60, 0.45, 0.35
+FRAMES = 4                                 # of a video, evenly spread
+OTHER = "other"
+
+
+@dataclass(frozen=True)
+class Outfit:
+    key: str
+    name: str                              # as shown
+    tags: tuple[str, ...]
+    tour: str                              # "eras" / "reputation"
+
+
+OUTFITS = (
+    Outfit("lover", "Lover Bodysuit", ("Lover Bodysuit", "The Eras Tour"), "eras"),
+    Outfit("midnights", "Midnights Bodysuit", ("Midnights Bodysuit", "The Eras Tour"), "eras"),
+    Outfit("rep_eras", "Reputation Bodysuit (Eras Tour)", ("Reputation Bodysuit", "The Eras Tour"), "eras"),
+    Outfit("rep_tour", "Reputation Bodysuit (Reputation Tour)", ("Reputation Tour",), "reputation"),
+)
+BY_KEY = {o.key: o for o in OUTFITS}
+KEYS = [o.key for o in OUTFITS]
+# What the outfits are, and aren't, in words — embedded by the text half when the reference file is made
+# (make_outfit_refs.py); change them there and make the file again.
+PROMPTS = {
+    "lover": ["Taylor Swift on stage in a sparkly pink and blue bejeweled bodysuit with sparkly boots, the Lover era of the Eras Tour",
+              "a singer on stage in a pastel pink sequin bodysuit and glitter knee-high boots",
+              "a singer on stage in a sparkly bodysuit in pink, blue, gold or purple jewels, in front of a pink Lover house set"],
+    "midnights": ["Taylor Swift on stage in a dark navy blue sequin bodysuit with a garter, the Midnights era of the Eras Tour",
+                  "a singer on stage in a midnight blue sparkly bodysuit and blue glitter boots",
+                  "a singer on stage in a dark blue sequin bodysuit under a sparkly blue fringe jacket"],
+    "rep_eras": ["Taylor Swift on stage in a black one-legged catsuit with red snakes, the Reputation era of the Eras Tour",
+                 "a singer on stage in an asymmetric black bodysuit with a red snake pattern winding around it",
+                 "a singer in a black and red snake jumpsuit with one bare leg"],
+    "rep_tour": ["Taylor Swift on stage in a black sequin hooded bodysuit and thigh-high black boots, Reputation Stadium Tour 2018",
+                 "a singer on stage in a black sparkly leotard with a hood and tall black boots",
+                 "a singer in a black sequin bodysuit with dancers in black and a giant snake on stage, 2018"],
+    OTHER: ["a crowd in a stadium at a concert", "an empty stage and big screens at a stadium", "concert merchandise",
+            "a mannequin in a museum", "a singer on stage in a long ball gown", "a singer on stage in a gold fringe dress",
+            "a singer on stage in a flowing folklore dress", "a singer on stage in a T-shirt and hat",
+            "a singer on stage in a two-piece crop top and skirt", "a singer playing a piano", "a woman on a red carpet",
+            "a casual street photo of a woman", "dancers on stage", "a selfie of fans at a concert",
+            "a singer on stage in a white dress", "a singer in an oversized sparkly T-shirt dress",
+            "a singer in a fuzzy lavender coat"],
+}
+# The tours' runs (first to last show) and how a name says which tour.
+TOURS = {"eras": (datetime(2023, 3, 17), datetime(2024, 12, 9)), "reputation": (datetime(2018, 5, 8), datetime(2018, 11, 22))}
+TOUR_WORDS = {"eras": re.compile(r"\beras?\b[\s_-]*tour|\bthe eras\b|\berastour\b|\bttpd\b", re.I),
+              "reputation": re.compile(r"\brep(utation)?\b[\s_-]*(stadium[\s_-]*)?tour|\breptour\b|\brepstadiumtour\b", re.I)}
+
+
+class Missing(Exception):
+    """The picture model (or onnxruntime) isn't there yet."""
+
+
+def folder() -> Path:
+    return app_identity.support() / "Outfits"
+
+
+def models_folder() -> Path:
+    env = os.environ.get("PHOTO_BROWSER_OUTFIT_MODELS")
+    return Path(env) if env else folder() / "models"
+
+
+def installed() -> bool:
+    return all((models_folder() / m["file"]).is_file() for m in MODELS.values())
+
+
+def download_size() -> int:
+    return sum(m["bytes"] for m in MODELS.values() if not (models_folder() / m["file"]).is_file())
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download(progress: Callable[[str], None] = lambda _t: None, stop: Callable[[], bool] | None = None) -> None:
+    """The picture model, checked against its published SHA-256 before it's kept (and the face finder's, for where
+    a body is). `OSError` with a sentence when it can't."""
+    import faces
+    import net_fetch
+    if not faces.installed():
+        faces.download(progress, stop)
+    dest_dir = models_folder()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for m in MODELS.values():
+        dest = dest_dir / m["file"]
+        if dest.is_file():
+            continue
+        part = dest_dir / (m["file"] + ".part")
+        total = m["bytes"]
+        progress(f"Downloading the {m['what']}…")
+        got, why = net_fetch.fetch_to_file(
+            m["url"], {"User-Agent": "PhotoBrowser/1.0"}, str(part), limit=7200, stop=stop, min_bytes=1000,
+            progress=lambda have, _t, m=m: progress(f"Downloading the {m['what']}… {have / 1e6:.0f} of {total / 1e6:.0f} MB"))
+        if not got:
+            raise OSError(f"The {m['what']} couldn't be downloaded: {why}.")
+        if _sha256(part) != m["sha256"]:
+            part.unlink(missing_ok=True)
+            raise OSError(f"The {m['what']} that came down isn't the published file (its checksum differs) — it wasn't kept.")
+        os.replace(part, dest)
+
+
+_session = None
+_session_lock = threading.Lock()
+
+
+def session():
+    global _session
+    with _session_lock:
+        if _session is None:
+            try:
+                import onnxruntime as ort
+            except ImportError as e:
+                raise Missing("onnxruntime isn't installed") from e
+            path = models_folder() / MODELS["vision"]["file"]
+            if not path.is_file():
+                raise Missing("the picture model isn't downloaded")
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = max(1, min(6, (os.cpu_count() or 4) - 1))
+            opts.log_severity_level = 3
+            _session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+        return _session
+
+
+def release() -> None:
+    """The model's memory given back (a third of a gigabyte) — the window calls it when a look ends."""
+    global _session
+    with _session_lock:
+        _session = None
+
+
+def _prepare(im) -> np.ndarray:
+    """CLIP's picture: the whole of it, set on a black square (nothing cut off — a wide stage keeps its ends), 224 px."""
+    from PIL import Image
+    im = im.convert("RGB")
+    w, h = im.size
+    side = max(w, h)
+    square = Image.new("RGB", (side, side), (0, 0, 0))
+    square.paste(im, ((side - w) // 2, (side - h) // 2))
+    a = np.asarray(square.resize((224, 224), Image.Resampling.BICUBIC), np.float32) / 255.0
+    return ((a - MEAN) / STD).transpose(2, 0, 1)
+
+
+def embed(images: list) -> np.ndarray:
+    """One row of 512 numbers (length 1) for each Pillow picture."""
+    if not images:
+        return np.zeros((0, 512), np.float32)
+    s = session()
+    x = np.stack([_prepare(im) for im in images]).astype(np.float32)
+    out = s.run(None, {s.get_inputs()[0].name: x})[0]
+    return (out / np.linalg.norm(out, axis=1, keepdims=True)).astype(np.float32)
+
+
+def bodies(im) -> list[tuple[float, float, float, float]]:
+    """Where people stand: the box of the body under each of the largest faces (the face *finder* only — nobody is
+    recognised), as pixels (x0, y0, x1, y1), the largest face first."""
+    import faces
+    W, H = im.size
+    out = []
+    for row in faces.detect(im, 0.6):
+        x, y, w, h = (float(v) for v in row[:4])
+        if min(w, h) < MIN_FACE:
+            continue
+        cx = x + w / 2
+        box = (max(0.0, cx - 2.6 * h), max(0.0, y - 0.7 * h), min(float(W), cx + 2.6 * h), min(float(H), y + 7.3 * h))
+        if box[2] - box[0] >= 24 and box[3] - box[1] >= 24:
+            out.append((h, box))
+    out.sort(key=lambda t: -t[0])
+    return [b for _h, b in out[:MOST_BODIES]]
+
+
+@dataclass
+class Features:
+    whole: np.ndarray                                   # 512
+    crops: np.ndarray                                   # n × 512
+    boxes: list[tuple[float, float, float, float]]      # the crops' boxes, fractions of the picture
+
+
+def features_of(im) -> Features:
+    """What a picture is compared by: the whole of it, and each body in it."""
+    W, H = im.size
+    found = bodies(im)
+    vectors = embed([im] + [im.crop(tuple(int(v) for v in b)) for b in found])
+    return Features(vectors[0], vectors[1:], [(b[0] / W, b[1] / H, b[2] / W, b[3] / H) for b in found])
+
+
+# ----------------------------------------------------------------------------- kept features (on the Mac)
+
+class Kept:
+    """Each file's features by path, modified time and size — so a second look reads nothing again."""
+
+    def __init__(self) -> None:
+        folder().mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(folder() / "features.sqlite"), check_same_thread=False)
+        self.lock = threading.Lock()
+        with self.lock:
+            self.db.execute("CREATE TABLE IF NOT EXISTS f (path TEXT PRIMARY KEY, stamp TEXT, doc BLOB)")
+            self.db.commit()
+        self.pending = 0
+
+    @staticmethod
+    def stamp(path: str) -> str:
+        st = os.stat(path)
+        return f"{VERSION}|{st.st_mtime_ns}|{st.st_size}"
+
+    def get(self, path: str) -> list[Features] | None:
+        try:
+            stamp = self.stamp(path)
+        except OSError:
+            return None
+        with self.lock:
+            row = self.db.execute("SELECT stamp, doc FROM f WHERE path = ?", (path,)).fetchone()
+        if not row or row[0] != stamp:
+            return None
+        try:
+            doc = json.loads(row[1])
+            out = []
+            for d in doc:
+                v = np.frombuffer(bytes.fromhex(d["v"]), np.float16).astype(np.float32).reshape(-1, 512)
+                out.append(Features(v[0], v[1:], [tuple(b) for b in d["b"]]))
+            return out
+        except (ValueError, KeyError, IndexError):
+            return None
+
+    def put(self, path: str, feats: list[Features]) -> None:
+        try:
+            stamp = self.stamp(path)
+        except OSError:
+            return
+        doc = json.dumps([{"v": np.vstack([f.whole[None], f.crops]).astype(np.float16).tobytes().hex(), "b": f.boxes}
+                          for f in feats])
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO f (path, stamp, doc) VALUES (?, ?, ?)", (path, stamp, doc))
+            self.pending += 1
+            if self.pending >= 50:
+                self.db.commit()
+                self.pending = 0
+
+    def flush(self) -> None:
+        with self.lock:
+            self.db.commit()
+            self.pending = 0
+
+
+# ----------------------------------------------------------------------------- references
+
+class References:
+    """What a picture is compared with: the shipped reference pictures (as numbers), what the person has confirmed
+    or turned down (`Learnt`), and the words. Whole pictures are compared with whole pictures, bodies with bodies."""
+
+    def __init__(self, learnt: "Learnt | None" = None) -> None:
+        doc = np.load(str(refs_path()), allow_pickle=False)
+        vectors = doc["vectors"].astype(np.float32)
+        labels = [str(x) for x in doc["labels"]]
+        whole = doc["whole"].astype(bool)
+        self.text = doc["text"].astype(np.float32)
+        self.text_keys = [str(x) for x in doc["text_keys"]]
+        extra_v, extra_l, extra_w = learnt.rows() if learnt is not None else (np.zeros((0, 512), np.float32), [], [])
+        self.learnt = len(extra_l)
+        self.sets = {}
+        for kind in (True, False):
+            v = [vectors[i] for i in range(len(labels)) if whole[i] == kind] + \
+                [extra_v[i] for i in range(len(extra_l)) if extra_w[i] == kind]
+            lab = [labels[i] for i in range(len(labels)) if whole[i] == kind] + \
+                  [extra_l[i] for i in range(len(extra_l)) if extra_w[i] == kind]
+            self.sets[kind] = (np.array(v, np.float32).reshape(-1, 512), lab)
+
+    def words(self, f: np.ndarray) -> dict[str, float]:
+        logits = 100.0 * self.text @ f
+        p = np.exp(logits - logits.max())
+        p /= p.sum()
+        out: dict[str, float] = {}
+        for k, v in zip(self.text_keys, p):
+            out[k] = out.get(k, 0.0) + float(v)
+        return out
+
+    def reading(self, f: np.ndarray, whole: bool) -> dict[str, float]:
+        """How much one row of numbers is each outfit (0–1 each): its nearest references' votes, mixed with the
+        words, less when even the nearest reference isn't much like it."""
+        R, labels = self.sets[whole]
+        votes: dict[str, float] = {}
+        near = 0.0
+        if len(labels):
+            s = R @ f
+            idx = np.argsort(-s)[:K]
+            near = float(s[idx[0]])
+            for j in idx:
+                votes[labels[j]] = votes.get(labels[j], 0.0) + max(float(s[j]) - FLOOR, 0.0)
+        total = sum(votes.values()) or 1e-9
+        said = self.words(f)
+        familiar = min(1.0, max(0.0, (near - FAMILIAR[0]) / (FAMILIAR[1] - FAMILIAR[0])))
+        return {k: ((1 - WORDS) * votes.get(k, 0.0) / total + WORDS * said.get(k, 0.0)) * familiar for k in KEYS}
+
+
+def refs_path() -> Path:
+    return HERE / "outfit_refs.npz"
+
+
+class Learnt:
+    """The person's answers as references, on the Mac: a confirmed photo's rows for its outfit, a turned-down one's
+    as "other". Kept by path so an answer changed or taken back replaces what was learnt from it."""
+
+    def __init__(self) -> None:
+        self.path = folder() / "learnt.json"
+        try:
+            self.doc = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.doc = {}
+
+    def put(self, path: str, outfit: str, value: bool | None, feats: list[Features]) -> None:
+        key = f"{outfit}|{path}"
+        if value is None or not feats:
+            self.doc.pop(key, None)
+            return
+        f = feats[0] if len(feats) == 1 else max(feats, key=lambda x: len(x.crops))     # (a video: its fullest frame)
+        rows = [{"w": True, "v": f.whole.astype(np.float16).tobytes().hex()}] + \
+               [{"w": False, "v": c.astype(np.float16).tobytes().hex()} for c in f.crops]
+        self.doc[key] = {"label": outfit if value else OTHER, "rows": rows}
+
+    def save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".part")
+            tmp.write_text(json.dumps(self.doc), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def rows(self) -> tuple[np.ndarray, list[str], list[bool]]:
+        v, labels, whole = [], [], []
+        for entry in self.doc.values():
+            for r in entry.get("rows") or []:
+                try:
+                    v.append(np.frombuffer(bytes.fromhex(r["v"]), np.float16).astype(np.float32))
+                except (ValueError, KeyError):
+                    continue
+                labels.append(str(entry.get("label") or OTHER))
+                whole.append(bool(r.get("w")))
+        return np.array(v, np.float32).reshape(-1, 512), labels, whole
+
+    def count(self) -> int:
+        return len(self.doc)
+
+    def forget(self) -> None:
+        self.doc = {}
+        self.save()
+
+
+# ----------------------------------------------------------------------------- which tour
+
+def tour_of(path: str, taken: float | None = None, under: str = "") -> tuple[str, str]:
+    """(the tour a file is from, how that's known) — by its folders' and its own name (below `under`), else by its
+    date being inside a tour's run; ("", "") when neither says."""
+    rel = os.path.relpath(path, under) if under else path
+    text = rel.replace(os.sep, " / ")
+    hits = [t for t, pat in TOUR_WORDS.items() if pat.search(text)]
+    if len(hits) == 1:
+        return hits[0], "its folder or name"
+    if taken:
+        when = datetime.fromtimestamp(taken)
+        for t, (a, b) in TOURS.items():
+            if a <= when <= b:
+                return t, "its date"
+    return "", ""
+
+
+# ----------------------------------------------------------------------------- one file
+
+@dataclass
+class Finding:
+    path: str
+    outfit: str                                  # an OUTFITS key
+    score: float                                 # 0–1
+    why: str = ""
+    box: tuple[float, float, float, float] | None = None    # the body it was read from, fractions (None: the whole picture)
+    video: bool = False
+    others: dict = field(default_factory=dict)   # the other outfits' scores (for the report)
+
+    @property
+    def band(self) -> str:
+        return "sure" if self.score >= SURE else "likely" if self.score >= LIKELY else "check"
+
+
+def score(feats: Features, refs: References) -> tuple[dict[str, float], dict[str, tuple | None]]:
+    """({outfit: 0–1}, {outfit: the body it was read from}) for one picture: the whole picture's reading and its
+    best body's, half each — a body alone can be a dancer's, a whole picture alone only the stage."""
+    whole = refs.reading(feats.whole, True)
+    per_crop = [refs.reading(c, False) for c in feats.crops]
+    out, where = {}, {}
+    for k in KEYS:
+        if per_crop:
+            i = max(range(len(per_crop)), key=lambda j: per_crop[j][k])
+            out[k] = 0.5 * (whole[k] + per_crop[i][k])
+            where[k] = feats.boxes[i] if i < len(feats.boxes) else None
+        else:
+            out[k] = whole[k] * NO_BODY
+            where[k] = None
+    return out, where
+
+
+def judge(path: str, feats: list[Features], refs: References, tour: tuple[str, str] = ("", "")) -> Finding | None:
+    """What a file (its picture, or a video's frames) shows, or None when no outfit reaches `CHECK`."""
+    video = len(feats) > 1 or os.path.splitext(path)[1].lower() in VIDEO_EXTS
+    per = [score(f, refs) for f in feats]
+    if not per:
+        return None
+    totals: dict[str, float] = {}
+    where = {}
+    for k in KEYS:
+        vals = sorted((p[0][k] for p in per), reverse=True)
+        # a video is the outfit two of its frames agree on (one frame alone counts for less)
+        totals[k] = vals[0] if len(vals) == 1 else 0.5 * (vals[0] + vals[1])
+        best = max(range(len(per)), key=lambda i: per[i][0][k])
+        where[k] = per[best][1][k]
+    said, how = tour
+    notes = []
+    if said:
+        named = how != "its date"
+        for k in KEYS:
+            if BY_KEY[k].tour != said:
+                if named:
+                    totals[k] = 0.0              # named for the other tour: it can't be this outfit
+            elif totals[k] >= CHECK * 0.8 and sum(1 for o in OUTFITS if o.tour == said) == 1:
+                # the tour's only outfit here (the Reputation tour's): the tour being known speaks for it. Not so
+                # for the Eras Tour — most photos in an "Eras Tour" folder show its *other* outfits, and the boost
+                # had pushed a wrong one (an orange two-piece read as Lover) to the edge of Sure.
+                # A name is the person's (or the album's) word; a date may only be when the file was saved.
+                totals[k] = min(1.0, totals[k] * 1.15 + 0.03) if named else min(1.0, totals[k] * 1.06)
+        notes.append(f"{'The Eras Tour' if said == 'eras' else 'the Reputation Stadium Tour'} by {how}")
+    k = max(totals, key=totals.get)
+    if totals[k] < CHECK:
+        return None
+    second = max((v for kk, v in totals.items() if kk != k), default=0.0)
+    notes.insert(0, f"looks like the {BY_KEY[k].name} ({totals[k] * 100:.0f}%)" +
+                 (f"; next {second * 100:.0f}%" if second >= CHECK * 0.6 else ""))
+    if video:
+        notes.append(f"{len(feats)} frames looked at")
+    return Finding(path, k, float(totals[k]), "; ".join(notes), where[k], video, {kk: round(v, 3) for kk, v in totals.items()})
+
+
+def open_upright(path: str):
+    import faces
+    return faces.open_upright(path, DECODE)
+
+
+def read_file(path: str, kept: Kept | None = None, stop: Callable[[], bool] = lambda: False) -> list[Features]:
+    """A file's features: a photo's one picture, a video's `FRAMES` frames. Kept from the last time when the file
+    hasn't changed. [] for what can't be read."""
+    if kept is not None:
+        got = kept.get(path)
+        if got is not None:
+            return got
+    ext = os.path.splitext(path)[1].lower()
+    out: list[Features] = []
+    try:
+        if ext in VIDEO_EXTS:
+            import frame_export
+            import media_info
+            length = media_info.video_duration(path) or 0
+            moments = [length * (i + 0.5) / FRAMES for i in range(FRAMES)] if length > 2 else [max(0.0, length / 2)]
+            for t in moments:
+                if stop():
+                    return []
+                im = frame_export.frame_image(path, t)
+                if im is not None:
+                    im.thumbnail((DECODE, DECODE))
+                    out.append(features_of(im))
+        else:
+            out.append(features_of(open_upright(path)))
+    except Missing:
+        raise
+    except Exception:  # noqa: BLE001 — a file that can't be read just isn't looked at
+        return []
+    if kept is not None and out:
+        kept.put(path, out)
+    return out
+
+
+def files_under(root: str, videos: bool = True, stop: Callable[[], bool] = lambda: False) -> list[str]:
+    out = []
+    for base, dirs, names in os.walk(root):
+        if stop():
+            break
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for n in sorted(names):
+            if n.startswith("."):
+                continue
+            ext = os.path.splitext(n)[1].lower()
+            if ext in PHOTO_EXTS or (videos and ext in VIDEO_EXTS):
+                out.append(os.path.join(base, n))
+    return out
+
+
+def scan(root: str, refs: References, kept: Kept | None = None, videos: bool = True,
+         taken: Callable[[str], float | None] = lambda _p: None,
+         progress: Callable[[int, int, int], None] = lambda done, total, found: None,
+         found: Callable[[Finding], None] = lambda f: None, stop: Callable[[], bool] = lambda: False,
+         note: Callable[[str], None] = lambda _t: None) -> list[Finding]:
+    """Every photo (and video) under `root` looked at; the ones showing an outfit, most sure first."""
+    note("Listing the folder…")
+    paths = files_under(root, videos, stop)
+    out: list[Finding] = []
+    began = time.monotonic()
+    for i, path in enumerate(paths):
+        if stop():
+            break
+        feats = read_file(path, kept, stop)
+        if feats:
+            f = judge(path, feats, refs, tour_of(path, taken(path), root))
+            if f is not None:
+                out.append(f)
+                found(f)
+        if i % 5 == 0 or i + 1 == len(paths):
+            progress(i + 1, len(paths), len(out))
+        if i and i % 200 == 0 and kept is not None:
+            kept.flush()
+    if kept is not None:
+        kept.flush()
+    note(f"Looked at {min(len(paths), i + 1 if paths else 0):,} files in {time.monotonic() - began:.0f} s.")
+    out.sort(key=lambda f: -f.score)
+    return out

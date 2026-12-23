@@ -548,6 +548,9 @@ def install(win, sf) -> None:
     act(t, "Identify Players…", lambda: pane().find_players(folder_target()), None, folder_target,
         "Who on the Nebraska volleyball roster (2023 on) is in each photo of this folder — from captions, faces and "
         "jersey numbers, each with a confidence; you check the unsure ones, then tag every player's photos")
+    act(t, "Identify Outfits…", lambda: pane().identify_outfits(folder_target()), None, folder_target,
+        "Which photos and videos in this folder show Taylor Swift's Lover, Midnights or Reputation bodysuits — read "
+        "from the pictures, each with a confidence; you say Yes or No, then tag them (Lover Bodysuit, The Eras Tour…)")
     act(t, "Find Jersey Number…", lambda: pane().find_jersey(folder_target()), None, folder_target,
         "The photos in this folder of someone wearing a number (27 to start) — found from the captions and read in the "
         "pictures, each with a confidence; you check the unsure ones, then tag them all #27")

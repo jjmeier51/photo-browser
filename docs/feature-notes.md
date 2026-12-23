@@ -8765,6 +8765,70 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
 
+### 6cg. Identify Outfits — Taylor Swift's tour bodysuits (Mac, Dec 23)
+
+"A function that views photos and videos and identifies what Taylor Swift is wearing so that we can automatically
+tag [them]. Similar to the Nebraska volleyball function, but more advanced" — the Lover bodysuit (its colour
+variants), the Midnights bodysuit and the Reputation bodysuit of The Eras Tour, and the Reputation Stadium Tour's;
+"then, like the volleyball functionality, it should ask the user to confirm". Right-click a folder ▸ **Identify
+Outfits…** / Tools ▸ Identify Outfits… (`mac/outfits.py`, `mac/outfits_window.py`, `Pane.identify_outfits`).
+
+**Tags** (`outfits.OUTFITS`): Lover → "Lover Bodysuit" + "The Eras Tour"; Midnights → "Midnights Bodysuit" + "The
+Eras Tour"; Reputation (Eras) → "Reputation Bodysuit" + "The Eras Tour"; Reputation (2018) → "Reputation Tour".
+Spelt as the iPhone's Taylor Swift labels are ("The Eras Tour", no apostrophe). They are *tags* (shared with the
+iPhone through the drive); the iPhone's fixed "Taylor Swift Labels" are a separate, phone-only store.
+
+**How it reads a picture** — clothes, never a face (the face *finder* only says where a body is):
+- CLIP ViT-B/16, the image half, by onnxruntime (345 MB, fetched on first use from a pinned revision, SHA-checked).
+  **The quantized model was measured and left** (act accuracy 80 % against 87 %).
+- Per photo up to four readings: the whole picture (set on a black square — nothing cut off) and the body under
+  each of the three largest faces (`bodies`: 5.2 face-heights wide, 8 tall). Each compared with its own kind
+  (`References.sets`): its `K` = 7 nearest references vote by how alike they are (above `FLOOR`), mixed 75 / 25 with
+  **words** (CLIP's text half over `PROMPTS`, embedded when the reference file is made — no text model or tokenizer
+  on the Mac), and scaled down when even the nearest reference is unlike it (`FAMILIAR`).
+- A photo's score per outfit = half the whole picture's reading + half its best body's (`score`): a body alone can
+  be a dancer's, the whole picture alone only the stage. No body found → the whole picture × `NO_BODY`.
+- **The tour** (`tour_of`): a folder or file named for a tour rules the other tour's outfit out; for the Reputation
+  tour (one outfit) it also speaks for it. An "Eras Tour" name does **not** raise an Eras outfit — most photos there
+  show the other acts, and the boost had pushed a wrong one to the edge of Sure. A date inside a tour's run only
+  supports (a saved picture's date may be the day it was saved).
+- **Videos**: `FRAMES` = 4 frames (`frame_export.frame_image`); the outfit is the mean of its two best frames.
+- Features are kept on the Mac (`Outfits/features.sqlite`, by path + modified time + size): a second look is instant.
+
+**References** (`mac/outfit_refs.npz`, 1.1 MB — numbers only; made by `mac/make_outfit_refs.py`): 434 freely
+licensed Flickr photos (`outfit_refs_sources.json` credits each: one photographer's whole Eras show by set, and
+four people's 2018 shows), labelled **by hand** from contact sheets — 42 Lover, 29 Midnights (the bodysuit, with or
+without the fringed jacket; the coat and T-shirt dress are "other"), 30 Reputation (Eras), 12 Reputation tour, 321
+"other" (the tour's other acts, dancers, far stage shots, crowds, venues).
+
+**The person's word, and learning from it** (`Learnt`, on the Mac): Yes / No per photo or for a selection (kept by
+folder in `jersey.Decisions`, slot `outfit:<key>`); a confirmed photo's readings join that outfit's references, a
+turned-down one's join "other"; **Find Again** then goes by them. Tag = Sure + confirmed (+ Likely not answered, if
+ticked) through `Pane.retag` (one undo); a turned-down photo loses the outfit's own tag, never a tour's.
+
+**§6cg-2 — measures (change `K`, `FLOOR`, `WORDS`, the mix or a band only against these).**
+*One show, blocks held apart* (each act's photos cut in four by time; a photo is read without its own block or its
+three neighbours): act from the whole picture 82 %, from bodies 85 %, both 87.5 %. The shipped scoring, found / wrong:
+
+| | Lover (42) | Midnights (29) | Reputation Eras (30) | Reputation tour (12) |
+|---|---|---|---|---|
+| Sure ≥ 0.60 | 32 / 0 | 2 / 0 | 11 / 1 | 2 / 0 |
+| Likely ≥ 0.45 | 40 / 2 | 16 / 0 | 21 / 4 | 4 / 0 |
+| Check ≥ 0.35 | 42 / 5 | 20 / 2 | 22 / 6 | 8 / 1 |
+
+(at 0.25 the wrong ones were 27 / 18 / 14 / 3 — why `CHECK` is 0.35). Words alone: far worse (Reputation tour: 80
+wrong) — they only steady the references.
+*Other shows* (62 photos never used as references: Wembley 2024, a tribute performer in the Lover design, crowds,
+venues, merchandise, museum pieces; plus a video cut from four of them), through the real engine and window: 10 of
+12 Lover bodysuits and the video found (5 Sure — all three real Wembley ones), 2 wrong of 51 (an orange two-piece
+Likely, a silver dress To Check), **none among the 43 crowd / venue / merchandise shots**. After nine Yes / No
+answers, Find Again found the one missed (98 %) and kept the turned-down ones down. 0.7 s a photo on four cores.
+
+**Honest limits.** Midnights and the 2018 Reputation bodysuit are mostly Likely / To Check until confirmed ones
+teach it; the Lover colour variants and the gold Reputation variant are only in the words, not the references;
+nothing independent was available to test Midnights or either Reputation outfit on other shows; never run on the
+person's library or on a Mac (the download, the window on macOS, speed on Apple silicon).
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given
