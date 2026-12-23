@@ -1981,6 +1981,17 @@ that size are left as they are — nothing is ever scaled down. The capture date
 results are tagged **upscaled**. HDR videos stay HDR. 4K is slow and makes large files. It uses the Mac's
 own video engine when Xcode's Command Line Tools are installed, else ffmpeg.
 
+### Clip Video — a stretch of a video as a new one (`clip_window.py`, `video_clip.py`)
+
+Right-click a video ▸ Edit ▸ **Clip Video…** (also the Video menu and the viewer's ⋯, which opens it on the moment the
+video is at). Drag the strip's two yellow ends to choose the stretch — any length; **I** and **O** set an end
+where the video is, and Start / End can be typed. On **Trim and Crop** drag the box on the video by its corners,
+sides or middle (Freeform, or held to a shape such as 9:16). On **Stickers** the clip is shown as it will be:
+add the photo editor's stickers, your own, emoji, text or a Snapchat caption, and drag them into place. Choose
+the **size** (as cropped, 720p … 4K), the **frame rate** and whether it keeps its **sound**, then **Save Clip**:
+a new "name (clip)" video beside the original, with its dates and tags and the tag "clipped". The original isn't
+touched. Needs ffmpeg. An HDR video stays HDR unless stickers go on it.
+
 ### Clone Drive to a New SSD — move the whole library without losing anything (`clone_window.py`, `clone_drive.py`)
 
 **File ▸ Clone Drive to a New SSD…** copies everything on one drive to the same place on another, and

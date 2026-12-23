@@ -31,7 +31,9 @@ LABEL = "clip"                                  # "<name> (clip).mp4"
 SIZES = [(0, "As Cropped"), (720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "4K")]      # the short side
 RATES = [(0, "Same as the Video"), (24, "24 fps"), (25, "25 fps"), (30, "30 fps"), (50, "50 fps"), (60, "60 fps")]
 MIN_LENGTH = 0.1                                # seconds: the shortest clip
-MIN_SIDE = 16                                   # pixels: the smallest crop an encoder takes
+MIN_SIDE = 16
+LONGEST = 8192                  # the longer side an HEVC encoder takes; H.264's is half that (`H264_LONGEST`)
+H264_LONGEST = 4096                                   # pixels: the smallest crop an encoder takes
 FULL = (0.0, 0.0, 1.0, 1.0)
 AUDIO = ["-c:a", "aac", "-b:a", "256k"]         # re-encoded: a copied stream can only be cut at its packets
 
@@ -166,7 +168,11 @@ def out_size(src: Source, plan: Plan) -> tuple[int, int]:
     if abs(ratio - w / h) > 0.02:                       # (a box pushed to the smallest an encoder takes)
         ratio = w / h
     size = even(plan.size)
-    return (size, even(size / ratio)) if ratio <= 1 else (even(size * ratio), size)
+    ow, oh = (size, even(size / ratio)) if ratio <= 1 else (even(size * ratio), size)
+    longest = max(ow, oh)
+    if longest > LONGEST:                               # a thin strip at "4K" would be 38,400 wide: no encoder's
+        ow, oh = even(ow * LONGEST / longest), even(oh * LONGEST / longest)
+    return ow, oh
 
 
 def out_fps(src: Source, plan: Plan) -> float:
@@ -280,7 +286,8 @@ def export(src: Source, plan: Plan, overlay: str | None = None, out: str | None 
     stopped = stop or (lambda: False)
     ow, oh = out_size(src, plan)
     hdr = keeps_hdr(src, plan, bool(overlay))
-    codecs = video_tools.encoders(min(ow, oh), hdr, src.transfer if hdr else "")
+    # (HEVC over 1080p as everywhere else — and for anything too long for H.264, however short its other side)
+    codecs = video_tools.encoders(2160 if max(ow, oh) > H264_LONGEST else min(ow, oh), hdr, src.transfer if hdr else "")
     reached = [0.0]
 
     def line(text: str) -> None:

@@ -44,11 +44,11 @@ NEAR = 12.0                                     # px: how close counts as on a h
 
 def clock(seconds: float, fine: bool = True) -> str:
     """0:07.25, 12:03.00, 1:02:03.50 — a moment in the video."""
-    seconds = max(0.0, float(seconds))
-    whole = int(seconds)
+    total = int(round(max(0.0, float(seconds)) * 100))      # (in hundredths, so 7.996 is 0:08.00, not 0:07.00)
+    whole, hundredths = divmod(total, 100)
     h, rest = divmod(whole, 3600)
     m, s = divmod(rest, 60)
-    tail = f".{int(round((seconds - whole) * 100)) % 100:02d}" if fine else ""
+    tail = f".{hundredths:02d}" if fine else ""
     return (f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}") + tail
 
 
@@ -920,8 +920,8 @@ class ClipWindow(QWidget):
 
     def set_end(self, t: float, look: bool = False) -> None:
         self.end = max(min(self.src.duration, t), self.start + video_clip.MIN_LENGTH)
-        if look:
-            self.seek(self.end, pause=True)
+        if look:                                # the last frame *in* the clip (the frame at the end itself is left out)
+            self.seek(max(self.start, self.end - 1.0 / max(1.0, self.src.fps)), pause=True)
         self._stretch_changed()
 
     def _stretch_changed(self) -> None:

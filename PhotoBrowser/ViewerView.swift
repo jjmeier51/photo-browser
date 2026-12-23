@@ -31,6 +31,8 @@ struct ViewerView: View {
     @State private var thumbnailEntry: Entry?           // "Set as Thumbnail" cropper target
     @State private var gifCoverEntry: Entry?            // "Create GIF Cover…" editor target (a video)
     @State private var gifCoverStart = 0.0              // …opening on the moment the video was at
+    @State private var clipEntry: Entry?                // "Clip Video…" editor target (a video)
+    @State private var clipStart = 0.0                  // …opening on the moment the video was at
     @State private var showEditor = false
     @State private var showStudio = false
     @State private var showResize = false
@@ -64,7 +66,7 @@ struct ViewerView: View {
                 PageView(item: item,
                          coverSource: coverSource,
                          usePoster: !hasPaged,
-                         infoShown: showInfo || gifCoverEntry != nil,    // (the GIF editor plays its own preview)
+                         infoShown: showInfo || gifCoverEntry != nil || clipEntry != nil,   // (those editors play their own preview)
                          onDismiss: { dismiss() },
                          onInfo: { showInfo = true },
                          onZoomChanged: { isZoomed = $0 },
@@ -157,6 +159,9 @@ struct ViewerView: View {
         }
         .sheet(item: $gifCoverEntry) { entry in
             GIFCoverEditor(video: entry.url, startAt: gifCoverStart)
+        }
+        .fullScreenCover(item: $clipEntry) { entry in
+            VideoClipEditor(url: entry.url, startAt: clipStart)
         }
         // Show the real capture date (EXIF / video creation) — for exported video
         // frames this is the video's date, not the file's creation/modified time.
@@ -365,6 +370,15 @@ struct ViewerView: View {
                         }
                         Button { useAsAlbumCover() } label: {
                             Label("Use as Album Cover", systemImage: "rectangle.center.inset.filled.badge.plus")
+                        }
+                        if let current, current.kind == .video, !isWebVideo(current.url), !library.pureTransferMode {
+                            // A stretch of this video as a new one — cropped, sized, with stickers.
+                            Button {
+                                clipStart = coverSource.liveTime?() ?? 0
+                                DispatchQueue.main.async { clipEntry = current }       // (after the menu has closed)
+                            } label: {
+                                Label("Clip Video…", systemImage: "film.stack")
+                            }
                         }
                         if let current, current.kind == .video, !isWebVideo(current.url) {
                             // A few seconds from where the video is now, as a folder's moving cover.

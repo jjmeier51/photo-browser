@@ -127,7 +127,9 @@ enum EditPipeline {
 
     // MARK: Stickers
 
-    private static func stickerStage(_ image: CIImage, _ stickers: [EditSticker]?) -> CIImage {
+    /// Also called on its own by the video clip editor (`VideoClipEditor.stickerLayer`): over a clear picture
+    /// the clip's size it gives every sticker and word as one layer, placed exactly as on a photo.
+    static func stickerStage(_ image: CIImage, _ stickers: [EditSticker]?) -> CIImage {
         guard let stickers, !stickers.isEmpty else { return image }
         let e = image.extent
         guard e.width > 0, e.height > 0 else { return image }

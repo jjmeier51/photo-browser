@@ -159,6 +159,7 @@ struct FolderView: View {
     @State private var exportTarget: Entry?
     @State private var trimTarget: Entry?
     @State private var gifCoverTarget: Entry?           // long-press ▸ Create GIF Cover… (a video)
+    @State private var clipTarget: Entry?               // long-press ▸ Clip Video… (a video)
     @State private var combineRequest: CombineRequest?
     @State private var cropRequest: CropRequest?
     @State private var frameExportRequest: FrameExportRequest?
@@ -1279,6 +1280,15 @@ struct FolderView: View {
                 } label: {
                     Label("Trim Video…", systemImage: "scissors")
                 }
+                if !isWebVideo(entry.url), !library.pureTransferMode {
+                    // A stretch of it as a new video: cropped freely, at a chosen size and frame rate, stickers on it.
+                    Button {
+                        let e = entry
+                        DispatchQueue.main.async { clipTarget = e }   // defer so the menu dismissal doesn't swallow the cover
+                    } label: {
+                        Label("Clip Video…", systemImage: "film.stack")
+                    }
+                }
                 if !isWebVideo(entry.url) {
                     Button {
                         let e = entry
@@ -1601,6 +1611,7 @@ struct FolderView: View {
                 }
             }
             .fullScreenCover(item: $trimTarget) { e in VideoTrimView(url: e.url) { Task { await reload() } } }
+            .fullScreenCover(item: $clipTarget) { e in VideoClipEditor(url: e.url) { Task { await reload() } } }
             .sheet(item: $gifCoverTarget) { e in GIFCoverEditor(video: e.url) }
             .sheet(item: $combineRequest) { req in
                 VideoCombineView(videos: req.videos) { ordered in runCombine(ordered) }

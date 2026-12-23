@@ -2616,7 +2616,9 @@ private struct ZoomablePreview: UIViewRepresentable {
 /// sticker also carries a ✕ at one corner (delete) and a handle at the opposite one that resizes and turns it
 /// with a single finger. A small sticker keeps a 44-point square to be grabbed by. A tap on bare photo
 /// lets go of the selection.
-private struct StickerOverlay: View {
+///
+/// Shared with the video clip editor (`VideoClipEditor`), where the "photo" is the cropped clip.
+struct StickerOverlay: View {
     @Binding var stickers: [PhotoEditorView.StickerItem]
     @Binding var selected: UUID?
     let imageSize: CGSize
@@ -2802,7 +2804,8 @@ private struct StickerOverlay: View {
 }
 
 /// Draggable / resizable / rotatable overlay for text items (shows each item's cached rendered image).
-private struct TextOverlay: View {
+/// Shared with the video clip editor (`VideoClipEditor`).
+struct TextOverlay: View {
     @Binding var texts: [PhotoEditorView.TextOverlayItem]
     @Binding var selected: UUID?
     let imageSize: CGSize

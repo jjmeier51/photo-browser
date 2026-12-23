@@ -8765,6 +8765,139 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
 
+### 6ch. Clip Video — a stretch of a video as a new one: cropped, sized, with stickers (both apps, Dec 23)
+
+**What was asked.** "A video clipping feature to both the iOS app and Mac app… clip portions of videos — there should
+be no limit to the length of the clip, the user should be able to freestyle crop the clip as they please, select the
+output resolution and FPS, and add stickers to the video (the same sticker functionality from the photo editor). The
+clip editor should have a slick UI/UX and should be easy to use."
+
+**What it is, on both.** One screen: the video playing with everything drawn *on it* (the crop box; the stickers), a
+filmstrip under it with two yellow ends for the stretch, and the choices beside / under it. Save writes a **new
+video beside the original** — "<name> (clip).<ext>", never over a file that's there; the original is never touched.
+The clip keeps the video's capture date and details and both file dates, gets the video's tags, and the tag
+**"clipped"** (`video_clip.TAG` / `VideoClip.tag`). The same choices on both: any stretch (shortest 0.1 s, longest the
+whole video), a crop that is free or held to a shape, the shorter side (As Cropped / 720p / 1080p / 1440p / 4K — larger
+than the video is allowed), the frame rate (the video's own / 24 / 25 / 30 / 50 / 60), sound on or off.
+
+**Where.** Mac: right-click a video ▸ Edit ▸ Clip Video…, Video ▸ Clip Video…, the viewer's ⋯ (opens on the moment the
+video is at — `Hooks.clip_video`). iPhone: the viewer's ⋯ ▸ Clip Video… (likewise) and a video's long-press ▸ Clip
+Video…; not for WebM (AVFoundation can't open it), not in Pure File Transfer mode.
+
+**The arithmetic is shared** (`mac/video_clip.py` ↔ `VideoClip` in `PhotoBrowser/VideoClipEditor.swift` — keep the two
+in step): the crop is **fractions of the picture as shown** (after the video's own turn), top-left origin;
+`crop_pixels` / `cropPixels` makes it whole even pixels inside the picture; `out_size` / `outSize` brings it to the
+shorter side asked for **by the shape as drawn, not as its whole pixels came out** — a 9:16 box on a 1080-line video
+is 607.5 wide and is cut as 608, and 1080p of *that* came out 1080 × 1918 until the size was worked from the fractions
+(found by the window's test). **Stickers are placed as fractions of the cropped picture**, so the Stickers side shows
+the clip as it will be and a sticker stays where it was put when the size changes.
+
+#### 6ch-1. The Mac — `mac/video_clip.py` (engine), `mac/clip_window.py` (window)
+
+- **One ffmpeg pass** (`command`): `-ss` / `-t` before the input (exact to the frame — checked: the clip's first frame
+  is the video's frame at the start asked for, and differs from the next one), `crop`, `scale` (Lanczos), `fps`, and
+  the stickers as **one transparent PNG the clip's own size** laid over (`overlay`). Encoders are
+  `video_tools.encoders`' ladder (the Mac's video hardware first, HEVC over 1080p and for HDR), run through
+  `video_tools._stream` with its EARLY rule (a failure in the first 2 % hands on to the next encoder; a late one
+  doesn't restart), started through `children`. Written as a hidden `.<name>.clipping.mp4` and renamed, so the clip
+  only ever appears whole; Stop leaves nothing behind.
+- **A sticker's colours come out as drawn.** The PNG is RGB; the video is YUV. The sticker picture is converted **by
+  the video's own matrix** (`matrix_for`: its tag, else BT.709 for HD and BT.601 below — what a player assumes) and the
+  video's own numbers are **never converted**. Measured: a (230, 40, 110) square comes back (230, 38, 110) on a BT.709
+  video and (228, 38, 110) on an untagged 640 × 480 one; a half-clear one blends to within 5 of the arithmetic; the
+  picture round the stickers is unchanged (mean difference < 1 of 255).
+- **HDR.** Without stickers and with Keep HDR an HDR video stays HDR (10-bit HEVC, its own primaries / curve / matrix).
+  **With stickers it is brought to standard range** — a sticker is a standard-range picture and ffmpeg has no way to
+  lay it into PQ / HLG at "ordinary white" — through `frame_export._ffmpeg_filters` (`hdr_lut`, never `zscale`), the
+  stickers laid over in RGB, then BT.709. The window says so.
+- **The window.** The picture is **the player's own frames painted by the window** (`QMediaPlayer` → `QVideoSink` →
+  `_Canvas`): a video *widget* can't be drawn over, and a crop box and stickers have to be. Without Qt's player the
+  frames are ffmpeg stills (no playing, all else the same). Two sides: **Trim and Crop** (the whole picture, the box
+  with corners / sides / middle to drag — `batch_crop`'s `moved` / `side_moved` / `resized`, the photo crop's own) and
+  **Stickers** (the cropped picture; `photo_text` layers — the photo editor's packs, sayings, logos, the person's own
+  through `sticker_window.StickerPicker` / `StickerMaker`, emoji, plain text, the Snapchat caption — with one blue dot
+  that sizes and turns). The strip (`_Strip`) draws ffmpeg stills (`frame_export.frame_image`, the next key frame when
+  they're far apart), two ends, the playhead; **Zoom the strip to the stretch** shows the stretch and a little each
+  side, for setting ends finely in a long video. Play goes round the stretch. Start / End can be typed (1:02.50).
+  Keys: Space, I / O (set an end where the video is), ← → a frame, ⇧← → a second, ⌫, ⌘Z / ⇧⌘Z — **⌘Z is claimed from
+  the menu bar** (`ClipWindow.event`, the viewer's way, §6bd-2) or it would undo something in the main window.
+  `running` is set while it saves (Quit asks); a free-space check before a save that may not fit; `caffeinate`.
+- **Measured here** (ffmpeg 6, synthetic clips): 17 engine checks (`the stretch`, crop, sizes incl. 4K, 60 fps, sound
+  off, both sticker colours, a sideways video, HDR three ways, Stop, a plan past the end put right, progress) and 26
+  window checks driven by real mouse events (drag the ends, click to look, I / O, typed times, drag a corner / a side /
+  the middle, a shape, undo / redo, four kinds of sticker, drag one, size it by the dot, sliders, save → 1080 × 1920 at
+  60 fps with sound, Stop). **Not run on a Mac**: VideoToolbox encoding, HDR on a real iPhone video, how smoothly
+  `QVideoSink` plays 4K.
+
+#### 6ch-2. The iPhone — `PhotoBrowser/VideoClipEditor.swift` (never compiled or run)
+
+- **`VideoClip`** (`nonisolated`; reading and export `@concurrent` — CLAUDE.md constraints 1 and 13). The export is one
+  `AVAssetExportSession` over an `AVMutableComposition` holding just the stretch (and its sound, if wanted).
+  **Without stickers** the frame is only moved by a layer instruction — the track's own turn, brought to the origin,
+  the crop's corner to the origin, the scale — `MediaEditing.upscaleVideo`'s path. **With stickers** each frame goes
+  through Core Image (`AVMutableVideoComposition(asset:applyingCIFiltersWithHandler:)`, `enhanceVideo`'s path):
+  cropped *by fractions of the frame it is handed* (so it holds whatever size the frame arrives at), scaled (Lanczos),
+  and one ready-made picture of every sticker laid over it.
+- **That picture is the photo editor's own work**: `EditPipeline.stickerStage` (made non-private for this) over a clear
+  picture the clip's size, rasterised once. So a sticker — its place, turn, opacity, shadow or glow, a Snapchat
+  caption's bar at the clip's own width — is drawn on a video exactly as on a photo. The screen uses the photo
+  editor's own `StickerItem` / `TextOverlayItem` and its own overlays, `StickerOverlay` / `TextOverlay` (no longer
+  `private`), pickers (`ChristmasStickerPicker`, Cheeky, `StickerMakerView`, From Photos) and its Cut Out, Effects,
+  Opacity, Shadow / Glow controls. **A change to how a sticker is handled or drawn in the photo editor reaches the
+  clip editor too.**
+- **HDR** (most iPhone video): the Mac's rule, `VideoClip.keepsHDR` — kept only when Keep HDR is on **and nothing is
+  drawn on the clip** (BT.2020 with the video's own curve, HEVC, the layer-instruction path that `upscaleVideo`
+  already keeps HDR through). With stickers or words, or Keep HDR off, the clip is BT.709, said outright in the
+  composition's colour properties. Keeping HDR *through* the Core Image path was written first and taken back before
+  it shipped: `MediaEditing.enhanceVideo` already refuses HDR on that path ("Core Image would tone-map"), and a clip
+  that came out half HDR, half not would be worse than one that is plainly standard range. It can be opened up once
+  someone has looked at it on a real iPhone. HEVC also for anything over 1080p or longer than 4096 on a side.
+- **The screen.** Top: Cancel · the clip's size, rate and length · Save. The picture: on **Crop** the whole video with
+  `CropOverlay` (the photo editor's box; Freeform, Original, 1:1, 4:5, 9:16, 16:9, 3:4, 4:3); on every other side **the
+  clip as it will be** — the player sized and offset so only the crop shows (`croppedPicture`), stickers and words on
+  it, theirs to move on Stickers / Text. Under it: play (round the stretch), frame back / forward (hold to repeat),
+  the time, mute; `ClipStrip` — one gesture over the whole strip that decides as it begins whether it has the start,
+  the end or the playhead (and keeps the finger's offset from the edge, so an end doesn't jump under it); Start and
+  End with a frame earlier / later each. Panels: Trim (Start Here, End Here, Whole Video, Zoom Strip), Crop, Stickers,
+  Text, Output (Size, Frames, Sound, Keep HDR). `ClipPlayback` seeks exactly and **one seek at a time**, always the
+  latest asked for.
+- **Saved through `DriveWriter`** (`uniqueURL` → `tempURL` → `commit`), a `BackgroundTaskHolder` held across it, Stop
+  in the progress card. Then `copyTags`, "clipped", "cropped" if it was (`CropSpec.isTrim`), `markEditedInApp`,
+  `contentDidChange(under:)`, a toast.
+
+#### 6ch-3. A read-through before it shipped, and what it changed
+
+The iPhone file can't be built here, so it was read line by line against the app's own declarations and run through
+a Swift 6.2 type-checker and SIL diagnostics **against hand-written stand-ins for Apple's frameworks** (which proves
+the file agrees with itself and with the app's types — not that every Apple signature is right). No compile errors;
+these were found and fixed, on the Mac too where it had the same arithmetic:
+
+- **No limit on the longer side.** A thin strip at "4K" asked for 38,400 × 2,160. `out_size` / `outSize` now holds the
+  longer side to 8192 (`LONGEST` / `VideoClip.longest`), and anything longer than 4096 goes to HEVC whatever its
+  shorter side (H.264 won't take it).
+- **A capture date could be stripped and not put back** (iPhone): the creation-date items were removed before it was
+  known the date could be read. Now it is read first (as a date, else as its text) and removed only to be re-stamped.
+- **The clock mis-rounded** (both): 7.996 s read "0:07.00". Worked in hundredths now.
+- **The End handle showed a frame that isn't in the clip** (both): it looks at the last frame before the end.
+- **A cancelled touch on the strip kept its hold** (iPhone): `@GestureState touching` lets `hold` go when a touch ends
+  without `onEnded`, or the next touch moved whichever end the last one had.
+- **Looping** (iPhone): one rewind at a time (`rewinding`), and the video running out is told by
+  `AVPlayerItemDidPlayToEndTime`, not by the player standing still (iOS pauses a player for its own reasons).
+- **The screen was redrawn 30 times a second while playing** (iPhone): only `ClipStrip` and `ClipTime` read the
+  position now.
+
+Still for a device to say: the look of an HDR video brought to standard range by the composition's colour properties,
+whether a paused picture survives switching to and from Crop (it is asked for again — `onChange(of: tab)`), and a
+cut-out sticker's Vision pass running on the main actor at Save (the photo editor's own pattern).
+
+#### 6ch-4. What is different between the two, on purpose
+
+| | Mac | iPhone |
+|---|---|---|
+| Undo | ⌘Z / ⇧⌘Z, 60 steps | none (each control is its own way back) |
+| Text | the photo editor's sticker kinds + plain text + caption | the photo editor's fonts and effects + caption |
+| Typed Start / End | yes | frame-at-a-time arrows instead |
+
 ### 6cg. Identify Outfits — Taylor Swift's tour bodysuits (Mac, Dec 23)
 
 "A function that views photos and videos and identifies what Taylor Swift is wearing so that we can automatically

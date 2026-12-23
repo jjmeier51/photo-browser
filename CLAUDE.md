@@ -834,6 +834,19 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   (tags follow, one undo — `set_aside` / `put_back`), never deleted. Only "same picture and the PNG no larger
   than the photo" comes ticked: **a larger PNG is an upscale made on purpose** (`Match.larger`) and a name-only
   match is the person's call. RAW is hashed through its preview (`raw_hash`; untried on a real RAW).
+- **Clip Video (both apps, §6ch)** — a stretch of a video as a **new video beside it** ("<name> (clip)", tagged
+  "clipped", the video's tags, dates and capture date kept; the original never touched): any length, a free or shaped
+  crop, the shorter side (As Cropped / 720p … 4K), the frame rate, sound, **the photo editor's stickers**. Mac:
+  right-click a video / Video menu / viewer ⋯ — `mac/video_clip.py` (one ffmpeg pass; the sticker PNG converted by
+  **the video's own matrix**, the video's numbers never converted) and
+  `mac/clip_window.py` (the player's frames painted by the window through `QVideoSink` — a video widget can't be
+  drawn over; ⌘Z claimed from the menu bar). iPhone: viewer ⋯ / a video's long-press — `VideoClipEditor.swift`
+  (**never compiled**): `VideoClip` (`nonisolated`, `@concurrent`; a layer instruction without stickers, a Core Image
+  handler with them), the stickers drawn once by `EditPipeline.stickerStage` over a clear picture, the screen built
+  from the photo editor's own `StickerOverlay` / `TextOverlay` / `CropOverlay` / pickers — **a change to those reaches
+  the clip editor**. The crop is fractions of the picture as shown, stickers fractions of the *cropped* picture, the
+  size worked from the shape as drawn (`out_size` / `outSize`) — **keep the two apps' arithmetic in step**. On both, **HDR is kept only when nothing is drawn on the
+  clip** (`keeps_hdr` / `keepsHDR`) and the longer side is held to 8192 (HEVC past 4096).
 - **Identify Outfits (Mac, §6cg)** — right-click a folder / Tools: which photos and videos show Taylor Swift's Lover,
   Midnights or Reputation bodysuits (Eras Tour) or the Reputation tour's, for tagging ("Lover Bodysuit" + "The Eras
   Tour", … "Reputation Tour" — `outfits.OUTFITS`). **Clothes, never a face**: CLIP ViT-B/16's image half (345 MB,
