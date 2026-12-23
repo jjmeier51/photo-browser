@@ -619,6 +619,9 @@ def install(win, sf) -> None:
         "and every clip's tags")
     act(video, "Export All Frames…", lambda: pane().export_frames(videos()), None, lambda: bool(videos()),
         "Every frame of the selected videos as pictures, in a folder beside them")
+    act(video, "Clip Video…", lambda: pane().clip_video(videos()[0]), None, lambda: len(videos()) == 1,
+        "A stretch of the selected video as a new video beside it — cropped as you draw, at the size and frame rate "
+        "you choose, with stickers on it")
     act(video, "Create GIF Cover…", lambda: pane().gif_cover(videos()[0]), None, lambda: len(videos()) == 1,
         "A few seconds of the selected video as the moving cover of the folder it's in — here and on the iPhone")
     act(video, "Choose Video Cover…", lambda: pane().choose_video_cover(videos()[0]), None,

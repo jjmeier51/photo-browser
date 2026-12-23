@@ -7538,6 +7538,40 @@ class Pane(QWidget):
             return None
         return kinds["video"], kinds["image"]
 
+    def clip_video(self, video: str, at: float = 0.0) -> None:
+        """Clip Video… (clip_window.py): a stretch of the video as a new video beside it — cropped as drawn, at a
+        chosen size and frame rate, with stickers on it. The original isn't touched; the clip gets its tags and
+        "clipped". `at`: where to open (the viewer's moment)."""
+        import clip_window
+        import video_clip
+        for w in _VIEWERS:
+            if isinstance(w, clip_window.ClipWindow) and w.video == video:
+                w.raise_()
+                w.activateWindow()
+                return
+
+        def done(source: str, written: str) -> None:
+            try:
+                tag_store().carry([(source, written)])                  # the video's tags go with its clip…
+                tag_store().add([written], [video_clip.TAG])            # …and "clipped"
+            except OSError as e:
+                QMessageBox.warning(self.window(), "Clip Video", f"Couldn't save the tags: {e}")
+            tags_changed()
+            media_info.forget([written])
+            self.refresh()
+            self.note(f"Saved “{os.path.basename(written)}” beside the video.", "Show", lambda: self.reveal(written))
+
+        try:
+            win = clip_window.ClipWindow(video, clip_window.ClipHooks(done, os.path.basename(video)), at, self.window())
+        except video_clip.ClipError as e:
+            QMessageBox.warning(self.window(), "Clip Video", f"That video can't be clipped: {e}")
+            return
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
+        win.raise_()
+
     def gif_cover(self, video: str, at: float = 0.0) -> None:
         """Create GIF Cover… (gif_window.py): a few seconds of the video, chosen in a looping preview, as the
         moving cover of the folder it's in — here and on the iPhone. `at`: where to open (the viewer's moment)."""
@@ -8434,7 +8468,8 @@ class Pane(QWidget):
             set_to_delete=lambda p, on: self.set_to_delete([p], on, quiet=True),
             set_tag=lambda p, tag, on: self.set_tag([p], tag, on),
             age_of=self._age_of, age=age_of_file,
-            set_cover=self.cover_from_viewer, gif_cover=self.gif_cover, edit_photo=self.edit_photo,
+            set_cover=self.cover_from_viewer, gif_cover=self.gif_cover, clip_video=self.clip_video,
+            edit_photo=self.edit_photo,
             video_cover=self.video_cover_from_viewer, has_video_cover=self.has_video_cover,
             edit_with_ai=self.ai_edit, shown=self._follow_viewer, live_motion=live_motion_of,
             review=review, triage=triage, extra={"frame_note": frame_export.engine_note})
@@ -10507,6 +10542,7 @@ class Pane(QWidget):
                     edit.addAction(f"Stitch {len(videos)} Videos…", lambda: self.stitch_videos(videos))
                 edit.addAction("Export All Frames…", lambda: self.export_frames(videos))
                 if len(videos) == 1:
+                    edit.addAction("Clip Video…", lambda: self.clip_video(videos[0]))
                     edit.addAction("Create GIF Cover…", lambda: self.gif_cover(videos[0]))
                 edit.addAction("Upscale Video…" if len(videos) == 1 else f"Upscale {len(videos)} Videos…",
                                lambda: self.upscale_videos(videos))

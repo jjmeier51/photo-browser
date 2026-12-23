@@ -125,6 +125,7 @@ class Hooks:
     age: Callable[[str], int | None] | None = None            # the Age shown beside the resolution (None: no birthday)
     set_cover: Callable[[str, float | None], str] | None = None   # (path, a video's seconds) → what to say
     gif_cover: Callable[[str, float], None] | None = None     # (video, the moment it's at) → the Create GIF window
+    clip_video: Callable[[str, float], None] | None = None    # (video, the moment it's at) → the Clip Video window
     video_cover: Callable[[str, float | None], str] | None = None   # (video, seconds — None: remove) → what to say
     has_video_cover: Callable[[str], bool] | None = None      # whether a cover was chosen for the video
     edit_photo: Callable[[str], None] | None = None           # the photo → the photo editor
@@ -1818,6 +1819,9 @@ class MediaViewer(QWidget):
         self.vcover_off_act = menu.addAction("Remove Video Cover", lambda: self.use_as_video_cover(remove=True))
         self.vcover_off_act.setVisible(False)
         menu.aboutToShow.connect(self._video_cover_title)
+        self.clip_act = menu.addAction("Clip Video…", self.clip_this_video)
+        self.clip_act.setToolTip("A stretch of this video as a new one beside it — cropped, sized, with stickers")
+        self.clip_act.setVisible(False)
         self.gif_act = menu.addAction("Create GIF Cover…", self.create_gif_cover)
         self.gif_act.setToolTip("A few seconds from here as the moving cover of the folder the video is in")
         self.gif_act.setVisible(False)
@@ -2050,6 +2054,7 @@ class MediaViewer(QWidget):
         self.frame_btn.setEnabled(video)
         self.loop_act.setVisible(video)
         self.gif_act.setVisible(video and self.hooks.gif_cover is not None)
+        self.clip_act.setVisible(video and self.hooks.clip_video is not None)
         self.vcover_act.setVisible(video and self.hooks.video_cover is not None)
         self.vcover_off_act.setVisible(False)              # (looked up when the menu opens: `_video_cover_title`)
         self.edit_act.setVisible(not video and self.hooks.edit_photo is not None)
@@ -2976,6 +2981,14 @@ class MediaViewer(QWidget):
                  ("Added to To AI." if on else "Removed from To AI."))
 
     # ------------------------------------------------------------------ chrome, info, slideshow
+    def clip_this_video(self) -> None:
+        """⋯ ▸ Clip Video…: the editor opens on the moment the video is at (and the video rests)."""
+        if self.hooks.clip_video is None or not self.paths or not is_video(self.current):
+            return
+        at = self.video.position_s()
+        self.video.pause()
+        self.hooks.clip_video(self.current, at)
+
     def create_gif_cover(self) -> None:
         """⋯ ▸ Create GIF Cover…: the window opens on the moment the video is at (and the video rests)."""
         if self.hooks.gif_cover is None or not self.paths or not is_video(self.current):
