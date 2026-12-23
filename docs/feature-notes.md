@@ -8820,8 +8820,9 @@ three neighbours): act from the whole picture 82 %, from bodies 85 %, both 87.5 
 wrong) — they only steady the references.
 *Other shows* (62 photos never used as references: Wembley 2024, a tribute performer in the Lover design, crowds,
 venues, merchandise, museum pieces; plus a video cut from four of them), through the real engine and window: 10 of
-12 Lover bodysuits and the video found (5 Sure — all three real Wembley ones), 2 wrong of 51 (an orange two-piece
-Likely, a silver dress To Check), **none among the 43 crowd / venue / merchandise shots**. After nine Yes / No
+12 Lover bodysuits and the video found (5 Sure — all three real Wembley ones), 1 wrong of 51 (an orange two-piece,
+Likely; at `CHECK` 0.25 a silver dress and a red outfit came too), **none among the 43 crowd / venue / merchandise
+shots**. After nine Yes / No
 answers, Find Again found the one missed (98 %) and kept the turned-down ones down. 0.7 s a photo on four cores.
 
 **Honest limits.** Midnights and the 2018 Reputation bodysuit are mostly Likely / To Check until confirmed ones
