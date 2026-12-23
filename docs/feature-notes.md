@@ -8942,6 +8942,28 @@ photos (129 / 67 / 63 / 28, 423 other).
   Black sequins under stage light have little of their own to go by — each version needs its own examples, as
   blue-and-gold Lover did.
 
+**§6cg-7 — what's tagged already is left out of a Find (Dec 24).** The owner's ask: photos confirmed and tagged
+shouldn't come up again in later Finds, unless asked for. And the leather-corset look stays "Reputation Tour"
+(the owner's word).
+- **The rule** (`outfits.settled`): a file is settled when it carries an outfit's **own tag** — the first of its
+  tags: "Lover Bodysuit", "Midnights Bodysuit", "Reputation Bodysuit", "Reputation Tour" — whichever outfit this
+  Find would have called it (one photo, one bodysuit: a photo tagged Lover isn't offered again as a To Check
+  Midnights). Read from the **real tags**, not from the answers: tagged by hand counts, and an Undo of the tagging
+  brings the photos back. "The Eras Tour" alone settles nothing.
+- **Left out means not read** (`scan(skip=, left_out=)`): later Finds on a big folder are quicker by what's done.
+  The window gathers the tagged files once on its own thread as Find starts (`OutfitHooks.tagged_under` →
+  `TagStore.under`, the tag file alone) and hands the worker a set; paths are compared composed
+  (`same_file_key` — a walk on a Mac gives names decomposed, the tag file keeps them composed).
+- **Already tagged too** (a tick box beside Find, off each time the window opens) goes through everything again.
+  The status says how many were left out and names the box.
+- **A No on a tagged photo**: not settled while its tag is on, so it isn't silently skipped — and `to_untag` now
+  goes by the answers kept, not by what the Find listed. Before, a photo turned down was learnt from, was then no
+  longer found, and its outfit tag could never be taken off by Tag.
+- Tried in the window on the 62-photo folder: Find 14 → Tag 13 → Find again "Nothing new was found. 13 already
+  tagged were left out…" → box ticked, 13 back → No to a tagged one, next Find leaves out 12 and Tag takes its
+  "Lover Bodysuit" off though it isn't listed → Undo of the tagging, nothing left out. Also holds in a new
+  window (the tags are on the drive).
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given

@@ -9,6 +9,12 @@ boxed, and why. **The person's word decides**: **Yes** (Y) or **No** (N), for on
 confirmed (and, if ticked, the Likely ones not answered), and takes the outfit's own tag off any turned down; one ⌘Z
 in the main window takes all of it back.
 
+**What's tagged already isn't gone through again**: a file that carries an outfit's own tag ("Lover Bodysuit", …,
+"Reputation Tour") is left out of a Find — not read at all — unless **Already tagged too** is ticked; the status
+says how many were left out. Read from the real tags as Find starts (`outfits.settled`), so an Undo of the tagging
+brings them back. One turned down for the outfit it's tagged as is not left out, and its tag comes off at the next
+Tag whether or not that Find listed it (`to_untag` goes by the answers kept).
+
 Every answer is also a lesson (`outfits.Learnt`): **Find** again and the confirmed photos count as references for
 their outfit, the turned-down ones as "not it" — a second look is quick, the photos' features are kept. Answers
 are kept by folder on the Mac (`jersey.Decisions`), so closing the window loses nothing.
@@ -51,6 +57,7 @@ class OutfitHooks:
     carries: Callable[[str, str], bool] | None = None         # (file, tag) → it has that tag now
     view: Callable[[list[str], str], None] | None = None      # open in the viewer: (all, the one)
     taken: Callable[[str], float | None] | None = None        # a file's capture date
+    tagged_under: Callable[[str], list] | None = None         # folder → [(file, its tags)] of everything tagged in it
 
 
 class _Bridge(QObject):
@@ -74,8 +81,10 @@ class OutfitsWindow(QMainWindow):
         self.asked: set[str] = set()
         self.decisions = jersey.Decisions()
         self.learnt = outfits.Learnt()
-        self._saved: dict[str, dict[str, bool]] = {}          # outfit → {path: answer}, as kept by folder
+        self._saved: dict[str, dict[str, bool]] = {k: self.decisions.of(folder, slot_of(k)) for k in outfits.KEYS}
+        #                                                       outfit → {path: answer}, as kept by folder
         self.kept: outfits.Kept | None = None
+        self.left_out = 0                                      # already tagged, so not looked at in the last Find
         self.running = False                                   # (MainWindow.busy_windows: Quit asks)
         self.stop_flag = threading.Event()
         self.pool = ThreadPoolExecutor(3, thread_name_prefix="outfit-pictures")
@@ -107,7 +116,11 @@ class OutfitsWindow(QMainWindow):
         self.status.setWordWrap(True)
         top.addWidget(self.find_btn)
         top.addWidget(self.stop_btn)
+        self.tagged_box = QCheckBox("Already tagged too")
+        self.tagged_box.setToolTip("A photo or video that already carries an outfit's tag is left out of a Find.\n"
+                                   "Tick this to go through all of them again.")
         top.addWidget(self.videos_box)
+        top.addWidget(self.tagged_box)
         top.addWidget(self.status, 1)
         v.addLayout(top)
         self.bar = QProgressBar()
@@ -201,8 +214,18 @@ class OutfitsWindow(QMainWindow):
         saved = {k: self.decisions.of(self.folder, slot_of(k)) for k in outfits.KEYS}
         self.answers = {}
         self._saved = saved
+        self.left_out = 0
         self._refresh()
-        threading.Thread(target=self._work, args=(self.videos_box.isChecked(),), daemon=True, name="outfits").start()
+        threading.Thread(target=self._work, args=(self.videos_box.isChecked(), self._settled()), daemon=True,
+                         name="outfits").start()
+
+    def _settled(self) -> set[str] | None:
+        """The files this Find leaves out: the ones that carry an outfit's tag already (read from the real tags,
+        here on the window's thread) — None when "Already tagged too" is ticked."""
+        if self.tagged_box.isChecked() or self.hooks.tagged_under is None:
+            return None
+        turned_down = {k: [p for p, yes in got.items() if yes is False] for k, got in self._saved.items()}
+        return outfits.settled(self.hooks.tagged_under(self.folder), turned_down) or None
 
     def stop(self) -> None:
         self.stop_flag.set()
@@ -211,7 +234,7 @@ class OutfitsWindow(QMainWindow):
     def _tell(self, what: str, value=None) -> None:
         self.bridge.told.emit(what, value)
 
-    def _work(self, videos: bool) -> None:
+    def _work(self, videos: bool, settled: set[str] | None = None) -> None:
         try:
             if not outfits.installed() or not __import__("faces").installed():
                 outfits.download(lambda t: self._tell("note", t), self.stop_flag.is_set)
@@ -226,8 +249,10 @@ class OutfitsWindow(QMainWindow):
                 if len(batch) >= 12:
                     self._tell("found", list(batch))
                     batch.clear()
+            skip = (lambda p: outfits.same_file_key(p) in settled) if settled else None
             outfits.scan(self.folder, refs, self.kept, videos, taken=taken, found=found, stop=self.stop_flag.is_set,
-                         progress=lambda d, t, n: self._tell("progress", (d, t, n)), note=lambda t: self._tell("note", t))
+                         progress=lambda d, t, n: self._tell("progress", (d, t, n)), note=lambda t: self._tell("note", t),
+                         skip=skip, left_out=lambda n: self._tell("left_out", n))
             if batch:
                 self._tell("found", list(batch))
             self._tell("done", None)
@@ -246,6 +271,8 @@ class OutfitsWindow(QMainWindow):
             self.bar.setRange(0, max(total, 1))
             self.bar.setValue(done)
             self.status.setText(f"Looked at {done:,} of {total:,} — {n:,} found so far…")
+        elif what == "left_out":
+            self.left_out = int(value)
         elif what == "found":
             for f in value:
                 self.findings[f.path] = f
@@ -272,7 +299,10 @@ class OutfitsWindow(QMainWindow):
                 self.status.setText(
                     (f"Found {n:,}: {bands.get('sure', 0):,} sure, {bands.get('likely', 0):,} likely, "
                      f"{bands.get('check', 0):,} to check. Say Yes or No to the ones it isn't sure of, then Tag."
-                     if n else "None of the bodysuits was found in this folder.")
+                     if n else "Nothing new was found." if self.left_out else
+                     "None of the bodysuits was found in this folder.")
+                    + (f" {self.left_out:,} already tagged {'was' if self.left_out == 1 else 'were'} left out — tick "
+                       "“Already tagged too” to go through them again." if self.left_out else "")
                     + (" (stopped early)" if self.stop_flag.is_set() else "")
                     + (f" {self.learnt.count():,} of your earlier answers counted as references." if self.learnt.count() else ""))
             self._refresh()
@@ -500,17 +530,17 @@ class OutfitsWindow(QMainWindow):
 
     def to_untag(self, key: str = ALL) -> dict[str, list[str]]:
         """{tag: [files]} — the outfit's own tag off the files turned down that carry it (a tour's tag is left:
-        the photo may well be from that tour)."""
+        the photo may well be from that tour). By the answers kept, not by what this Find listed: a photo turned
+        down is learnt from and may not be found again, and its tag must still come off."""
         out: dict[str, list[str]] = {}
         carries = self.hooks.carries
-        for f in self.findings.values():
-            if key not in (ALL, f.outfit) or self._state(f) != "no":
+        for k, got in self._saved.items():
+            tags = outfits.BY_KEY[k].tags if k in outfits.BY_KEY else ()
+            if key not in (ALL, k) or len(tags) < 2:
                 continue
-            tags = outfits.BY_KEY[f.outfit].tags
-            if len(tags) < 2:
-                continue
-            if carries is None or carries(f.path, tags[0]):
-                out.setdefault(tags[0], []).append(f.path)
+            for path, yes in got.items():
+                if yes is False and (carries(path, tags[0]) if carries is not None else path in self.findings):
+                    out.setdefault(tags[0], []).append(path)
         return out
 
     def _update_buttons(self) -> None:
@@ -519,6 +549,7 @@ class OutfitsWindow(QMainWindow):
         self.find_btn.setText("Find Again" if self.findings and idle else "Find")
         self.stop_btn.setVisible(self.running)
         self.videos_box.setEnabled(idle)
+        self.tagged_box.setEnabled(idle)
         n = len(self.picked())
         some = n > 0
         for b in (self.yes_btn, self.no_btn, self.undo_btn):
@@ -551,7 +582,8 @@ class OutfitsWindow(QMainWindow):
                              f"({tagged:,} tags put on)" if tagged else
                              f"All {files:,} had their tags already" if files else "Nothing to tag")
                             + (f"; took a tag off {untagged:,} turned down" if untagged else "")
-                            + ". Undo in the main window takes it back.")
+                            + ". Undo in the main window takes it back."
+                            + (" The tagged ones are left out of the next Find." if tagged or files else ""))
 
     def forget(self) -> None:
         n = self.learnt.count()

@@ -46,10 +46,11 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 import numpy as np
 
@@ -626,6 +627,30 @@ def read_file(path: str, kept: Kept | None = None, stop: Callable[[], bool] = la
     return out
 
 
+def same_file_key(path: str) -> str:
+    """A path as two lists of the same files can be compared by (a walk gives a Mac's names decomposed, the tag
+    file keeps them composed)."""
+    return unicodedata.normalize("NFC", os.path.abspath(path))
+
+
+def settled(tagged: Iterable[tuple[str, list[str]]], turned_down: dict[str, Iterable[str]]) -> set[str]:
+    """The files (as `same_file_key`s) that already carry an outfit's own tag — its first: "Lover Bodysuit", …,
+    "Reputation Tour" — and so have nothing left to be asked. One the person turned down for that very outfit is
+    not settled while the tag is still on it: Tag has yet to take it off. `tagged` = (path, its tags);
+    `turned_down` = outfit → the paths answered No."""
+    own = {o.tags[0].casefold(): o.key for o in OUTFITS}
+    no = {k: {same_file_key(p) for p in paths} for k, paths in turned_down.items()}
+    out: set[str] = set()
+    for path, tags in tagged:
+        key = same_file_key(path)
+        for t in tags:
+            k = own.get(t.casefold())
+            if k is not None and key not in no.get(k, ()):
+                out.add(key)
+                break
+    return out
+
+
 def files_under(root: str, videos: bool = True, stop: Callable[[], bool] = lambda: False) -> list[str]:
     out = []
     for base, dirs, names in os.walk(root):
@@ -645,10 +670,16 @@ def scan(root: str, refs: References, kept: Kept | None = None, videos: bool = T
          taken: Callable[[str], float | None] = lambda _p: None,
          progress: Callable[[int, int, int], None] = lambda done, total, found: None,
          found: Callable[[Finding], None] = lambda f: None, stop: Callable[[], bool] = lambda: False,
-         note: Callable[[str], None] = lambda _t: None) -> list[Finding]:
-    """Every photo (and video) under `root` looked at; the ones showing an outfit, most sure first."""
+         note: Callable[[str], None] = lambda _t: None, skip: Callable[[str], bool] | None = None,
+         left_out: Callable[[int], None] = lambda _n: None) -> list[Finding]:
+    """Every photo (and video) under `root` looked at; the ones showing an outfit, most sure first. Files `skip`
+    says yes to aren't read at all (the window's "already tagged" — `left_out` is told how many)."""
     note("Listing the folder…")
     paths = files_under(root, videos, stop)
+    if skip is not None:
+        wanted = [p for p in paths if not skip(p)]
+        left_out(len(paths) - len(wanted))
+        paths = wanted
     out: list[Finding] = []
     began = time.monotonic()
     for i, path in enumerate(paths):

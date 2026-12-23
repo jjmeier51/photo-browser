@@ -8941,7 +8941,8 @@ class Pane(QWidget):
         hooks = outfits_window.OutfitHooks(
             retag=lambda add, remove: self.retag(add, remove, whose="outfit"),
             carries=lambda p, tag: any(t.casefold() == tag.casefold() for t in tag_store().tags(p, fresh=False)),
-            view=lambda paths, start: self.view_media(start, among=paths), taken=taken_of)
+            view=lambda paths, start: self.view_media(start, among=paths), taken=taken_of,
+            tagged_under=lambda where: tag_store().under(where))
         win = outfits_window.OutfitsWindow(folder, hooks, self.window())
         win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         _VIEWERS.append(win)
