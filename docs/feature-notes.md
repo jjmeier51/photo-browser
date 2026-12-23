@@ -8889,6 +8889,31 @@ Reputation, 424 other. Measured through the engine's own classifier and scoring 
 - `PROBE_C` tried again at 0.5 / 1 / 2 / 4 on the 53: 1 stays (2 and 4 put wrong ones and non-outfits at Sure).
   Making the classifier takes 0.3 s (the "5 s" noted before was this machine busy).
 
+**§6cg-5 — the owner's third round (Dec 24, later still).** Four more messages: tangerine (9 new), purple with
+tassels (9 new), a Lover mix (12 new) and — the first of them — the **Reputation (Eras) bodysuit**, 8 with red
+snakes and 5 with the gold ones, plus 2 more Midnights. Three were repeats of earlier ones (told by the bytes, or
+by the picture when the format differed) and counted once. The owner's photos now: **60 Lover** (pink-and-blue 20,
+purple 12, tangerine 12, blue-and-gold 8, hot pink 8), **25 Midnights** (cut-outs 9, stars and moon 6, bright blue
+5, dark sequins 2, scalloped 1, from behind 2), **13 Reputation**. 646 reference photos: 113 Lover, 54 Midnights,
+44 + 12 Reputation, 423 other.
+- **Each of the 98 judged without itself**: Lover 54 Sure / 4 Likely / 2 Check, **none wrong** (pink-and-blue 20 of
+  20 and hot pink 8 of 8 Sure, tangerine 11 + 1, purple 10 / 1 / 1, blue-and-gold 5 / 2 / 1); Midnights 18 / 4 / 1,
+  2 called Lover (a cut-out close-up, the red-lit dark-sequin one); Reputation 9 Sure + 1 Likely, 2 missed (a far
+  one under a caption, one in smoke), 1 called Midnights (a close-up from behind, no face, in front of a crowd).
+- **A version never seen** (all its photos left out): purple 10 Sure + 1 Likely of 12, tangerine 8 / 3 / 1 of 12,
+  red-snake Reputation 7 Sure of 9, gold-snake 2 / 1 / 1 of 5; blue-and-gold still the one that needs its own
+  (8 Sure / 2 Likely / 8 Check of 19).
+- **A label of mine was wrong, and the classifier said so**: a Munich photo marked "other" from a thumbnail came out
+  Reputation at 0.95 — it is the Reputation bodysuit, in daylight at another show (relabelled). The other 13
+  non-outfit photos it flags are truly not the bodysuits (a LEGO model of the Lover stage, close-ups of the red and
+  gold-fringe dresses, pageant sashes): of 102, **0 Sure, 3 Likely, 10 Check**.
+- **First show, blocks apart** (Lover / Midnights / Reputation Eras / tour): Sure 29·0 / 19·0 / 17·0 / **2·0**; Likely
+  or better 35·0 / 24·0 / 27·1 / 8·0; Check or better 42·3 / 28·5 / 28·8 / 9·0. **The 2018 Reputation tour outfit
+  lost ground at Sure (5 → 2)**: its 12 references are now 2 % of the outfit photos. `PROBE_C` 0.5 and class power
+  0.75 / 1 were tried and change little; it needs photos of its own.
+- **The 62-photo folder + video**: 12 of 12 Lover and the video Sure; the orange two-piece is now *Likely* (0.65,
+  was Check) — the tangerine references pull at it. Not Sure, so not tagged unasked.
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given
