@@ -11,23 +11,29 @@ Identify Players. This is about clothes: nobody is recognised by their face, and
 **How a picture is read.** CLIP (ViT-B/16, the image half only, through onnxruntime; 345 MB, downloaded on first
 use and SHA-checked like the face models) turns a picture into 512 numbers. Each photo gives up to four of them: the
 whole picture, and the body under each of the three largest faces (`bodies` — the face *detector* only, to know
-where a person stands). Each is compared with:
+where a person stands). What they show is told by a small classifier (`_train`: softmax regression, made in a
+fraction of a second each time the window looks) learnt from:
 
-- **reference pictures** (`outfit_refs.npz`, shipped: freely licensed concert photos — credits in
-  `outfit_refs_sources.json` — as numbers, labelled by hand: the four outfits, and "other": the tour's other
-  outfits, dancers, crowds, venues), by its nearest neighbours;
-- **the person's own answers** (`Learnt`, on the Mac): a photo confirmed joins the references for its outfit, one
-  turned down joins "other" — so it gets better at *this* library, its lighting and the outfit's colour variants;
-- **words** (the same file's text half, computed once when the file is made — no text model on the Mac): a
-  description of each outfit and of what it isn't.
+- **reference pictures** (`outfit_refs.npz`, shipped as numbers — credits in `outfit_refs_sources.json`), labelled
+  by hand: the four outfits — the Lover bodysuit in each of its colours, the Midnights one in each of its versions —
+  and "other": the tour's other outfits, dancers, crowds, venues, merchandise;
+- **the person's own answers** (`Learnt`, on the Mac): a photo confirmed counts as its outfit, one turned down as
+  "other", each `LEARNT_WEIGHT` times a reference — so it gets better at *this* library.
+
+Whole pictures are learnt from whole pictures and bodies from bodies. A reading is scaled down when even the
+nearest reference is unlike the picture (`FAMILIAR`). The nearest reference of the outfit found may also say which
+version it is (`variant`: "blue and gold", "scalloped blue"…) — only when it clearly leads: the numbers hardly tell
+the colours apart. (Until Dec 24 the nearest references voted instead,
+mixed with words: that mistook the purple Lover bodysuit for Midnights and missed most Midnights close-ups — §6cg-3.
+The file still carries the words' numbers; they are not used.)
 
 **What else counts** (`tour_of`): the folder's or file's name saying which tour ("Eras Tour", "Reputation Stadium
 Tour", "rep tour") — a photo named for the other tour can't be this tour's outfit — and, more weakly, the date being
 inside a tour's run (a saved picture's date may only be the day it was saved: it supports, it never rules out).
 
 **How sure** (`score`): Sure ≥ `SURE`, Likely ≥ `LIKELY`, Check ≥ `CHECK` — set against the measures in
-docs/feature-notes.md §6cg (photos of one show held apart in blocks, and a second set from other shows): change a
-threshold, `K` or the mix only against those. Videos: `FRAMES` frames, the outfit two of them agree on.
+docs/feature-notes.md §6cg-3 (the owner's own examples each judged without itself, photos of one show held apart
+in blocks, other shows' photos): change a threshold, `PROBE_C` or the references only against those. Videos: `FRAMES` frames, the outfit two of them agree on.
 
 Features are kept on the Mac (`features.sqlite`, by path + modified time + size) so a second look is quick.
 """
@@ -65,12 +71,19 @@ VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 DECODE = 1600                              # a photo's longer side as looked at
 MOST_BODIES = 3
 MIN_FACE = 10                              # px: smaller than this, where the body is can't be told
-K = 7                                      # nearest references that vote
-FLOOR = 0.62                               # a reference less alike than this has no say
-WORDS = 0.25                               # the words' share of a reading (the references have the rest)
-FAMILIAR = (0.55, 0.80)                    # the nearest reference's likeness: below → unknown, above → full weight
+# The classifier learnt from the references (`_train`): softmax regression on the 512 numbers — what separates the
+# outfits is learnt, how a photo is framed is ignored (nearest-neighbour votes mistook a purple Lover bodysuit for
+# Midnights and missed most close-ups of Midnights: close-ups look like close-ups).
+PROBE_C = 1.0                              # how freely it fits (measured at 0.3, 1, 3, 10 — §6cg-3)
+PROBE_SCALE = 10.0                         # the numbers are scaled by this before it
+PROBE_STEPS = 300
+CLASS_POWER = 0.5                          # rarer outfits weigh more: (most ÷ this one's count) to this power
+LEARNT_WEIGHT = 3.0                        # the person's own answers count this many times a reference
+FAMILIAR = (0.50, 0.70)                    # the nearest reference's likeness: below → unknown, above → full weight
+VARIANT_NEAR = 0.85                        # a reference this alike may say which version of the outfit it is…
+VARIANT_LEAD = 0.04                        # …when no other version comes this close
 NO_BODY = 0.85                             # a photo with no body found: the whole picture alone, a little less sure
-SURE, LIKELY, CHECK = 0.60, 0.45, 0.35
+SURE, LIKELY, CHECK = 0.80, 0.60, 0.35
 FRAMES = 4                                 # of a video, evenly spread
 OTHER = "other"
 
@@ -91,14 +104,20 @@ OUTFITS = (
 )
 BY_KEY = {o.key: o for o in OUTFITS}
 KEYS = [o.key for o in OUTFITS]
+CLASSES = KEYS + ["other"]                 # what the classifier tells apart (OTHER, below, is "other")
 # What the outfits are, and aren't, in words — embedded by the text half when the reference file is made
 # (make_outfit_refs.py); change them there and make the file again.
 PROMPTS = {
     "lover": ["Taylor Swift on stage in a sparkly pink and blue bejeweled bodysuit with sparkly boots, the Lover era of the Eras Tour",
-              "a singer on stage in a pastel pink sequin bodysuit and glitter knee-high boots",
-              "a singer on stage in a sparkly bodysuit in pink, blue, gold or purple jewels, in front of a pink Lover house set"],
+              "a singer on stage in a pastel pink and aqua blue sequin bodysuit and glitter knee-high boots",
+              "a singer on stage in a blue and gold jewelled bodysuit and gold glitter boots",
+              "a singer on stage in a purple and blue jewelled bodysuit with tassels at the hips",
+              "a singer on stage in a hot pink magenta jewelled bodysuit",
+              "a singer on stage in an orange and pink tangerine jewelled bodysuit"],
     "midnights": ["Taylor Swift on stage in a dark navy blue sequin bodysuit with a garter, the Midnights era of the Eras Tour",
-                  "a singer on stage in a midnight blue sparkly bodysuit and blue glitter boots",
+                  "a singer on stage in a midnight blue beaded bodysuit with fringe, a matching garter and dark glitter boots",
+                  "a singer on stage in a navy bodysuit covered in silver stars and a crescent moon, with fringe and a garter",
+                  "a singer on stage in a scalloped blue beaded bodysuit with long fringe",
                   "a singer on stage in a dark blue sequin bodysuit under a sparkly blue fringe jacket"],
     "rep_eras": ["Taylor Swift on stage in a black one-legged catsuit with red snakes, the Reputation era of the Eras Tour",
                  "a singer on stage in an asymmetric black bodysuit with a red snake pattern winding around it",
@@ -324,48 +343,92 @@ class References:
     """What a picture is compared with: the shipped reference pictures (as numbers), what the person has confirmed
     or turned down (`Learnt`), and the words. Whole pictures are compared with whole pictures, bodies with bodies."""
 
-    def __init__(self, learnt: "Learnt | None" = None) -> None:
+    def __init__(self, learnt: "Learnt | None" = None, without: set[str] | None = None) -> None:
+        """`without`: source ids (outfit_refs_sources.json) left out — only for measuring (§6cg-2): a photo is
+        never judged with itself among the references."""
         doc = np.load(str(refs_path()), allow_pickle=False)
         vectors = doc["vectors"].astype(np.float32)
         labels = [str(x) for x in doc["labels"]]
         whole = doc["whole"].astype(bool)
-        self.text = doc["text"].astype(np.float32)
-        self.text_keys = [str(x) for x in doc["text_keys"]]
+        notes = [str(x) for x in doc["notes"]] if "notes" in doc.files else [""] * len(labels)
+        if without and "sources" in doc.files:
+            keep = np.array([str(x) not in without for x in doc["sources"]])
+            vectors, whole = vectors[keep], whole[keep]
+            labels = [x for x, k in zip(labels, keep) if k]
+            notes = [x for x, k in zip(notes, keep) if k]
         extra_v, extra_l, extra_w = learnt.rows() if learnt is not None else (np.zeros((0, 512), np.float32), [], [])
         self.learnt = len(extra_l)
         self.sets = {}
+        self.notes: dict[bool, list[str]] = {}
+        self.models: dict[bool, tuple[np.ndarray, np.ndarray]] = {}
         for kind in (True, False):
             v = [vectors[i] for i in range(len(labels)) if whole[i] == kind] + \
                 [extra_v[i] for i in range(len(extra_l)) if extra_w[i] == kind]
             lab = [labels[i] for i in range(len(labels)) if whole[i] == kind] + \
                   [extra_l[i] for i in range(len(extra_l)) if extra_w[i] == kind]
             self.sets[kind] = (np.array(v, np.float32).reshape(-1, 512), lab)
+            self.notes[kind] = [notes[i] for i in range(len(labels)) if whole[i] == kind] + \
+                               ["" for i in range(len(extra_l)) if extra_w[i] == kind]
+            shipped = sum(1 for i in range(len(labels)) if whole[i] == kind)
+            weights = np.array([1.0] * shipped + [LEARNT_WEIGHT] * (len(lab) - shipped), np.float32)
+            self.models[kind] = _train(self.sets[kind][0], lab, weights)
 
-    def words(self, f: np.ndarray) -> dict[str, float]:
-        logits = 100.0 * self.text @ f
-        p = np.exp(logits - logits.max())
-        p /= p.sum()
-        out: dict[str, float] = {}
-        for k, v in zip(self.text_keys, p):
-            out[k] = out.get(k, 0.0) + float(v)
-        return out
+    def variant(self, f: np.ndarray, whole: bool, key: str) -> str:
+        """Which version of an outfit a row of numbers is most like ("blue and gold", "scalloped blue"…): the note
+        of its nearest reference of that outfit that has one — when that reference is close enough to mean it."""
+        R, labels = self.sets[whole]
+        notes = self.notes[whole]
+        idx = [i for i, lab in enumerate(labels) if lab == key and notes[i]]
+        if not idx:
+            return ""
+        s = R[idx] @ f
+        j = int(np.argmax(s))
+        best = notes[idx[j]]
+        rest = max((float(s[i]) for i in range(len(idx)) if notes[idx[i]] != best), default=0.0)
+        # the numbers hardly tell the colours apart (three versions tie at 0.91 for one photo): a version is named
+        # only when one clearly leads — otherwise saying nothing is the true answer
+        return best if float(s[j]) >= VARIANT_NEAR and float(s[j]) - rest >= VARIANT_LEAD else ""
 
     def reading(self, f: np.ndarray, whole: bool) -> dict[str, float]:
-        """How much one row of numbers is each outfit (0–1 each): its nearest references' votes, mixed with the
-        words, less when even the nearest reference isn't much like it."""
+        """How much one row of numbers is each outfit (0–1 each): the classifier's answer, less when even the
+        nearest reference isn't much like it (a picture of a kind never seen)."""
+        Wt, b = self.models[whole]
+        z = (f * PROBE_SCALE) @ Wt + b
+        p = np.exp(z - z.max())
+        p /= p.sum()
         R, labels = self.sets[whole]
-        votes: dict[str, float] = {}
-        near = 0.0
-        if len(labels):
-            s = R @ f
-            idx = np.argsort(-s)[:K]
-            near = float(s[idx[0]])
-            for j in idx:
-                votes[labels[j]] = votes.get(labels[j], 0.0) + max(float(s[j]) - FLOOR, 0.0)
-        total = sum(votes.values()) or 1e-9
-        said = self.words(f)
+        near = float((R @ f).max()) if len(labels) else 0.0
         familiar = min(1.0, max(0.0, (near - FAMILIAR[0]) / (FAMILIAR[1] - FAMILIAR[0])))
-        return {k: ((1 - WORDS) * votes.get(k, 0.0) / total + WORDS * said.get(k, 0.0)) * familiar for k in KEYS}
+        return {k: float(p[CLASSES.index(k)]) * familiar for k in KEYS}
+
+
+def _train(X: np.ndarray, labels: list[str], weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Softmax regression (numpy, a fraction of a second): rows of numbers → which of `CLASSES`. Rarer classes and
+    the person's answers weigh more; `PROBE_C` keeps it from fitting the references too closely."""
+    k = len(CLASSES)
+    if not len(labels):
+        return np.zeros((512, k), np.float32), np.zeros(k, np.float32)
+    y = np.array([CLASSES.index(x) if x in CLASSES else k - 1 for x in labels])
+    n = len(y)
+    count = np.bincount(y, minlength=k).astype(np.float32)
+    sample = (count.max() / np.maximum(count, 1)) ** CLASS_POWER
+    sample = sample[y] * weights
+    sample /= sample.mean()
+    target = np.eye(k, dtype=np.float32)[y]
+    Xs = X * PROBE_SCALE
+    Wt, b = np.zeros((X.shape[1], k), np.float32), np.zeros(k, np.float32)
+    mW, mb = np.zeros_like(Wt), np.zeros_like(b)
+    for _ in range(PROBE_STEPS):
+        z = Xs @ Wt + b
+        z -= z.max(1, keepdims=True)
+        p = np.exp(z)
+        p /= p.sum(1, keepdims=True)
+        g = (p - target) * sample[:, None] / n
+        mW = 0.9 * mW + (Xs.T @ g + Wt / (PROBE_C * n))
+        mb = 0.9 * mb + g.sum(0)
+        Wt -= 0.5 * mW
+        b -= 0.5 * mb
+    return Wt, b
 
 
 def refs_path() -> Path:
@@ -451,6 +514,7 @@ class Finding:
     box: tuple[float, float, float, float] | None = None    # the body it was read from, fractions (None: the whole picture)
     video: bool = False
     others: dict = field(default_factory=dict)   # the other outfits' scores (for the report)
+    variant: str = ""                            # which version of the outfit ("blue and gold"…), when a reference says
 
     @property
     def band(self) -> str:
@@ -509,9 +573,18 @@ def judge(path: str, feats: list[Features], refs: References, tour: tuple[str, s
     second = max((v for kk, v in totals.items() if kk != k), default=0.0)
     notes.insert(0, f"looks like the {BY_KEY[k].name} ({totals[k] * 100:.0f}%)" +
                  (f"; next {second * 100:.0f}%" if second >= CHECK * 0.6 else ""))
+    best = max(range(len(per)), key=lambda i: per[i][0][k])
+    f = feats[best]
+    variant = ""
+    if where[k] is not None and where[k] in f.boxes:
+        variant = refs.variant(f.crops[f.boxes.index(where[k])], False, k)
+    variant = variant or refs.variant(f.whole, True, k)
+    if variant:
+        notes.insert(1, f"most like the {variant} one")
     if video:
         notes.append(f"{len(feats)} frames looked at")
-    return Finding(path, k, float(totals[k]), "; ".join(notes), where[k], video, {kk: round(v, 3) for kk, v in totals.items()})
+    return Finding(path, k, float(totals[k]), "; ".join(notes), where[k], video,
+                   {kk: round(v, 3) for kk, v in totals.items()}, variant)
 
 
 def open_upright(path: str):

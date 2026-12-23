@@ -8830,6 +8830,43 @@ teach it; the Lover colour variants and the gold Reputation variant are only in 
 nothing independent was available to test Midnights or either Reputation outfit on other shows; never run on the
 person's library or on a Mac (the download, the window on macOS, speed on Apple silicon).
 
+**§6cg-3 — more references, and a classifier in place of the votes (Dec 24).** The owner named the Lover bodysuit's
+versions (cotton-candy pink-and-blue, blue-and-gold, purple with tassels, hot pink / magenta, tangerine
+orange-and-pink), gave 7 photos of them and 7 of the Midnights bodysuit (navy with silver stars and a moon,
+scalloped blue, dark sequins with fringe, one from behind), and asked for more references.
+- **What §6cg's scoring made of those 14**: Lover 5 Sure, the blue-and-gold one missed, the purple one To Check;
+  **Midnights 1 of 7 found**, 2 taken for other outfits, 4 missed. Adding them as references barely helped: each
+  judged without itself, the purple Lover came out *Midnights* (Likely) and Midnights stayed mostly missed —
+  a close-up's nearest neighbours are other close-ups, whatever is worn.
+- **Found on Flickr** (any licence — numbers only, pages credited; `licence` "not stated" in the sources): one
+  Munich 2024 set with 11 close-ups of the **blue-and-gold** Lover bodysuit, 15 close-ups of other outfits, and 88
+  crowd / venue / merchandise shots (all "other"). Nothing for the other Lover colours or for Midnights; Wikimedia
+  refuses this machine (its robot policy wants contact details) and Openverse was throttled.
+- **The classifier** (`outfits._train`, numpy softmax regression on the same 512 numbers, one for whole pictures and
+  one for bodies; `PROBE_C` 1, rarer classes weighted by count^-0.5; made at each look, the person's answers in it
+  at `LEARNT_WEIGHT` 3). Bands for its probabilities: Sure ≥ 0.80, Likely ≥ 0.60, Check ≥ 0.35. The words are no
+  longer used. Measures (562 reference photos; 60 Lover, 36 Midnights, 30 + 12 Reputation, 424 other):
+
+| | votes + words (§6cg) | classifier |
+|---|---|---|
+| owner's 7 Lover, each without itself | 5 Sure, 1 Check, **1 called Midnights** | 4 Sure, 3 Likely — all Lover |
+| owner's 7 Midnights, each without itself | 2 Check, **5 missed or wrong** | 2 Sure, 2 Likely, 3 Check — all Midnights |
+| the same without any photo of their version | — | all 14 still right (4 Sure / 5 Likely / 5 Check) |
+| first show, blocks apart, Sure: found / wrong | 32·0 / 2·0 / 11·1 / 2·0 | 27·0 / **19·0** / 17·0 / 5·0 |
+| … Likely or better | 39·2 / 14·0 / 21·4 / 4·0 | 34·0 / 23·0 / **28·0** / 7·0 |
+| … Check or better | 42·7 / 21·2 / 22·6 / 8·1 | 41·3 / 28·7 / 28·4 / 8·0 |
+| other shows' 114 photos in four folds: 11 blue-and-gold | 1 Sure, 3 Likely | 9 Sure, 1 Likely, 1 Check |
+| … their 103 non-outfit photos wrongly found | 3 | 0 Sure, 4 Likely, 7 Check |
+| the 62-photo folder + video, real engine and window | 10 of 12 (5 Sure), 1 wrong | **12 of 12 + the video (12 Sure)**, 1 wrong (Check) |
+
+  (columns of the first-show rows: Lover / Midnights / Reputation Eras / Reputation tour; `PROBE_C` 0.3 found a
+  little less and 3–10 put non-outfits at Sure.)
+- **Versions are not named** unless one clearly leads (`variant`, `VARIANT_NEAR` / `VARIANT_LEAD`): for one photo
+  three different versions' references tied at 0.91 — the numbers hardly carry the colours, the classifier's
+  "Lover" does.
+- **Still thin**: Midnights rests on one show's wide shots and the owner's 7; purple, hot pink and tangerine Lover
+  on the owner's 1–2 each; both Reputation outfits as before. The classifier takes ~5 s to make at each Find.
+
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
 "Some photos have wording on them that says iOS can't supply the full resolution. Find all of these photos in a given

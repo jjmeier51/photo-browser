@@ -1,3043 +1,4539 @@
 {
- "about": "The reference photos of Identify Outfits (mac/outfits.py), as found on Flickr with its Creative Commons licence filter (CC BY 2.0, CC BY-SA 2.0, CC0 or Public Domain Mark) on 23 Dec 2026. Only numbers computed from them are in the repository (outfit_refs.npz); each photo, its photographer and its licence are at its page. Labels were given by hand.",
+ "about": "The reference photos of Identify Outfits (mac/outfits.py). Only numbers computed from them are in the repository (outfit_refs.npz) \u2014 never the photos. licence \"cc\": found on Flickr with its Creative Commons filter (CC BY 2.0, CC BY-SA 2.0, CC0 or Public Domain Mark), 23 Dec 2026 \u2014 each photo, its photographer and its licence are at its page. licence \"not stated\": public Flickr photos found without that filter (24 Dec 2026), used as numbers only; their pages credit them. licence \"supplied by the owner\": photos the app's owner gave as examples. Labels and variants were given by hand.",
  "photos": [
   {
    "id": "53108808927",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108808927"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108808927",
+   "licence": "cc"
   },
   {
    "id": "53108816372",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108816372"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108816372",
+   "licence": "cc"
   },
   {
    "id": "53108817917",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108817917"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108817917",
+   "licence": "cc"
   },
   {
    "id": "53108818937",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108818937"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108818937",
+   "licence": "cc"
   },
   {
    "id": "53109377081",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109377081"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109377081",
+   "licence": "cc"
   },
   {
    "id": "53109377236",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109377236"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109377236",
+   "licence": "cc"
   },
   {
    "id": "53109377366",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109377366"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109377366",
+   "licence": "cc"
   },
   {
    "id": "53109377766",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109377766"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109377766",
+   "licence": "cc"
   },
   {
    "id": "53109378161",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109378161"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109378161",
+   "licence": "cc"
   },
   {
    "id": "53109378811",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109378811"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109378811",
+   "licence": "cc"
   },
   {
    "id": "53109382976",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109382976"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109382976",
+   "licence": "cc"
   },
   {
    "id": "53109385991",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109385991"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109385991",
+   "licence": "cc"
   },
   {
    "id": "53109586389",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109586389"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109586389",
+   "licence": "cc"
   },
   {
    "id": "53109586974",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109586974"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109586974",
+   "licence": "cc"
   },
   {
    "id": "53109587059",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109587059"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109587059",
+   "licence": "cc"
   },
   {
    "id": "53109587109",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109587109"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109587109",
+   "licence": "cc"
   },
   {
    "id": "53109587454",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109587454"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109587454",
+   "licence": "cc"
   },
   {
    "id": "53109587759",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109587759"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109587759",
+   "licence": "cc"
   },
   {
    "id": "53109590329",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109590329"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109590329",
+   "licence": "cc"
   },
   {
    "id": "53109590794",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109590794"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109590794",
+   "licence": "cc"
   },
   {
    "id": "53109591304",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109591304"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109591304",
+   "licence": "cc"
   },
   {
    "id": "53109592414",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109592414"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109592414",
+   "licence": "cc"
   },
   {
    "id": "53109592654",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109592654"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109592654",
+   "licence": "cc"
   },
   {
    "id": "53109592894",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109592894"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109592894",
+   "licence": "cc"
   },
   {
    "id": "53109593004",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109593004"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109593004",
+   "licence": "cc"
   },
   {
    "id": "53109595289",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109595289"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109595289",
+   "licence": "cc"
   },
   {
    "id": "53109596614",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109596614"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109596614",
+   "licence": "cc"
   },
   {
    "id": "53109596824",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109596824"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109596824",
+   "licence": "cc"
   },
   {
    "id": "53109596949",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109596949"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109596949",
+   "licence": "cc"
   },
   {
    "id": "53109597069",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109597069"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109597069",
+   "licence": "cc"
   },
   {
    "id": "53109597239",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109597239"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109597239",
+   "licence": "cc"
   },
   {
    "id": "53109597469",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109597469"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109597469",
+   "licence": "cc"
   },
   {
    "id": "53109794750",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109794750"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109794750",
+   "licence": "cc"
   },
   {
    "id": "53109801170",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109801170"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109801170",
+   "licence": "cc"
   },
   {
    "id": "53109801725",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109801725"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109801725",
+   "licence": "cc"
   },
   {
    "id": "53109802235",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109802235"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109802235",
+   "licence": "cc"
   },
   {
    "id": "53109803395",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109803395"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109803395",
+   "licence": "cc"
   },
   {
    "id": "53109803990",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109803990"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109803990",
+   "licence": "cc"
   },
   {
    "id": "53109882928",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109882928"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109882928",
+   "licence": "cc"
   },
   {
    "id": "53109884398",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109884398"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109884398",
+   "licence": "cc"
   },
   {
    "id": "53109886563",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109886563"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109886563",
+   "licence": "cc"
   },
   {
    "id": "53109887478",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109887478"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109887478",
+   "licence": "cc"
   },
   {
    "id": "53109889113",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109889113"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109889113",
+   "licence": "cc"
   },
   {
    "id": "53109889648",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109889648"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109889648",
+   "licence": "cc"
   },
   {
    "id": "53109890298",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109890298"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109890298",
+   "licence": "cc"
   },
   {
    "id": "53109891178",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109891178"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109891178",
+   "licence": "cc"
   },
   {
    "id": "53109892493",
    "label": "lover",
    "title": "Taylor Swift The Eras Tour: Lover Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109892493"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109892493",
+   "licence": "cc"
   },
   {
    "id": "53108995442",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108995442"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108995442",
+   "licence": "cc"
   },
   {
    "id": "53108996312",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108996312"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108996312",
+   "licence": "cc"
   },
   {
    "id": "53109016362",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109016362"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109016362",
+   "licence": "cc"
   },
   {
    "id": "53109023082",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109023082"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109023082",
+   "licence": "cc"
   },
   {
    "id": "53109033027",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109033027"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109033027",
+   "licence": "cc"
   },
   {
    "id": "53109037947",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109037947"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109037947",
+   "licence": "cc"
   },
   {
    "id": "53109044972",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109044972"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109044972",
+   "licence": "cc"
   },
   {
    "id": "53109045497",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109045497"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109045497",
+   "licence": "cc"
   },
   {
    "id": "53109068477",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109068477"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109068477",
+   "licence": "cc"
   },
   {
    "id": "53109577656",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109577656"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109577656",
+   "licence": "cc"
   },
   {
    "id": "53109578326",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109578326"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109578326",
+   "licence": "cc"
   },
   {
    "id": "53109578826",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109578826"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109578826",
+   "licence": "cc"
   },
   {
    "id": "53109580826",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109580826"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109580826",
+   "licence": "cc"
   },
   {
    "id": "53109591656",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109591656"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109591656",
+   "licence": "cc"
   },
   {
    "id": "53109602181",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109602181"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109602181",
+   "licence": "cc"
   },
   {
    "id": "53109617791",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109617791"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109617791",
+   "licence": "cc"
   },
   {
    "id": "53109640911",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109640911"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109640911",
+   "licence": "cc"
   },
   {
    "id": "53109773084",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109773084"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109773084",
+   "licence": "cc"
   },
   {
    "id": "53109781239",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109781239"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109781239",
+   "licence": "cc"
   },
   {
    "id": "53109794024",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109794024"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109794024",
+   "licence": "cc"
   },
   {
    "id": "53109794114",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109794114"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109794114",
+   "licence": "cc"
   },
   {
    "id": "53109823684",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109823684"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109823684",
+   "licence": "cc"
   },
   {
    "id": "53109825429",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109825429"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109825429",
+   "licence": "cc"
   },
   {
    "id": "53109978960",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109978960"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109978960",
+   "licence": "cc"
   },
   {
    "id": "53109981770",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109981770"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109981770",
+   "licence": "cc"
   },
   {
    "id": "53110004060",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110004060"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110004060",
+   "licence": "cc"
   },
   {
    "id": "53110008270",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110008270"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110008270",
+   "licence": "cc"
   },
   {
    "id": "53110009315",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110009315"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110009315",
+   "licence": "cc"
   },
   {
    "id": "53110027200",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110027200"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110027200",
+   "licence": "cc"
   },
   {
    "id": "53110032820",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110032820"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110032820",
+   "licence": "cc"
   },
   {
    "id": "53110037480",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110037480"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110037480",
+   "licence": "cc"
   },
   {
    "id": "53110055915",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110055915"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110055915",
+   "licence": "cc"
   },
   {
    "id": "53110066568",
    "label": "other",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110066568"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110066568",
+   "licence": "cc"
   },
   {
    "id": "53110092003",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110092003"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110092003",
+   "licence": "cc"
   },
   {
    "id": "53110097033",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110097033"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110097033",
+   "licence": "cc"
   },
   {
    "id": "53110102808",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110102808"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110102808",
+   "licence": "cc"
   },
   {
    "id": "53110119923",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110119923"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110119923",
+   "licence": "cc"
   },
   {
    "id": "53110123928",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110123928"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110123928",
+   "licence": "cc"
   },
   {
    "id": "53110140933",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110140933"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110140933",
+   "licence": "cc"
   },
   {
    "id": "53110145593",
    "label": "midnights",
    "title": "Taylor Swift The Eras Tour Midnights Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110145593"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110145593",
+   "licence": "cc"
   },
   {
    "id": "53108868952",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108868952"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108868952",
+   "licence": "cc"
   },
   {
    "id": "53108869147",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108869147"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108869147",
+   "licence": "cc"
   },
   {
    "id": "53108870272",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108870272"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108870272",
+   "licence": "cc"
   },
   {
    "id": "53108871222",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108871222"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108871222",
+   "licence": "cc"
   },
   {
    "id": "53108877077",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108877077"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108877077",
+   "licence": "cc"
   },
   {
    "id": "53108877922",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108877922"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108877922",
+   "licence": "cc"
   },
   {
    "id": "53108879902",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108879902"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108879902",
+   "licence": "cc"
   },
   {
    "id": "53108881717",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108881717"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108881717",
+   "licence": "cc"
   },
   {
    "id": "53108881817",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108881817"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108881817",
+   "licence": "cc"
   },
   {
    "id": "53108893302",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108893302"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108893302",
+   "licence": "cc"
   },
   {
    "id": "53109437566",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109437566"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109437566",
+   "licence": "cc"
   },
   {
    "id": "53109440601",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109440601"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109440601",
+   "licence": "cc"
   },
   {
    "id": "53109441436",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109441436"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109441436",
+   "licence": "cc"
   },
   {
    "id": "53109443221",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109443221"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109443221",
+   "licence": "cc"
   },
   {
    "id": "53109448601",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109448601"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109448601",
+   "licence": "cc"
   },
   {
    "id": "53109449861",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109449861"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109449861",
+   "licence": "cc"
   },
   {
    "id": "53109451571",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109451571"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109451571",
+   "licence": "cc"
   },
   {
    "id": "53109451846",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109451846"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109451846",
+   "licence": "cc"
   },
   {
    "id": "53109455146",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109455146"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109455146",
+   "licence": "cc"
   },
   {
    "id": "53109458606",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109458606"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109458606",
+   "licence": "cc"
   },
   {
    "id": "53109458896",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109458896"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109458896",
+   "licence": "cc"
   },
   {
    "id": "53109463341",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109463341"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109463341",
+   "licence": "cc"
   },
   {
    "id": "53109463551",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109463551"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109463551",
+   "licence": "cc"
   },
   {
    "id": "53109641259",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109641259"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109641259",
+   "licence": "cc"
   },
   {
    "id": "53109644064",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109644064"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109644064",
+   "licence": "cc"
   },
   {
    "id": "53109645169",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109645169"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109645169",
+   "licence": "cc"
   },
   {
    "id": "53109646459",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109646459"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109646459",
+   "licence": "cc"
   },
   {
    "id": "53109659989",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109659989"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109659989",
+   "licence": "cc"
   },
   {
    "id": "53109671284",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109671284"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109671284",
+   "licence": "cc"
   },
   {
    "id": "53109853610",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109853610"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109853610",
+   "licence": "cc"
   },
   {
    "id": "53109854260",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109854260"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109854260",
+   "licence": "cc"
   },
   {
    "id": "53109862115",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109862115"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109862115",
+   "licence": "cc"
   },
   {
    "id": "53109862510",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109862510"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109862510",
+   "licence": "cc"
   },
   {
    "id": "53109864710",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109864710"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109864710",
+   "licence": "cc"
   },
   {
    "id": "53109865260",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109865260"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109865260",
+   "licence": "cc"
   },
   {
    "id": "53109875550",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109875550"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109875550",
+   "licence": "cc"
   },
   {
    "id": "53109940978",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109940978"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109940978",
+   "licence": "cc"
   },
   {
    "id": "53109941418",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109941418"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109941418",
+   "licence": "cc"
   },
   {
    "id": "53109942568",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109942568"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109942568",
+   "licence": "cc"
   },
   {
    "id": "53109952828",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109952828"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109952828",
+   "licence": "cc"
   },
   {
    "id": "53109964908",
    "label": "rep_eras",
    "title": "Taylor Swift The Eras Tour: Reputation Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109964908"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109964908",
+   "licence": "cc"
   },
   {
    "id": "53108946792",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108946792"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108946792",
+   "licence": "cc"
   },
   {
    "id": "53108949102",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108949102"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108949102",
+   "licence": "cc"
   },
   {
    "id": "53108949892",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108949892"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108949892",
+   "licence": "cc"
   },
   {
    "id": "53108950307",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108950307"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108950307",
+   "licence": "cc"
   },
   {
    "id": "53108951062",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108951062"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108951062",
+   "licence": "cc"
   },
   {
    "id": "53108967172",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108967172"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108967172",
+   "licence": "cc"
   },
   {
    "id": "53108968357",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108968357"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108968357",
+   "licence": "cc"
   },
   {
    "id": "53108970867",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108970867"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108970867",
+   "licence": "cc"
   },
   {
    "id": "53108972897",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108972897"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108972897",
+   "licence": "cc"
   },
   {
    "id": "53108980257",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108980257"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108980257",
+   "licence": "cc"
   },
   {
    "id": "53108980722",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108980722"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108980722",
+   "licence": "cc"
   },
   {
    "id": "53108983157",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108983157"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108983157",
+   "licence": "cc"
   },
   {
    "id": "53108986507",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108986507"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108986507",
+   "licence": "cc"
   },
   {
    "id": "53108988522",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108988522"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108988522",
+   "licence": "cc"
   },
   {
    "id": "53109512476",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109512476"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109512476",
+   "licence": "cc"
   },
   {
    "id": "53109520461",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109520461"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109520461",
+   "licence": "cc"
   },
   {
    "id": "53109523636",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109523636"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109523636",
+   "licence": "cc"
   },
   {
    "id": "53109528841",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109528841"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109528841",
+   "licence": "cc"
   },
   {
    "id": "53109529621",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109529621"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109529621",
+   "licence": "cc"
   },
   {
    "id": "53109530041",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109530041"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109530041",
+   "licence": "cc"
   },
   {
    "id": "53109533601",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109533601"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109533601",
+   "licence": "cc"
   },
   {
    "id": "53109534901",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109534901"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109534901",
+   "licence": "cc"
   },
   {
    "id": "53109535206",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109535206"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109535206",
+   "licence": "cc"
   },
   {
    "id": "53109538241",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109538241"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109538241",
+   "licence": "cc"
   },
   {
    "id": "53109744849",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109744849"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109744849",
+   "licence": "cc"
   },
   {
    "id": "53109746309",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109746309"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109746309",
+   "licence": "cc"
   },
   {
    "id": "53109746379",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109746379"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109746379",
+   "licence": "cc"
   },
   {
    "id": "53109756924",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109756924"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109756924",
+   "licence": "cc"
   },
   {
    "id": "53109759909",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109759909"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109759909",
+   "licence": "cc"
   },
   {
    "id": "53109762009",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109762009"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109762009",
+   "licence": "cc"
   },
   {
    "id": "53109768784",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109768784"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109768784",
+   "licence": "cc"
   },
   {
    "id": "53109932195",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109932195"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109932195",
+   "licence": "cc"
   },
   {
    "id": "53109939870",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109939870"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109939870",
+   "licence": "cc"
   },
   {
    "id": "53109952985",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109952985"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109952985",
+   "licence": "cc"
   },
   {
    "id": "53109954040",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109954040"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109954040",
+   "licence": "cc"
   },
   {
    "id": "53109956595",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109956595"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109956595",
+   "licence": "cc"
   },
   {
    "id": "53109956840",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109956840"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109956840",
+   "licence": "cc"
   },
   {
    "id": "53109956940",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109956940"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109956940",
+   "licence": "cc"
   },
   {
    "id": "53109971090",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109971090"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109971090",
+   "licence": "cc"
   },
   {
    "id": "53109974925",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109974925"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109974925",
+   "licence": "cc"
   },
   {
    "id": "53110026508",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110026508"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110026508",
+   "licence": "cc"
   },
   {
    "id": "53110045398",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110045398"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110045398",
+   "licence": "cc"
   },
   {
    "id": "53110045613",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110045613"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110045613",
+   "licence": "cc"
   },
   {
    "id": "53110051348",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110051348"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110051348",
+   "licence": "cc"
   },
   {
    "id": "53110056183",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110056183"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110056183",
+   "licence": "cc"
   },
   {
    "id": "53110059813",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110059813"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110059813",
+   "licence": "cc"
   },
   {
    "id": "53110062803",
    "label": "other",
    "title": "Taylor Swift The Eras Tour 1989 Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110062803"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110062803",
+   "licence": "cc"
   },
   {
    "id": "53108844552",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108844552"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108844552",
+   "licence": "cc"
   },
   {
    "id": "53108849432",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108849432"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108849432",
+   "licence": "cc"
   },
   {
    "id": "53108851687",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108851687"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108851687",
+   "licence": "cc"
   },
   {
    "id": "53108853112",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108853112"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108853112",
+   "licence": "cc"
   },
   {
    "id": "53108857302",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108857302"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108857302",
+   "licence": "cc"
   },
   {
    "id": "53108857762",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108857762"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108857762",
+   "licence": "cc"
   },
   {
    "id": "53108861747",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108861747"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108861747",
+   "licence": "cc"
   },
   {
    "id": "53109408231",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109408231"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109408231",
+   "licence": "cc"
   },
   {
    "id": "53109409921",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109409921"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109409921",
+   "licence": "cc"
   },
   {
    "id": "53109412006",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109412006"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109412006",
+   "licence": "cc"
   },
   {
    "id": "53109415591",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109415591"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109415591",
+   "licence": "cc"
   },
   {
    "id": "53109425911",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109425911"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109425911",
+   "licence": "cc"
   },
   {
    "id": "53109428921",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109428921"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109428921",
+   "licence": "cc"
   },
   {
    "id": "53109430196",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109430196"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109430196",
+   "licence": "cc"
   },
   {
    "id": "53109430796",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109430796"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109430796",
+   "licence": "cc"
   },
   {
    "id": "53109431876",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109431876"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109431876",
+   "licence": "cc"
   },
   {
    "id": "53109616024",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109616024"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109616024",
+   "licence": "cc"
   },
   {
    "id": "53109617259",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109617259"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109617259",
+   "licence": "cc"
   },
   {
    "id": "53109617509",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109617509"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109617509",
+   "licence": "cc"
   },
   {
    "id": "53109624134",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109624134"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109624134",
+   "licence": "cc"
   },
   {
    "id": "53109627939",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109627939"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109627939",
+   "licence": "cc"
   },
   {
    "id": "53109630219",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109630219"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109630219",
+   "licence": "cc"
   },
   {
    "id": "53109631179",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109631179"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109631179",
+   "licence": "cc"
   },
   {
    "id": "53109636919",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109636919"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109636919",
+   "licence": "cc"
   },
   {
    "id": "53109638224",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109638224"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109638224",
+   "licence": "cc"
   },
   {
    "id": "53109826215",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109826215"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109826215",
+   "licence": "cc"
   },
   {
    "id": "53109830635",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109830635"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109830635",
+   "licence": "cc"
   },
   {
    "id": "53109836325",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109836325"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109836325",
+   "licence": "cc"
   },
   {
    "id": "53109841490",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109841490"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109841490",
+   "licence": "cc"
   },
   {
    "id": "53109845545",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109845545"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109845545",
+   "licence": "cc"
   },
   {
    "id": "53109913008",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109913008"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109913008",
+   "licence": "cc"
   },
   {
    "id": "53109914343",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109914343"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109914343",
+   "licence": "cc"
   },
   {
    "id": "53109914713",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109914713"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109914713",
+   "licence": "cc"
   },
   {
    "id": "53109914798",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109914798"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109914798",
+   "licence": "cc"
   },
   {
    "id": "53109915323",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109915323"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109915323",
+   "licence": "cc"
   },
   {
    "id": "53109919448",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109919448"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109919448",
+   "licence": "cc"
   },
   {
    "id": "53109920108",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109920108"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109920108",
+   "licence": "cc"
   },
   {
    "id": "53109920663",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109920663"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109920663",
+   "licence": "cc"
   },
   {
    "id": "53109921933",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109921933"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109921933",
+   "licence": "cc"
   },
   {
    "id": "53109923048",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109923048"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109923048",
+   "licence": "cc"
   },
   {
    "id": "53109923423",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109923423"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109923423",
+   "licence": "cc"
   },
   {
    "id": "53109925248",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109925248"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109925248",
+   "licence": "cc"
   },
   {
    "id": "53109927033",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109927033"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109927033",
+   "licence": "cc"
   },
   {
    "id": "53109927173",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109927173"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109927173",
+   "licence": "cc"
   },
   {
    "id": "53109931563",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109931563"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109931563",
+   "licence": "cc"
   },
   {
    "id": "53109933138",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109933138"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109933138",
+   "licence": "cc"
   },
   {
    "id": "53109934593",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109934593"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109934593",
+   "licence": "cc"
   },
   {
    "id": "53109936388",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Evermore Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109936388"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109936388",
+   "licence": "cc"
   },
   {
    "id": "53108821512",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108821512"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108821512",
+   "licence": "cc"
   },
   {
    "id": "53108822327",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108822327"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108822327",
+   "licence": "cc"
   },
   {
    "id": "53108829177",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108829177"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108829177",
+   "licence": "cc"
   },
   {
    "id": "53108829297",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108829297"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108829297",
+   "licence": "cc"
   },
   {
    "id": "53108831857",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108831857"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108831857",
+   "licence": "cc"
   },
   {
    "id": "53108833742",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108833742"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108833742",
+   "licence": "cc"
   },
   {
    "id": "53108834077",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108834077"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108834077",
+   "licence": "cc"
   },
   {
    "id": "53108834197",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108834197"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108834197",
+   "licence": "cc"
   },
   {
    "id": "53108836342",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108836342"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108836342",
+   "licence": "cc"
   },
   {
    "id": "53108836472",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108836472"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108836472",
+   "licence": "cc"
   },
   {
    "id": "53108836817",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108836817"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108836817",
+   "licence": "cc"
   },
   {
    "id": "53109391191",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109391191"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109391191",
+   "licence": "cc"
   },
   {
    "id": "53109393751",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109393751"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109393751",
+   "licence": "cc"
   },
   {
    "id": "53109398071",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109398071"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109398071",
+   "licence": "cc"
   },
   {
    "id": "53109399351",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109399351"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109399351",
+   "licence": "cc"
   },
   {
    "id": "53109404881",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109404881"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109404881",
+   "licence": "cc"
   },
   {
    "id": "53109405681",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109405681"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109405681",
+   "licence": "cc"
   },
   {
    "id": "53109406006",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109406006"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109406006",
+   "licence": "cc"
   },
   {
    "id": "53109406121",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109406121"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109406121",
+   "licence": "cc"
   },
   {
    "id": "53109406941",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109406941"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109406941",
+   "licence": "cc"
   },
   {
    "id": "53109601514",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109601514"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109601514",
+   "licence": "cc"
   },
   {
    "id": "53109601819",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109601819"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109601819",
+   "licence": "cc"
   },
   {
    "id": "53109604294",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109604294"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109604294",
+   "licence": "cc"
   },
   {
    "id": "53109606164",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109606164"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109606164",
+   "licence": "cc"
   },
   {
    "id": "53109607969",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109607969"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109607969",
+   "licence": "cc"
   },
   {
    "id": "53109611229",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109611229"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109611229",
+   "licence": "cc"
   },
   {
    "id": "53109614199",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109614199"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109614199",
+   "licence": "cc"
   },
   {
    "id": "53109807300",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109807300"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109807300",
+   "licence": "cc"
   },
   {
    "id": "53109807570",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109807570"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109807570",
+   "licence": "cc"
   },
   {
    "id": "53109808695",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109808695"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109808695",
+   "licence": "cc"
   },
   {
    "id": "53109809135",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109809135"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109809135",
+   "licence": "cc"
   },
   {
    "id": "53109809250",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109809250"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109809250",
+   "licence": "cc"
   },
   {
    "id": "53109813215",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109813215"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109813215",
+   "licence": "cc"
   },
   {
    "id": "53109820555",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109820555"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109820555",
+   "licence": "cc"
   },
   {
    "id": "53109820900",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109820900"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109820900",
+   "licence": "cc"
   },
   {
    "id": "53109821665",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109821665"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109821665",
+   "licence": "cc"
   },
   {
    "id": "53109821975",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109821975"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109821975",
+   "licence": "cc"
   },
   {
    "id": "53109822210",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109822210"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109822210",
+   "licence": "cc"
   },
   {
    "id": "53109822955",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109822955"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109822955",
+   "licence": "cc"
   },
   {
    "id": "53109823085",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109823085"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109823085",
+   "licence": "cc"
   },
   {
    "id": "53109894988",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109894988"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109894988",
+   "licence": "cc"
   },
   {
    "id": "53109895688",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109895688"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109895688",
+   "licence": "cc"
   },
   {
    "id": "53109897928",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109897928"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109897928",
+   "licence": "cc"
   },
   {
    "id": "53109898838",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109898838"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109898838",
+   "licence": "cc"
   },
   {
    "id": "53109899238",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109899238"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109899238",
+   "licence": "cc"
   },
   {
    "id": "53109901733",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109901733"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109901733",
+   "licence": "cc"
   },
   {
    "id": "53109905688",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109905688"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109905688",
+   "licence": "cc"
   },
   {
    "id": "53109906528",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Fearless Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109906528"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109906528",
+   "licence": "cc"
   },
   {
    "id": "53108925737",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108925737"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108925737",
+   "licence": "cc"
   },
   {
    "id": "53108928637",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108928637"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108928637",
+   "licence": "cc"
   },
   {
    "id": "53108930977",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108930977"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108930977",
+   "licence": "cc"
   },
   {
    "id": "53108931257",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108931257"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108931257",
+   "licence": "cc"
   },
   {
    "id": "53108933272",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108933272"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108933272",
+   "licence": "cc"
   },
   {
    "id": "53108934152",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108934152"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108934152",
+   "licence": "cc"
   },
   {
    "id": "53108934237",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108934237"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108934237",
+   "licence": "cc"
   },
   {
    "id": "53108936927",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108936927"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108936927",
+   "licence": "cc"
   },
   {
    "id": "53109189587",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109189587"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109189587",
+   "licence": "cc"
   },
   {
    "id": "53109501766",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109501766"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109501766",
+   "licence": "cc"
   },
   {
    "id": "53109502306",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109502306"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109502306",
+   "licence": "cc"
   },
   {
    "id": "53109502566",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109502566"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109502566",
+   "licence": "cc"
   },
   {
    "id": "53109502731",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109502731"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109502731",
+   "licence": "cc"
   },
   {
    "id": "53109502866",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109502866"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109502866",
+   "licence": "cc"
   },
   {
    "id": "53109504711",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109504711"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109504711",
+   "licence": "cc"
   },
   {
    "id": "53109504861",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109504861"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109504861",
+   "licence": "cc"
   },
   {
    "id": "53109507166",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109507166"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109507166",
+   "licence": "cc"
   },
   {
    "id": "53109706964",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109706964"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109706964",
+   "licence": "cc"
   },
   {
    "id": "53109707469",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109707469"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109707469",
+   "licence": "cc"
   },
   {
    "id": "53109707789",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109707789"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109707789",
+   "licence": "cc"
   },
   {
    "id": "53109710829",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109710829"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109710829",
+   "licence": "cc"
   },
   {
    "id": "53109711324",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109711324"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109711324",
+   "licence": "cc"
   },
   {
    "id": "53109712854",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109712854"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109712854",
+   "licence": "cc"
   },
   {
    "id": "53109713049",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109713049"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109713049",
+   "licence": "cc"
   },
   {
    "id": "53109713294",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109713294"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109713294",
+   "licence": "cc"
   },
   {
    "id": "53109714104",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109714104"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109714104",
+   "licence": "cc"
   },
   {
    "id": "53109714224",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109714224"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109714224",
+   "licence": "cc"
   },
   {
    "id": "53109759331",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109759331"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109759331",
+   "licence": "cc"
   },
   {
    "id": "53109760166",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109760166"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109760166",
+   "licence": "cc"
   },
   {
    "id": "53109760211",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109760211"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109760211",
+   "licence": "cc"
   },
   {
    "id": "53109761001",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109761001"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109761001",
+   "licence": "cc"
   },
   {
    "id": "53109909510",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109909510"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109909510",
+   "licence": "cc"
   },
   {
    "id": "53109913240",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109913240"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109913240",
+   "licence": "cc"
   },
   {
    "id": "53109918225",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109918225"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109918225",
+   "licence": "cc"
   },
   {
    "id": "53109922525",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109922525"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109922525",
+   "licence": "cc"
   },
   {
    "id": "53109967049",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109967049"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109967049",
+   "licence": "cc"
   },
   {
    "id": "53110008958",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110008958"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110008958",
+   "licence": "cc"
   },
   {
    "id": "53110009548",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110009548"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110009548",
+   "licence": "cc"
   },
   {
    "id": "53110011443",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110011443"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110011443",
+   "licence": "cc"
   },
   {
    "id": "53110012268",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110012268"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110012268",
+   "licence": "cc"
   },
   {
    "id": "53110012328",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110012328"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110012328",
+   "licence": "cc"
   },
   {
    "id": "53110173935",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110173935"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110173935",
+   "licence": "cc"
   },
   {
    "id": "53110174150",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110174150"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110174150",
+   "licence": "cc"
   },
   {
    "id": "53110174190",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110174190"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110174190",
+   "licence": "cc"
   },
   {
    "id": "53110176920",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110176920"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110176920",
+   "licence": "cc"
   },
   {
    "id": "53110262428",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110262428"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110262428",
+   "licence": "cc"
   },
   {
    "id": "53110263428",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110263428"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110263428",
+   "licence": "cc"
   },
   {
    "id": "53110265113",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Folklore Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110265113"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110265113",
+   "licence": "cc"
   },
   {
    "id": "53109190107",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109190107"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109190107",
+   "licence": "cc"
   },
   {
    "id": "53109190257",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109190257"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109190257",
+   "licence": "cc"
   },
   {
    "id": "53109190647",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109190647"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109190647",
+   "licence": "cc"
   },
   {
    "id": "53109190792",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109190792"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109190792",
+   "licence": "cc"
   },
   {
    "id": "53109191462",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109191462"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109191462",
+   "licence": "cc"
   },
   {
    "id": "53109191862",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109191862"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109191862",
+   "licence": "cc"
   },
   {
    "id": "53109192037",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109192037"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109192037",
+   "licence": "cc"
   },
   {
    "id": "53109193422",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109193422"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109193422",
+   "licence": "cc"
   },
   {
    "id": "53109193452",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109193452"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109193452",
+   "licence": "cc"
   },
   {
    "id": "53109195282",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109195282"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109195282",
+   "licence": "cc"
   },
   {
    "id": "53109196277",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109196277"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109196277",
+   "licence": "cc"
   },
   {
    "id": "53109762371",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109762371"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109762371",
+   "licence": "cc"
   },
   {
    "id": "53109762481",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109762481"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109762481",
+   "licence": "cc"
   },
   {
    "id": "53109763291",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109763291"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109763291",
+   "licence": "cc"
   },
   {
    "id": "53109764646",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109764646"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109764646",
+   "licence": "cc"
   },
   {
    "id": "53109764651",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109764651"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109764651",
+   "licence": "cc"
   },
   {
    "id": "53109765046",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109765046"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109765046",
+   "licence": "cc"
   },
   {
    "id": "53109767201",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109767201"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109767201",
+   "licence": "cc"
   },
   {
    "id": "53109767586",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109767586"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109767586",
+   "licence": "cc"
   },
   {
    "id": "53109768961",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109768961"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109768961",
+   "licence": "cc"
   },
   {
    "id": "53109970189",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109970189"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109970189",
+   "licence": "cc"
   },
   {
    "id": "53109970474",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109970474"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109970474",
+   "licence": "cc"
   },
   {
    "id": "53109970829",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109970829"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109970829",
+   "licence": "cc"
   },
   {
    "id": "53109971144",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109971144"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109971144",
+   "licence": "cc"
   },
   {
    "id": "53109971874",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109971874"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109971874",
+   "licence": "cc"
   },
   {
    "id": "53109971879",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109971879"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109971879",
+   "licence": "cc"
   },
   {
    "id": "53109973204",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109973204"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109973204",
+   "licence": "cc"
   },
   {
    "id": "53109975644",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975644"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975644",
+   "licence": "cc"
   },
   {
    "id": "53109975784",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975784"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975784",
+   "licence": "cc"
   },
   {
    "id": "53109975999",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975999"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975999",
+   "licence": "cc"
   },
   {
    "id": "53109976789",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109976789"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109976789",
+   "licence": "cc"
   },
   {
    "id": "53109976939",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109976939"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109976939",
+   "licence": "cc"
   },
   {
    "id": "53110176950",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110176950"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110176950",
+   "licence": "cc"
   },
   {
    "id": "53110177360",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110177360"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110177360",
+   "licence": "cc"
   },
   {
    "id": "53110178855",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110178855"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110178855",
+   "licence": "cc"
   },
   {
    "id": "53110179550",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110179550"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110179550",
+   "licence": "cc"
   },
   {
    "id": "53110179875",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110179875"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110179875",
+   "licence": "cc"
   },
   {
    "id": "53110183665",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110183665"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110183665",
+   "licence": "cc"
   },
   {
    "id": "53110183740",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110183740"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110183740",
+   "licence": "cc"
   },
   {
    "id": "53110266588",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110266588"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110266588",
+   "licence": "cc"
   },
   {
    "id": "53110266913",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110266913"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110266913",
+   "licence": "cc"
   },
   {
    "id": "53110267318",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110267318"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110267318",
+   "licence": "cc"
   },
   {
    "id": "53110267923",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110267923"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110267923",
+   "licence": "cc"
   },
   {
    "id": "53110268618",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110268618"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110268618",
+   "licence": "cc"
   },
   {
    "id": "53110269723",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110269723"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110269723",
+   "licence": "cc"
   },
   {
    "id": "53110270013",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110270013"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110270013",
+   "licence": "cc"
   },
   {
    "id": "53110271973",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110271973"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110271973",
+   "licence": "cc"
   },
   {
    "id": "53110272603",
    "label": "other",
    "title": "Taylor Swift The Eras Tour The Red Era Set",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53110272603"
+   "page": "https://www.flickr.com/photos/9309089@N05/53110272603",
+   "licence": "cc"
   },
   {
    "id": "53108894252",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108894252"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108894252",
+   "licence": "cc"
   },
   {
    "id": "53108896162",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108896162"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108896162",
+   "licence": "cc"
   },
   {
    "id": "53108896457",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108896457"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108896457",
+   "licence": "cc"
   },
   {
    "id": "53108899367",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108899367"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108899367",
+   "licence": "cc"
   },
   {
    "id": "53108900122",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108900122"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108900122",
+   "licence": "cc"
   },
   {
    "id": "53108900527",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108900527"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108900527",
+   "licence": "cc"
   },
   {
    "id": "53108901042",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108901042"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108901042",
+   "licence": "cc"
   },
   {
    "id": "53108901332",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53108901332"
+   "page": "https://www.flickr.com/photos/9309089@N05/53108901332",
+   "licence": "cc"
   },
   {
    "id": "53109468131",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109468131"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109468131",
+   "licence": "cc"
   },
   {
    "id": "53109468636",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109468636"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109468636",
+   "licence": "cc"
   },
   {
    "id": "53109469191",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109469191"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109469191",
+   "licence": "cc"
   },
   {
    "id": "53109471621",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109471621"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109471621",
+   "licence": "cc"
   },
   {
    "id": "53109471811",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109471811"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109471811",
+   "licence": "cc"
   },
   {
    "id": "53109472096",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109472096"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109472096",
+   "licence": "cc"
   },
   {
    "id": "53109674374",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109674374"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109674374",
+   "licence": "cc"
   },
   {
    "id": "53109674929",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109674929"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109674929",
+   "licence": "cc"
   },
   {
    "id": "53109675844",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109675844"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109675844",
+   "licence": "cc"
   },
   {
    "id": "53109675984",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109675984"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109675984",
+   "licence": "cc"
   },
   {
    "id": "53109676669",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109676669"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109676669",
+   "licence": "cc"
   },
   {
    "id": "53109676814",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109676814"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109676814",
+   "licence": "cc"
   },
   {
    "id": "53109680069",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109680069"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109680069",
+   "licence": "cc"
   },
   {
    "id": "53109879885",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109879885"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109879885",
+   "licence": "cc"
   },
   {
    "id": "53109881680",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109881680"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109881680",
+   "licence": "cc"
   },
   {
    "id": "53109881770",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109881770"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109881770",
+   "licence": "cc"
   },
   {
    "id": "53109881980",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109881980"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109881980",
+   "licence": "cc"
   },
   {
    "id": "53109885890",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109885890"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109885890",
+   "licence": "cc"
   },
   {
    "id": "53109886125",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109886125"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109886125",
+   "licence": "cc"
   },
   {
    "id": "53109969458",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109969458"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109969458",
+   "licence": "cc"
   },
   {
    "id": "53109969638",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109969638"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109969638",
+   "licence": "cc"
   },
   {
    "id": "53109970083",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109970083"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109970083",
+   "licence": "cc"
   },
   {
    "id": "53109971753",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109971753"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109971753",
+   "licence": "cc"
   },
   {
    "id": "53109973243",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109973243"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109973243",
+   "licence": "cc"
   },
   {
    "id": "53109974143",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109974143"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109974143",
+   "licence": "cc"
   },
   {
    "id": "53109975043",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975043"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975043",
+   "licence": "cc"
   },
   {
    "id": "53109975743",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975743"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975743",
+   "licence": "cc"
   },
   {
    "id": "53109975843",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975843"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975843",
+   "licence": "cc"
   },
   {
    "id": "53109975968",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109975968"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109975968",
+   "licence": "cc"
   },
   {
    "id": "53109976098",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109976098"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109976098",
+   "licence": "cc"
   },
   {
    "id": "53109976828",
    "label": "other",
    "title": "Taylor Swift The Eras Tour: Speak Now Set Era",
    "owner": "9309089@N05",
-   "page": "https://www.flickr.com/photos/9309089@N05/53109976828"
+   "page": "https://www.flickr.com/photos/9309089@N05/53109976828",
+   "licence": "cc"
   },
   {
    "id": "28442569538",
    "label": "rep_tour",
    "title": "IMG_20180831_172525",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/28442569538"
+   "page": "https://www.flickr.com/photos/28496375@N00/28442569538",
+   "licence": "cc"
   },
   {
    "id": "28442619038",
    "label": "rep_tour",
    "title": "Taylor Swift - Reputation Tour",
    "owner": "8502118@N08",
-   "page": "https://www.flickr.com/photos/8502118@N08/28442619038"
+   "page": "https://www.flickr.com/photos/8502118@N08/28442619038",
+   "licence": "cc"
   },
   {
    "id": "28442737618",
    "label": "rep_tour",
    "title": "Taylor Swift - Reputation Tour",
    "owner": "8502118@N08",
-   "page": "https://www.flickr.com/photos/8502118@N08/28442737618"
+   "page": "https://www.flickr.com/photos/8502118@N08/28442737618",
+   "licence": "cc"
   },
   {
    "id": "29926875987",
    "label": "other",
    "title": "Taylor Swift Concert - Indianapolis",
    "owner": "88634041@N02",
-   "page": "https://www.flickr.com/photos/88634041@N02/29926875987"
+   "page": "https://www.flickr.com/photos/88634041@N02/29926875987",
+   "licence": "cc"
   },
   {
    "id": "29926876167",
    "label": "other",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/29926876167"
+   "page": "https://www.flickr.com/photos/7806965@N07/29926876167",
+   "licence": "cc"
   },
   {
    "id": "30530273718",
    "label": "other",
    "title": "PXL_20230624_233438357",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/30530273718"
+   "page": "https://www.flickr.com/photos/28496375@N00/30530273718",
+   "licence": "cc"
   },
   {
    "id": "30530276428",
    "label": "other",
    "title": "IMG_20180831_201148",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/30530276428"
+   "page": "https://www.flickr.com/photos/28496375@N00/30530276428",
+   "licence": "cc"
   },
   {
    "id": "40569473010",
    "label": "rep_tour",
    "title": "Taylor Swift - Reputation Tour",
    "owner": "8502118@N08",
-   "page": "https://www.flickr.com/photos/8502118@N08/40569473010"
+   "page": "https://www.flickr.com/photos/8502118@N08/40569473010",
+   "licence": "cc"
   },
   {
    "id": "40569473020",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/40569473020"
+   "page": "https://www.flickr.com/photos/7806965@N07/40569473020",
+   "licence": "cc"
   },
   {
    "id": "40569473030",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/40569473030"
+   "page": "https://www.flickr.com/photos/7806965@N07/40569473030",
+   "licence": "cc"
   },
   {
    "id": "41474887245",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/41474887245"
+   "page": "https://www.flickr.com/photos/7806965@N07/41474887245",
+   "licence": "cc"
   },
   {
    "id": "41474887265",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/41474887265"
+   "page": "https://www.flickr.com/photos/7806965@N07/41474887265",
+   "licence": "cc"
   },
   {
    "id": "41474887315",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/41474887315"
+   "page": "https://www.flickr.com/photos/7806965@N07/41474887315",
+   "licence": "cc"
   },
   {
    "id": "42315403891",
    "label": "rep_tour",
    "title": "Taylor Swift - Reputation Tour",
    "owner": "8502118@N08",
-   "page": "https://www.flickr.com/photos/8502118@N08/42315403891"
+   "page": "https://www.flickr.com/photos/8502118@N08/42315403891",
+   "licence": "cc"
   },
   {
    "id": "42328420662",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/42328420662"
+   "page": "https://www.flickr.com/photos/7806965@N07/42328420662",
+   "licence": "cc"
   },
   {
    "id": "42328420702",
    "label": "rep_tour",
    "title": "Taylor Swift ::: Sports Authority Field ::: 05.25.18",
    "owner": "7806965@N07",
-   "page": "https://www.flickr.com/photos/7806965@N07/42328420702"
+   "page": "https://www.flickr.com/photos/7806965@N07/42328420702",
+   "licence": "cc"
   },
   {
    "id": "43680796014",
    "label": "other",
    "title": "IMG_20180831_172525",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/43680796014"
+   "page": "https://www.flickr.com/photos/28496375@N00/43680796014",
+   "licence": "cc"
   },
   {
    "id": "44348626762",
    "label": "other",
    "title": "IMG_20180831_201150",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/44348626762"
+   "page": "https://www.flickr.com/photos/28496375@N00/44348626762",
+   "licence": "cc"
   },
   {
    "id": "52999308857",
    "label": "other",
    "title": "PXL_20230625_020706299",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/52999308857"
+   "page": "https://www.flickr.com/photos/28496375@N00/52999308857",
+   "licence": "cc"
   },
   {
    "id": "52999918691",
    "label": "other",
    "title": "PXL_20230625_021143656",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/52999918691"
+   "page": "https://www.flickr.com/photos/28496375@N00/52999918691",
+   "licence": "cc"
   },
   {
    "id": "53000074094",
    "label": "other",
    "title": "PXL_20230625_021154512",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000074094"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000074094",
+   "licence": "cc"
   },
   {
    "id": "53000074214",
    "label": "other",
    "title": "PXL_20230625_020126418",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000074214"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000074214",
+   "licence": "cc"
   },
   {
    "id": "53000074439",
    "label": "other",
    "title": "PXL_20230625_034719850",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000074439"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000074439",
+   "licence": "cc"
   },
   {
    "id": "53000282980",
    "label": "other",
    "title": "PXL_20230625_020936537",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000282980"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000282980",
+   "licence": "cc"
   },
   {
    "id": "53000302070",
    "label": "other",
    "title": "PXL_20230624_233340494",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000302070"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000302070",
+   "licence": "cc"
   },
   {
    "id": "53000302695",
    "label": "other",
    "title": "PXL_20230625_021035330",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000302695"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000302695",
+   "licence": "cc"
   },
   {
    "id": "53000395483",
    "label": "other",
    "title": "PXL_20230625_021041463",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000395483"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000395483",
+   "licence": "cc"
   },
   {
    "id": "53000396163",
    "label": "other",
    "title": "PXL_20230625_033159327",
    "owner": "28496375@N00",
-   "page": "https://www.flickr.com/photos/28496375@N00/53000396163"
+   "page": "https://www.flickr.com/photos/28496375@N00/53000396163",
+   "licence": "cc"
+  },
+  {
+   "id": "10892189563",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=10892189563",
+   "licence": "not stated"
+  },
+  {
+   "id": "10902260466",
+   "label": "other",
+   "title": "Morning Has Broken (The Gateway to Lake District National Park in Cumbria, England - November 2013",
+   "owner": "66909027@N00",
+   "page": "https://www.flickr.com/photo.gne?id=10902260466",
+   "licence": "not stated"
+  },
+  {
+   "id": "52196294539",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=52196294539",
+   "licence": "not stated"
+  },
+  {
+   "id": "52949877032",
+   "label": "other",
+   "title": "Mint Museum Uptown, Charlotte, NC - July 20, 2024",
+   "owner": "22834654@N04",
+   "page": "https://www.flickr.com/photo.gne?id=52949877032",
+   "licence": "not stated"
+  },
+  {
+   "id": "52965264343",
+   "label": "other",
+   "title": "Chicago Skyline Lights during Taylor Swift The Eras Tour Karma Finale",
+   "owner": "21219540@N08",
+   "page": "https://www.flickr.com/photo.gne?id=52965264343",
+   "licence": "not stated"
+  },
+  {
+   "id": "52965266098",
+   "label": "other",
+   "title": "Chicago Skyline Fireworks during Taylor Swift The Eras Tour Karma Finale",
+   "owner": "21219540@N08",
+   "page": "https://www.flickr.com/photo.gne?id=52965266098",
+   "licence": "not stated"
+  },
+  {
+   "id": "52965282998",
+   "label": "other",
+   "title": "Vancouver",
+   "owner": "13032456@N05",
+   "page": "https://www.flickr.com/photo.gne?id=52965282998",
+   "licence": "not stated"
+  },
+  {
+   "id": "52999907266",
+   "label": "other",
+   "title": "Miss Americana - 20230603",
+   "owner": "185072167@N05",
+   "page": "https://www.flickr.com/photo.gne?id=52999907266",
+   "licence": "not stated"
+  },
+  {
+   "id": "52999908226",
+   "label": "other",
+   "title": "PXL_20230625_010849486",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=52999908226",
+   "licence": "not stated"
+  },
+  {
+   "id": "52999925921",
+   "label": "other",
+   "title": "Taylor Swift Cruel Summer Tour in 2024: Reflecting the Complexities of Relationships Through Lyrics and Attire",
+   "owner": "196308753@N07",
+   "page": "https://www.flickr.com/photo.gne?id=52999925921",
+   "licence": "not stated"
+  },
+  {
+   "id": "52999926581",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=52999926581",
+   "licence": "not stated"
+  },
+  {
+   "id": "53000062804",
+   "label": "other",
+   "title": "Deutsche Plastik unserer Zeit, Waldb\u00fchne, Dietrich-Eckart-Freilichtb\u00fchne, Reliefs, Adolf Wamper, Sculptor",
+   "owner": "34897967@N08",
+   "page": "https://www.flickr.com/photo.gne?id=53000062804",
+   "licence": "not stated"
+  },
+  {
+   "id": "53000081854",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=53000081854",
+   "licence": "not stated"
+  },
+  {
+   "id": "53000081924",
+   "label": "other",
+   "title": "PXL_20230625_040622039",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53000081924",
+   "licence": "not stated"
+  },
+  {
+   "id": "53000082159",
+   "label": "other",
+   "title": "PXL_20230625_041440627",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53000082159",
+   "licence": "not stated"
+  },
+  {
+   "id": "53000082719",
+   "label": "other",
+   "title": "PXL_20230625_041318561",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53000082719",
+   "licence": "not stated"
+  },
+  {
+   "id": "53000403768",
+   "label": "other",
+   "title": "PXL_20230625_041415530",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53000403768",
+   "licence": "not stated"
+  },
+  {
+   "id": "53455565312",
+   "label": "other",
+   "title": "Underground Taylor Swift board",
+   "owner": "14256361@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53455565312",
+   "licence": "not stated"
+  },
+  {
+   "id": "53713435588",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=53713435588",
+   "licence": "not stated"
+  },
+  {
+   "id": "53825871449",
+   "label": "other",
+   "title": "PXL_20230625_040624664",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53825871449",
+   "licence": "not stated"
+  },
+  {
+   "id": "53832650637",
+   "label": "other",
+   "title": "Underground Taylor Swift board",
+   "owner": "14256361@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53832650637",
+   "licence": "not stated"
+  },
+  {
+   "id": "53833803163",
+   "label": "other",
+   "title": "Swiftie Steps, Wembley Stadium",
+   "owner": "41274384@N07",
+   "page": "https://www.flickr.com/photo.gne?id=53833803163",
+   "licence": "not stated"
+  },
+  {
+   "id": "53833902159",
+   "label": "other",
+   "title": "Swiftie Steps, Wembley Stadium",
+   "owner": "41274384@N07",
+   "page": "https://www.flickr.com/photo.gne?id=53833902159",
+   "licence": "not stated"
+  },
+  {
+   "id": "53836506793",
+   "label": "other",
+   "title": "Acoustic session. Surprise song Guilty as Sin x Untouchable",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53836506793",
+   "licence": "not stated"
+  },
+  {
+   "id": "53836606789",
+   "label": "other",
+   "title": "surprise song Guilty as Sin x Untouchable",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53836606789",
+   "licence": "not stated"
+  },
+  {
+   "id": "53836606794",
+   "label": "other",
+   "title": "Taylor Swift, The Eras Tour. Amsterdam N1. July 4 2024",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53836606794",
+   "licence": "not stated"
+  },
+  {
+   "id": "53836629969",
+   "label": "other",
+   "title": "Taylor Swift. The Eras Tour, Amsterdam Night 1, July 4 2024 (not my design)",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53836629969",
+   "licence": "not stated"
+  },
+  {
+   "id": "53836700160",
+   "label": "other",
+   "title": "Taylor Swift, The Eras Tour. Amsterdam N1. July 4 2024",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53836700160",
+   "licence": "not stated"
+  },
+  {
+   "id": "53840037187",
+   "label": "other",
+   "title": "55,000 in the stadium.",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53840037187",
+   "licence": "not stated"
+  },
+  {
+   "id": "53840183724",
+   "label": "other",
+   "title": "Morning Has Broken (The Gateway to Lake District National Park in Cumbria, England - November 2013",
+   "owner": "66909027@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53840183724",
+   "licence": "not stated"
+  },
+  {
+   "id": "53841285879",
+   "label": "other",
+   "title": "Down Bad",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53841285879",
+   "licence": "not stated"
+  },
+  {
+   "id": "53841286054",
+   "label": "other",
+   "title": "My awesome shirt!",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53841286054",
+   "licence": "not stated"
+  },
+  {
+   "id": "53876171022",
+   "label": "other",
+   "title": "Mint Museum Uptown, Charlotte, NC - July 20, 2024",
+   "owner": "22834654@N04",
+   "page": "https://www.flickr.com/photo.gne?id=53876171022",
+   "licence": "not stated"
+  },
+  {
+   "id": "53877074681",
+   "label": "other",
+   "title": "Mint Museum Uptown, Charlotte, NC - July 20, 2024",
+   "owner": "22834654@N04",
+   "page": "https://www.flickr.com/photo.gne?id=53877074681",
+   "licence": "not stated"
+  },
+  {
+   "id": "53877415704",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=53877415704",
+   "licence": "not stated"
+  },
+  {
+   "id": "53919257776",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour",
+   "owner": "126745624@N04",
+   "page": "https://www.flickr.com/photo.gne?id=53919257776",
+   "licence": "not stated"
+  },
+  {
+   "id": "53919628274",
+   "label": "other",
+   "title": "LEGO Taylor Swift Eras Tour Stage (Paul's Version)",
+   "owner": "14964802@N07",
+   "page": "https://www.flickr.com/photo.gne?id=53919628274",
+   "licence": "not stated"
+  },
+  {
+   "id": "53934748062",
+   "label": "other",
+   "title": "PXL_20230625_005634309",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53934748062",
+   "licence": "not stated"
+  },
+  {
+   "id": "53936567338",
+   "label": "other",
+   "title": "Taylor Swift - Eras Tour- Munich",
+   "owner": "26399791@N07",
+   "page": "https://www.flickr.com/photo.gne?id=53936567338",
+   "licence": "not stated"
+  },
+  {
+   "id": "53936651809",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53936651809",
+   "licence": "not stated"
+  },
+  {
+   "id": "53970917572",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53970917572",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53971800866",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53971800866",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53972039043",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53972039043",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53972127884",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53972127884",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53972243945",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53972243945",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53972244030",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53972244030",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53982502632",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53982502632",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53982504072",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53982504072",
+   "licence": "not stated"
+  },
+  {
+   "id": "53982504077",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53982504077",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983392781",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983392781",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53983393891",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983393891",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983394041",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983394041",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983636548",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983636548",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53983637818",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983637818",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983705899",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983705899",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53983705979",
+   "label": "lover",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983705979",
+   "licence": "not stated",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "53983707294",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983707294",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983707629",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983707629",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983707719",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983707719",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983825040",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=53983825040",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983825205",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983825205",
+   "licence": "not stated"
+  },
+  {
+   "id": "53983825675",
+   "label": "other",
+   "title": "Taylor Swift",
+   "owner": "75011423@N00",
+   "page": "https://www.flickr.com/photo.gne?id=53983825675",
+   "licence": "not stated"
+  },
+  {
+   "id": "54120698206",
+   "label": "other",
+   "title": "Outfit. Taylor Swift. The Eras Tour, Amsterdam Night 1, July 4 2024",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54120698206",
+   "licence": "not stated"
+  },
+  {
+   "id": "54120698241",
+   "label": "other",
+   "title": "Thank you, so much. Goodbye, Taylor... End of show, The Eras Tour, Amsterdam Night 1, July 4 2024",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54120698241",
+   "licence": "not stated"
+  },
+  {
+   "id": "54121031839",
+   "label": "other",
+   "title": "The Eras Tour",
+   "owner": "59705247@N03",
+   "page": "https://www.flickr.com/photo.gne?id=54121031839",
+   "licence": "not stated"
+  },
+  {
+   "id": "54121031844",
+   "label": "other",
+   "title": "My awesome t-shirt!",
+   "owner": "53152602@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54121031844",
+   "licence": "not stated"
+  },
+  {
+   "id": "54122654601",
+   "label": "other",
+   "title": "Taylor Swift Eras merchandise Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54122654601",
+   "licence": "not stated"
+  },
+  {
+   "id": "54136819272",
+   "label": "other",
+   "title": "2024-08-15 20.44.52",
+   "owner": "38331851@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54136819272",
+   "licence": "not stated"
+  },
+  {
+   "id": "54137694021",
+   "label": "other",
+   "title": "2024-08-15 20.30.01",
+   "owner": "38331851@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54137694021",
+   "licence": "not stated"
+  },
+  {
+   "id": "54138023589",
+   "label": "other",
+   "title": "2024-08-15 20.32.49",
+   "owner": "38331851@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54138023589",
+   "licence": "not stated"
+  },
+  {
+   "id": "54138150160",
+   "label": "other",
+   "title": "2024-08-15 22.01.42",
+   "owner": "38331851@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54138150160",
+   "licence": "not stated"
+  },
+  {
+   "id": "54138150970",
+   "label": "other",
+   "title": "2024-08-15 18.52.39",
+   "owner": "38331851@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54138150970",
+   "licence": "not stated"
+  },
+  {
+   "id": "54159226568",
+   "label": "other",
+   "title": "Underground Taylor Swift board",
+   "owner": "14256361@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54159226568",
+   "licence": "not stated"
+  },
+  {
+   "id": "54190263386",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54190263386",
+   "licence": "not stated"
+  },
+  {
+   "id": "54195802702",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour swag final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54195802702",
+   "licence": "not stated"
+  },
+  {
+   "id": "54195802732",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54195802732",
+   "licence": "not stated"
+  },
+  {
+   "id": "54195802922",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54195802922",
+   "licence": "not stated"
+  },
+  {
+   "id": "54195803087",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54195803087",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708216",
+   "label": "other",
+   "title": "Down Bad sign - Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196708216",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708496",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196708496",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708516",
+   "label": "other",
+   "title": "Dominic Dobrzensky and Rami Kahlon - Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196708516",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708526",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196708526",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708601",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196708601",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708641",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196708641",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196708651",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour Toronto: Make It a Concert Experience to Remember",
+   "owner": "196262984@N06",
+   "page": "https://www.flickr.com/photo.gne?id=54196708651",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196942803",
+   "label": "other",
+   "title": "Down Bad sign - Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196942803",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196958549",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver at TD bank",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196958549",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196958589",
+   "label": "other",
+   "title": "",
+   "owner": "",
+   "page": "https://www.flickr.com/photo.gne?id=54196958589",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196958619",
+   "label": "other",
+   "title": "Dominic Dobrzensky and Rami Kahlon - Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196958619",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196958754",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196958754",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196958879",
+   "label": "other",
+   "title": "Folklore cabin - Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196958879",
+   "licence": "not stated"
+  },
+  {
+   "id": "54196958889",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54196958889",
+   "licence": "not stated"
+  },
+  {
+   "id": "54197140730",
+   "label": "other",
+   "title": "\\",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54197140730",
+   "licence": "not stated"
+  },
+  {
+   "id": "54197140935",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54197140935",
+   "licence": "not stated"
+  },
+  {
+   "id": "54197141120",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54197141120",
+   "licence": "not stated"
+  },
+  {
+   "id": "54197141135",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54197141135",
+   "licence": "not stated"
+  },
+  {
+   "id": "54197141230",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54197141230",
+   "licence": "not stated"
+  },
+  {
+   "id": "54197141255",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54197141255",
+   "licence": "not stated"
+  },
+  {
+   "id": "54199462797",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour blue crew neck",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54199462797",
+   "licence": "not stated"
+  },
+  {
+   "id": "54199462807",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour grey quarter zip",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54199462807",
+   "licence": "not stated"
+  },
+  {
+   "id": "54200607353",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour blue crewneck",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54200607353",
+   "licence": "not stated"
+  },
+  {
+   "id": "54200607363",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour merchandise",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54200607363",
+   "licence": "not stated"
+  },
+  {
+   "id": "54200616604",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour black shirt",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54200616604",
+   "licence": "not stated"
+  },
+  {
+   "id": "54200616614",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour grey quarter zip",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54200616614",
+   "licence": "not stated"
+  },
+  {
+   "id": "54200616619",
+   "label": "other",
+   "title": "Taylor Swift Eras Tour final concert in Vancouver",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54200616619",
+   "licence": "not stated"
+  },
+  {
+   "id": "54200792590",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour merchandise",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54200792590",
+   "licence": "not stated"
+  },
+  {
+   "id": "54206581762",
+   "label": "other",
+   "title": "Vancouver",
+   "owner": "13032456@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54206581762",
+   "licence": "not stated"
+  },
+  {
+   "id": "54206581767",
+   "label": "other",
+   "title": "Vancouver",
+   "owner": "13032456@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54206581767",
+   "licence": "not stated"
+  },
+  {
+   "id": "54207714918",
+   "label": "other",
+   "title": "Vancouver",
+   "owner": "13032456@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54207714918",
+   "licence": "not stated"
+  },
+  {
+   "id": "54207721739",
+   "label": "other",
+   "title": "Underground Taylor Swift board",
+   "owner": "14256361@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54207721739",
+   "licence": "not stated"
+  },
+  {
+   "id": "54207721744",
+   "label": "other",
+   "title": "Taylor Swift The Eras Tour merchandise",
+   "owner": "7376379@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54207721744",
+   "licence": "not stated"
+  },
+  {
+   "id": "54207892330",
+   "label": "other",
+   "title": "Vancouver",
+   "owner": "13032456@N05",
+   "page": "https://www.flickr.com/photo.gne?id=54207892330",
+   "licence": "not stated"
+  },
+  {
+   "id": "54561045073",
+   "label": "other",
+   "title": "PXL_20230625_041229771",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54561045073",
+   "licence": "not stated"
+  },
+  {
+   "id": "54730969152",
+   "label": "other",
+   "title": "PXL_20230625_011934477",
+   "owner": "28496375@N00",
+   "page": "https://www.flickr.com/photo.gne?id=54730969152",
+   "licence": "not stated"
+  },
+  {
+   "id": "user_lover_blue_gold_1",
+   "file": "user_lover_blue_gold_1.jpg",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "blue and gold"
+  },
+  {
+   "id": "user_lover_hot_pink_1",
+   "file": "user_lover_hot_pink_1.jpg",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "hot pink"
+  },
+  {
+   "id": "user_lover_hot_pink_2",
+   "file": "user_lover_hot_pink_2.jpg",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "hot pink"
+  },
+  {
+   "id": "user_lover_pink_blue_1",
+   "file": "user_lover_pink_blue_1.jpg",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "pink and blue"
+  },
+  {
+   "id": "user_lover_pink_blue_2",
+   "file": "user_lover_pink_blue_2.jpg",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "pink and blue"
+  },
+  {
+   "id": "user_lover_purple_tassels_1",
+   "file": "user_lover_purple_tassels_1.jpg",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "purple with tassels"
+  },
+  {
+   "id": "user_lover_tangerine_1",
+   "file": "user_lover_tangerine_1.webp",
+   "label": "lover",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "tangerine (orange and pink)"
+  },
+  {
+   "id": "user_midnights_back_1",
+   "file": "user_midnights_back_1.jpg",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner"
+  },
+  {
+   "id": "user_midnights_scalloped_1",
+   "file": "user_midnights_scalloped_1.jpg",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "scalloped blue"
+  },
+  {
+   "id": "user_midnights_sequin_fringe_1",
+   "file": "user_midnights_sequin_fringe_1.jpg",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "dark sequins with fringe"
+  },
+  {
+   "id": "user_midnights_stars_moon_1",
+   "file": "user_midnights_stars_moon_1.webp",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "navy with silver stars and a moon"
+  },
+  {
+   "id": "user_midnights_stars_moon_2",
+   "file": "user_midnights_stars_moon_2.jpg",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "navy with silver stars and a moon"
+  },
+  {
+   "id": "user_midnights_stars_moon_3",
+   "file": "user_midnights_stars_moon_3.jpg",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "navy with silver stars and a moon"
+  },
+  {
+   "id": "user_midnights_stars_moon_4",
+   "file": "user_midnights_stars_moon_4.jpg",
+   "label": "midnights",
+   "title": "",
+   "owner": "",
+   "page": "",
+   "licence": "supplied by the owner",
+   "variant": "navy with silver stars and a moon"
   }
  ]
 }
