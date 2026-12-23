@@ -8865,7 +8865,29 @@ scalloped blue, dark sequins with fringe, one from behind), and asked for more r
   three different versions' references tied at 0.91 — the numbers hardly carry the colours, the classifier's
   "Lover" does.
 - **Still thin**: Midnights rests on one show's wide shots and the owner's 7; purple, hot pink and tangerine Lover
-  on the owner's 1–2 each; both Reputation outfits as before. The classifier takes ~5 s to make at each Find.
+  on the owner's 1–2 each; both Reputation outfits as before.
+
+**§6cg-4 — the owner's further photos (Dec 24, later).** Three more batches: 23 Lover and 16 Midnights (one a
+byte-for-byte repeat, counted once) — **30 Lover** in all (pink-and-blue 11, blue-and-gold 7, hot pink 7, purple
+with tassels 3, tangerine 2) and **23 Midnights** (blue with cut-outs and crossed straps 8, navy with silver stars
+and a moon 6, bright blue with fringe 4, dark sequins with fringe 2, scalloped blue 1, from behind and unclear 2):
+front, side and back views, day and night, close and full length. `make_outfit_refs.py` now reads only photos
+whose rows aren't in the file yet (`--all` reads everything). 601 reference photos: 83 Lover, 52 Midnights, 30 + 12
+Reputation, 424 other. Measured through the engine's own classifier and scoring (`References(without=…)`):
+- **The owner's 53, each judged without itself**: Lover 24 Sure / 4 Likely / 1 Check, **1 wrong**; Midnights 16
+  Sure / 5 Likely / 1 Check, **1 wrong**. The two wrong are the hardest light: a blue-and-gold Lover in rain under
+  gold light (Midnights, 0.59) and a dark-sequin Midnights on a chair under red light (Lover, 0.74) — neither Sure.
+- **Each version with every photo of that version left out** (a version never seen): pink-and-blue 10 Sure + 1
+  Likely of 11; hot pink 6 + 1 of 7; tangerine 2 of 2 Sure; purple 1 / 1 / 1; Midnights cut-outs 5 Sure + 2 Likely
+  of 8 (1 wrong), bright blue 4 of 4 Sure, stars-and-moon 3 / 2 / 1 of 6, scalloped 1 of 1 Sure. **Blue-and-gold is
+  the one that needs its own examples**: of 18, 2 Sure / 4 Likely / 5 Check, 5 missed, 2 called Midnights.
+- **Other shows in four folds**: the 11 blue-and-gold 8 Sure + 3 Likely; of 103 non-outfit photos 0 Sure, 2 Likely,
+  8 Check (was 4 Likely, 7 Check). **First show, blocks apart** (Lover / Midnights / Reputation Eras / tour) — Sure
+  29·0 / 20·0 / 16·0 / 5·0; Likely or better 33·0 / 24·0 / 27·0 / 8·0; Check or better 42·2 / 28·5 / 28·4 / 9·0.
+- **The 62-photo folder + video, real engine and window**: 12 of 12 Lover and the video, **all Sure**; 1 wrong (the
+  orange two-piece, Check).
+- `PROBE_C` tried again at 0.5 / 1 / 2 / 4 on the 53: 1 stays (2 and 4 put wrong ones and non-outfits at Sure).
+  Making the classifier takes 0.3 s (the "5 s" noted before was this machine busy).
 
 ### 6cf. Find iOS Errors (Mac, Dec 22)
 
