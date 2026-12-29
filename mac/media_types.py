@@ -73,6 +73,16 @@ RECORDING_SCREENS = SCREENS | frozenset(
 
 _RECORDING_NAME = re.compile(r"^(screenrecording[_ -]|rpreplay[_-]|screen recording )", re.I)
 _SCREENSHOT_NAME = re.compile(r"screen ?shot", re.I)
+ONLY_PHOTOS = PHOTO_TYPES - VIDEO_TYPES      # what a video can never be (live, portrait, panorama, burst, screenshot, raw)
+ONLY_VIDEOS = VIDEO_TYPES - PHOTO_TYPES      # what a photo can never be (slo-mo, a screen recording)
+
+
+def named_screenshot(name: str) -> bool:
+    """Whether a photo's name alone says it is a screenshot ("Screenshot 2026-01-04 at 10.12.png",
+    "Screen Shot…", "IMG_1234 screenshot.jpg") — `photo_types`' own rule, for when the file needn't be opened."""
+    return bool(_SCREENSHOT_NAME.search(os.path.basename(name)))
+
+
 APPLE = b"Apple iOS\x00\x00\x01MM"       # how an Apple maker note begins (live_photo.APPLE)
 SCREEN_CAPTURE_XATTR = "com.apple.metadata:kMDItemIsScreenCapture"
 

@@ -8765,6 +8765,34 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
 
+### 6ck. Find Screenshots — every screenshot in folders and the folders inside them (Mac, Dec 29)
+
+**What was asked.** "Also create the ability to find all Screenshots in folders + subfolders."
+
+Find RAW Photos' twin (§6ci), and now one function for both — `Pane.find_media(folders, kind)` with the table
+`Pane.FINDS` (`find_raw`, `find_screenshots` call it): right-click a folder ▸ **Find Screenshots**, a folder's
+background ▸ Find Screenshots in This Folder, several folders selected ▸ **Find Screenshots in These N Folders**
+(looked at as one — and Find RAW Photos takes several now too), Tools ▸ Find Screenshots. A results page named
+"Screenshots — “Folder” and the folders inside it", a closing toast with the count and what they come to, Back to
+return, the field showing `is:screenshot` to narrow.
+
+- **What a screenshot is** is the Media Type filter's own rule, unchanged (`media_types.photo_types`, §6bw — the
+  iPhone's `MediaTypes.swift` goes by the same): the "Screenshot" note an iPhone or iPad writes into its own; a name
+  that says so ("Screenshot 2026-01-04 at 10.12.31.png", "Screen Shot…"); a PNG with no camera in it at exactly a
+  screen's size; macOS's own screen-capture mark. A picture made by AI at a screen's size isn't one, nor a graphic at
+  some other size, nor a **screen recording** (that is `is:screen-recording`).
+- **What it opens.** Unlike RAW, a screenshot can't always be told by its name, so a photo's header is read — once:
+  the answer is kept in the facts store ("media-types", by path and modified time), so a second Find of the same
+  folder is only the walk. Three things are now said without opening anything (`Query._matches_media`): a **video is
+  never** a screenshot, a Live Photo, a portrait, a panorama, a burst or RAW (`media_types.ONLY_PHOTOS` — it used to
+  have its `moov` parsed to find that out), a **photo is never** a slo-mo or a screen recording (`ONLY_VIDEOS`), and
+  a photo **called** a screenshot is one (`media_types.named_screenshot` — `photo_types`' own first rule). A file
+  that is neither is none of them.
+- Measured here on made-up files: the four kinds found in a folder and two levels down, nothing hidden, none of the
+  five look-alikes (a camera photo, a graphic, an AI picture at a screen's size, a recording, a text file called
+  Screenshot); only the five photos whose names don't say were opened; several folders as one. Untried on a real
+  library — how long the first Find of a hundred thousand photos takes on the SSD isn't known (a header read each).
+
 ### 6cj. Locations and street names in the search (Mac, Dec 29) — `mac/streets.py`, `mac/streets_window.py`
 
 **What was asked.** "Add locations and street names to the search functionality."
@@ -8853,7 +8881,7 @@ it can be narrowed on the spot (`is:raw in:day2`, `is:raw date:2024`).
 - `kind:raw` (and the Kind menu's "RAW photos") knew eight of those extensions; it knows all of them now
   (`KIND_EXT["raw"]`).
 - `SearchRun` carries a `named` title and a `done(count, bytes)` told once — how a command gives its results page a
-  name and a closing line; `find_raw` is the first to use them.
+  name and a closing line; `find_media` (§6ck) is what uses them.
 
 ### 6ch. Clip Video — a stretch of a video as a new one: cropped, sized, with stickers (both apps, Dec 23)
 

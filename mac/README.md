@@ -1981,6 +1981,14 @@ that size are left as they are — nothing is ever scaled down. The capture date
 results are tagged **upscaled**. HDR videos stay HDR. 4K is slow and makes large files. It uses the Mac's
 own video engine when Xcode's Command Line Tools are installed, else ffmpeg.
 
+### Find Screenshots
+
+Right-click a folder ▸ **Find Screenshots** (several folders selected: Find Screenshots in These N Folders; or
+Tools ▸ Find Screenshots). Every screenshot in them and the folders inside — an iPhone's or iPad's (by the note iOS
+writes into them), a Mac's, and anything named "Screenshot…" — on one results page with a count and total size.
+Screen recordings aren't included (search `is:screen-recording` for those). The first time, each photo is looked
+at once; after that it's quick.
+
 ### Find RAW Photos
 
 Right-click a folder ▸ **Find RAW Photos** (or Tools ▸ Find RAW Photos for the selected folder, else the one you're

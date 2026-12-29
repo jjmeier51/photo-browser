@@ -4156,6 +4156,19 @@ class Query:
                 return False
         if not rest:
             return True
+        # What can be said without opening the file is: a video is never a screenshot (nor a photo a slo-mo),
+        # and a photo called "Screenshot…" is one — `media_types.photo_types`' own first rule.
+        is_a = kind_of(path)
+        if is_a == "other":                          # (neither a photo nor a video: none of them)
+            return not any(wanted for _kind, wanted in rest)
+        never = media_types.ONLY_PHOTOS if is_a == "video" else media_types.ONLY_VIDEOS if is_a == "image" else set()
+        if any(wanted and kind in never for kind, wanted in rest):
+            return False
+        rest = [(kind, wanted) for kind, wanted in rest if kind not in never]
+        if rest == [("screenshot", True)] and is_a == "image" and media_types.named_screenshot(path):
+            return True
+        if not rest:
+            return True
         found = media_kinds_now(path)
         return all((kind in found) == wanted for kind, wanted in rest)
 
@@ -6476,27 +6489,50 @@ class Pane(QWidget):
         for a in (self.deep_fav_act, self.deep_tag_act):
             a.setEnabled(real)
 
-    def find_raw(self, folder: str) -> None:
-        """Find RAW Photos: every RAW photo in `folder` and the folders inside it — DNG and ProRAW, and cameras'
-        own (`media_types.RAW_EXTS`) — as a page of results, with what they come to said when the looking is
-        over. Told by the extension, so no file is opened; Back returns."""
-        if not folder or not os.path.isdir(folder):
+    # What Find RAW Photos / Find Screenshots look for: the search, the page's name, one of them, several.
+    FINDS = {"raw": ("is:raw", "RAW Photos", "RAW photo", "RAW photos"),
+             "screenshot": ("is:screenshot", "Screenshots", "screenshot", "screenshots")}
+
+    def find_media(self, folders, kind: str) -> None:
+        """Find RAW Photos / Find Screenshots: every one in `folders` (a folder, or several) and the folders
+        inside them, as a page of results — with what they come to said when the looking is over. Back returns.
+
+        RAW is told by the extension (`media_types.RAW_EXTS`: no file is opened). A screenshot is told as the
+        Media Type filter tells it (`media_types.photo_types`): the "Screenshot" note an iPhone writes into its
+        own, a name that says so, a camera-less PNG the size of a screen, macOS's own screen-capture mark — so a
+        photo is opened the first time (its answer is kept: the next Find is only the walk), a video never."""
+        folders = [folders] if isinstance(folders, str) else list(folders or [])
+        folders = [f for f in folders if f and os.path.isdir(f)]
+        if not folders or kind not in self.FINDS:
             return
-        name = os.path.basename(folder.rstrip(os.sep)) or volume_name(Path(folder))
+        text, title, one, many = self.FINDS[kind]
+        name = lambda f: os.path.basename(f.rstrip(os.sep)) or volume_name(Path(f))       # noqa: E731
+        if len(folders) == 1:
+            where, base = f"“{name(folders[0])}” and the folders inside it", folders[0]
+        else:
+            where = f"{len(folders)} folders and the folders inside them"
+            try:
+                base = os.path.commonpath(folders)
+            except ValueError:
+                base = folders[0]
 
         def done(n: int, size: int) -> None:
             if n:
-                self.note(f"{n:,} RAW photo{'s' if n != 1 else ''} in “{name}” and the folders inside it — "
-                          f"{human(size)} in all.")
+                self.note(f"{n:,} {one if n == 1 else many} in {where} — {human(size)} in all.")
             else:
-                self.note(f"No RAW photos in “{name}” or the folders inside it.")
+                self.note(f"No {many} in {where}.")
 
-        run = SearchRun(Query("is:raw"), folder, "folder", [Path(folder)], False,
-                        f"“{name}” and the folders inside it", named="RAW Photos", done=done)
+        run = SearchRun(Query(text), base, "folder", [Path(f) for f in folders], False, where, named=title, done=done)
         self._search_n += 1
         loc = f"{SEARCH}{self._search_n}"
         self.searches[loc] = run
         self._show_results(loc, record=True)
+
+    def find_raw(self, folders) -> None:
+        self.find_media(folders, "raw")
+
+    def find_screenshots(self, folders) -> None:
+        self.find_media(folders, "screenshot")
 
     def search_here(self, text: str) -> None:
         """A search of this folder and everything inside it for `text` ("is:favorite", "is:tagged") — the results
@@ -10794,6 +10830,8 @@ class Pane(QWidget):
             self._folder_tools(menu, folder)
         elif len(paths) > 1 and len(folders) == len(paths):
             menu.addAction(f"Find Duplicates in These {len(paths)} Folders…", lambda: self.find_duplicates(paths))
+            menu.addAction(f"Find RAW Photos in These {len(paths)} Folders", lambda: self.find_raw(paths))
+            menu.addAction(f"Find Screenshots in These {len(paths)} Folders", lambda: self.find_screenshots(paths))
             menu.addAction(f"Find Duplicate PNGs in These {len(paths)} Folders…",
                            lambda: self.find_duplicate_pngs(paths))
         if folders:
@@ -10851,6 +10889,8 @@ class Pane(QWidget):
                        lambda: self.find_ios_errors(folder))
         menu.addAction("Find RAW Photos in This Folder" if here else "Find RAW Photos",
                        lambda: self.find_raw(folder))
+        menu.addAction("Find Screenshots in This Folder" if here else "Find Screenshots",
+                       lambda: self.find_screenshots(folder))
         menu.addAction("Read Locations and Street Names Here…" if here else "Read Locations and Street Names…",
                        lambda: self.read_streets(folder))
         menu.addAction("Smart Merge Folders in Here…" if here else "Smart Merge Folders Inside…",

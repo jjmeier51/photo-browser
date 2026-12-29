@@ -540,9 +540,12 @@ def install(win, sf) -> None:
     act(t, "Find iOS Errors…", lambda: pane().find_ios_errors(folder_target()), None, folder_target,
         "Photos that are only iOS's stand-in — “iOS cannot supply the full resolution image” on a black band — "
         "found in this folder and the folders inside, and moved into an “iOS Errors” folder (Undo puts them back)")
-    act(t, "Find RAW Photos", lambda: pane().find_raw(folder_target()), None, folder_target,
-        "Every RAW photo — DNG, ProRAW and cameras' own — in the selected folder (or this one) and the folders "
-        "inside it, listed together")
+    act(t, "Find RAW Photos", lambda: pane().find_raw(dup_target()), None, dup_target,
+        "Every RAW photo — DNG, ProRAW and cameras' own — in the selected folder or folders (or this one) and "
+        "the folders inside, listed together")
+    act(t, "Find Screenshots", lambda: pane().find_screenshots(dup_target()), None, dup_target,
+        "Every screenshot — an iPhone's, an iPad's or a Mac's — in the selected folder or folders (or this one) "
+        "and the folders inside, listed together")
     act(t, "Read Locations and Street Names…", lambda: pane().read_streets(folder_target()), None, folder_target,
         "Where the photos and videos in the selected folder (or this one) were taken, read from the files — and, "
         "if you ask, each spot's street, neighbourhood and landmarks — so the search finds them: “paris”, "

@@ -834,10 +834,13 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   (tags follow, one undo — `set_aside` / `put_back`), never deleted. Only "same picture and the PNG no larger
   than the photo" comes ticked: **a larger PNG is an upscale made on purpose** (`Match.larger`) and a name-only
   match is the person's call. RAW is hashed through its preview (`raw_hash`; untried on a real RAW).
-- **Find RAW Photos (Mac, §6ci)** — right-click a folder / Tools: every RAW photo in it and the folders inside, as
-  a results page named "RAW Photos" with a closing toast (count and size) — `Pane.find_raw`, a `SearchRun` with
-  `named` / `done`. RAW is told **by the extension alone** (`media_types.RAW_EXTS`; `is:raw` opens no file;
-  `kind:raw` knows them all).
+- **Find RAW Photos / Find Screenshots (Mac, §6ci, §6ck)** — right-click a folder (or several) / Tools: every one
+  in it and the folders inside, as a results page named for it with a closing toast (count and size) —
+  `Pane.find_media(folders, kind)` + `Pane.FINDS` (add another kind there), a `SearchRun` with `named` / `done`.
+  RAW is told **by the extension alone** (`media_types.RAW_EXTS`; `is:raw` opens no file; `kind:raw` knows them
+  all). A screenshot is the Media Type filter's rule (`media_types.photo_types` — don't add a second definition);
+  `Query._matches_media` answers without opening a file where it can (`ONLY_PHOTOS` / `ONLY_VIDEOS`,
+  `named_screenshot`), else reads the header once and keeps it (facts "media-types").
 - **Locations and street names in the search (Mac, §6cj)** — `mac/streets.py` (no Qt), `mac/streets_window.py`:
   Tools ▸ / a folder's **Read Locations and Street Names…** reads each file's GPS once (which also fills `places`;
   nothing leaves the Mac) and, on its second button only, names each **spot** (GPS to three decimals, ~110 m) —
