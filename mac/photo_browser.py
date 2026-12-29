@@ -101,6 +101,7 @@ import live_photo
 import capcut
 import media_info
 import media_types
+import streets
 import metadata_edit
 import places
 import safe_transfer as engine
@@ -3707,7 +3708,7 @@ TAG = app_identity.URL + "tag/"                    # + a tag: every file carryin
 LABEL = app_identity.URL + "label/"                # + "favorite" / "ai": the iPhone app's Favorites and To AI
 _R_PATH, _R_MTIME, _R_SIZE, _R_ISDIR = 258, 259, 260, 261    # roles on a results row (256/257: the sidebar's)
 KIND_EXT = {
-    "image": IMAGE_EXT, "video": VIDEO_EXT, "raw": RAW_EXT, "pdf": {".pdf"},
+    "image": IMAGE_EXT, "video": VIDEO_EXT, "raw": set(media_types.RAW_EXTS), "pdf": {".pdf"},
     "audio": {".mp3", ".m4a", ".aac", ".wav", ".flac", ".aiff", ".aif", ".ogg", ".opus"},
     "document": {".txt", ".rtf", ".md", ".doc", ".docx", ".pages", ".numbers", ".key", ".xls", ".xlsx",
                  ".ppt", ".pptx", ".csv"},
@@ -3984,6 +3985,14 @@ def file_times(path: str) -> tuple[float, float]:
     return (created, added or created)
 
 
+# The search's street-level keys (streets.py) and the kind of name each asks for.
+STREET_KEYS = {"street": "street", "road": "street", "address": "street", "addr": "street",
+               "area": "area", "neighborhood": "area", "neighbourhood": "area", "district": "area",
+               "landmark": "sight", "poi": "sight", "sight": "sight", "venue": "sight",
+               "zip": "zip", "zipcode": "zip", "postcode": "zip", "postal": "zip"}
+STREET_KINDS = {"street", "area", "sight", "zip"}
+
+
 class Query:
     """What a search looks for (the field's language is described in search_query.py): words and "phrases"
     that must all be in the name or among the file's tags, -words that mustn't, tags (tag:beach, #beach),
@@ -4020,11 +4029,14 @@ class Query:
         self.not_years: list[tuple[int, int]] = []
         self.who: list[tuple[str, bool]] = []                  # (a person's name, folded; not)
         self._place_words: set[str] | None = None              # of `words`: those some place's name contains
+        self._street_words: set[str] | None = None             # …and those some street's, landmark's… (streets.py)
         self._people_paths: dict[str, set[str]] | None = None  # word or name → the photos that person is in
         for key, value, neg in search_query.tokens(self.text):
             low = value.lower()
-            if key in ("place", "city", "state", "country", "location", "loc"):
-                kind = "place" if key in ("location", "loc") else key
+            if key in STREET_KEYS:                             # street: area: landmark: zip: (streets.py)
+                self.where.append((STREET_KEYS[key], geo_names.fold(low), neg))
+            elif key in ("place", "city", "state", "country", "location", "loc", "where"):
+                kind = "place" if key in ("location", "loc", "where") else key
                 if kind == "country":
                     low = (geo_names.country_code(low) or low).lower() if geo_names.available() else low
                 self.where.append((kind, geo_names.fold(low), neg))
@@ -4134,9 +4146,18 @@ class Query:
                     or self.years or self.not_years or self.media)
 
     def _matches_media(self, path: str) -> bool:
-        """The `is:selfie` / `is:slo-mo` … part, for a file: its media types, read if they never were."""
+        """The `is:selfie` / `is:slo-mo` … part, for a file: its media types, read if they never were. RAW is
+        told by the extension alone (`media_types.RAW_EXTS`), so a search for RAW photos opens no file."""
+        rest = []
+        for kind, wanted in self.media:
+            if kind != "raw":
+                rest.append((kind, wanted))
+            elif (os.path.splitext(path)[1].lower() in media_types.RAW_EXTS) != wanted:
+                return False
+        if not rest:
+            return True
         found = media_kinds_now(path)
-        return all((kind in found) == wanted for kind, wanted in self.media)
+        return all((kind in found) == wanted for kind, wanted in rest)
 
     def _matches_year(self, path: str) -> bool:
         """The `year:` part, for a file: the year it was taken (the date inside it, else its file date)."""
@@ -4172,6 +4193,24 @@ class Query:
                 except Exception:  # noqa: BLE001 — no index: names only
                     pass
         return self._place_words
+
+    def _words_in_streets(self) -> set[str]:
+        """The plain words that some street, neighbourhood, landmark or postcode already read contains —
+        "rivoli" finds the photos taken on the Rue de Rivoli. Only names already read count (Read Street Names):
+        a search never asks the geocoder anything, and a plain one never reads a photo's GPS."""
+        if self._street_words is None:
+            self._street_words = set()
+            if self.words and streets.in_use():
+                try:
+                    known = streets.shared().known_texts()
+                    self._street_words = {w for w in self.words if len(w) >= 3 and any(w in t for t in known)}
+                except Exception:  # noqa: BLE001 — no street names: the rest of the search is as it was
+                    pass
+        return self._street_words
+
+    def by_street(self) -> bool:
+        """Whether the search asks for a street, a neighbourhood, a landmark or a postcode by name."""
+        return any(kind in STREET_KINDS for kind, _v, _n in self.where)
 
     def _people(self) -> dict[str, set[str]]:
         """Each `person:` name — and each plain word that is part of someone's name — with the photos they're
@@ -4219,8 +4258,24 @@ class Query:
         if self.where:
             text = lookup.text(b, os.path.dirname(path))
             cc, country, region_key, region = lookup.where(b)
+            # The street it was taken on, when that was read (streets.py): asked for by name its GPS is read
+            # here if it never was; for a plain `place:` only what's known already is looked up.
+            spot = None
+            if streets.in_use() or self.by_street():
+                kept = streets.shared()
+                where = kept.spot_now(path, int(st.st_mtime), st.st_size) if self.by_street() else \
+                    kept.spot(path, int(st.st_mtime), st.st_size)
+                spot = kept.named(where) if where else None
             for kind, value, neg in self.where:
-                if kind == "country":
+                if kind in STREET_KINDS:
+                    parts = () if spot is None else {"street": (spot.street,), "area": (spot.area,),
+                                                     "sight": spot.landmarks(), "zip": (spot.postcode,)}[kind]
+                    folded = [geo_names.fold(x) for x in parts if x]
+                    hit = any(f.replace(" ", "").startswith(value.replace(" ", "")) for f in folded) if kind == "zip" \
+                        else any(value in f for f in folded)
+                elif kind == "place" and spot is not None and value in spot.text():
+                    hit = True
+                elif kind == "country":
                     hit = value == cc.lower() or value == geo_names.fold(country)
                 elif kind == "state":
                     hit = value in (geo_names.fold(region), region_key.partition(".")[2].lower())
@@ -4241,7 +4296,8 @@ class Query:
     def needs_tags(self) -> bool:
         """Whether a file's tags or labels have to be looked at (they live in the drive's tag file, by path)."""
         return bool(self.tags or self.without_tags or self.states or self._words_in_tags()
-                    or self.by_place() or self.who or self._words_in_places() or self.ages or self.not_ages
+                    or self.by_place() or self.who or self._words_in_places() or self._words_in_streets()
+                    or self.ages or self.not_ages
                     or self.years or self.not_years or self.media
                     or any(w in self._people() for w in self.words))      # (…or where it was taken, or who's in it)
 
@@ -4260,7 +4316,8 @@ class Query:
         """Whether Spotlight can narrow this search (it knows names, extensions and sizes — not the app's tags,
         places or people, and a search with none of the first would have it list every file on the Mac)."""
         return bool(self.words or self.exts or self.kind or self.size) and not self._words_in_tags() \
-            and not self._words_in_places() and not any(w in self._people() for w in self.words)
+            and not self._words_in_places() and not self._words_in_streets() \
+            and not any(w in self._people() for w in self.words)
 
     def matches_size(self, size: int) -> bool:
         if self.size is None:
@@ -4334,6 +4391,14 @@ class Query:
                         b = None
                     if b and w in places.shared().text(b, os.path.dirname(path)):
                         continue
+                if w in self._words_in_streets():
+                    try:
+                        st = os.stat(path)
+                        where = streets.shared().spot(path, int(st.st_mtime), st.st_size)
+                    except OSError:
+                        where = None
+                    if where and w in streets.shared().text(where):
+                        continue
                 left.append(w)
             missing = left
         look = path is not None and (self.tags or self.without_tags or self.states
@@ -4389,9 +4454,15 @@ class Query:
 class SearchRun:
     """One search as it was run — so back/forward brings up the same one, from the same folder."""
 
-    def __init__(self, query: Query, folder: str, scope: str, roots: list[Path], spotlight: bool, where: str) -> None:
+    def __init__(self, query: Query, folder: str, scope: str, roots: list[Path], spotlight: bool, where: str,
+                 named: str = "", done: Callable[[int, int], None] | None = None) -> None:
         self.query, self.folder, self.scope, self.roots, self.spotlight, self.where = \
             query, folder, scope, roots, spotlight, where
+        self.named = named          # a command's own name for it ("RAW Photos"), shown in place of the search's words
+        self.done = done            # told (how many, their bytes) once, when the looking is over
+
+    def title(self) -> str:
+        return f"{self.named} — {self.where}" if self.named else f"“{self.query.label()}” — {self.where}"
 
 
 class _HDRSignals(QObject):
@@ -4437,6 +4508,8 @@ class FileScanner:
             self._walk()
         if getattr(getattr(self, "query", None), "by_place", lambda: False)():
             places.shared().save()                       # the locations it read, kept for next time
+            if streets.in_use():
+                streets.shared().save()
         self.signals.done.emit(not self._stop.is_set())
 
     @staticmethod
@@ -4705,6 +4778,8 @@ class EmptyFolderScanner:
             self.signals.found.emit(batch)
         if getattr(getattr(self, "query", None), "by_place", lambda: False)():
             places.shared().save()                       # the locations it read, kept for next time
+            if streets.in_use():
+                streets.shared().save()
         self.signals.done.emit(not self._stop.is_set())
 
     def _walk(self, folder: str, dev: int, top: bool) -> tuple[int, list[tuple[str, float]]]:
@@ -4784,6 +4859,8 @@ class TagScanner:
             self.signals.found.emit(batch)
         if getattr(getattr(self, "query", None), "by_place", lambda: False)():
             places.shared().save()                       # the locations it read, kept for next time
+            if streets.in_use():
+                streets.shared().save()
         self.signals.done.emit(not self._stop.is_set())
 
 
@@ -5581,6 +5658,7 @@ class Pane(QWidget):
     dropped = Signal(list, str)          # paths, target folder
     activated = Signal(object)           # this pane got focus/clicked
     location_changed = Signal(str)
+    _where_ready = Signal(object)        # the places and streets the search can suggest, gathered off this thread
     selection_changed = Signal()
     tag_filter_changed = Signal()        # the sidebar's tags chosen for this pane changed (MainWindow redraws them)
     airdrop_note = Signal(str)           # lines from the AirDrop thread → the status line
@@ -5622,6 +5700,10 @@ class Pane(QWidget):
         self.active = False
         self.searches: dict[str, SearchRun] = {}               # location → what was searched, and where
         self._search_n = 0
+        self._where: tuple[list, list, list] = ([], [], [])   # (places, streets, landmarks), each (name, files)
+        self._where_at = 0.0
+        self._where_loading = False
+        self._where_ready.connect(self._where_in)
         self._pending_reveal: str | None = None
         self._note_at = 0.0              # when a transient note (AirDrop, Trash) took the status line
         self.folder_sort = (str(settings.value(f"{role}/sort", "name")), self._order(settings.value(f"{role}/order", "asc")))
@@ -5754,6 +5836,8 @@ class Pane(QWidget):
             "Words in the name or tags — press Return (⌘F from anywhere). Then the results follow as you type.\n"
             "“route 66” together · -blurry not this · tag:beach or #beach · is:favorite · is:ai · is:untagged\n"
             "in:seligman inside such a folder · date:2020-06 · before:2021 · after:2020 · date:week\n"
+            "Where it was taken: paris · place:\"lake tahoe\" · near:tahoe · country:france · is:located\n"
+            "…and, once street names are read (Tools menu): \"abbey road\" · street:rivoli · landmark:louvre · zip:75001\n"
             ".heic · *.mov · kind:video · size:>100mb\n"
             "Case, accents and separators don't matter: img 1003 finds IMG_1003.jpg")
         self._recent = QStringListModel(self._recent_searches(), self)
@@ -6391,6 +6475,28 @@ class Pane(QWidget):
         real = not self.is_virtual and bool(self.location) and os.path.isdir(self.location)
         for a in (self.deep_fav_act, self.deep_tag_act):
             a.setEnabled(real)
+
+    def find_raw(self, folder: str) -> None:
+        """Find RAW Photos: every RAW photo in `folder` and the folders inside it — DNG and ProRAW, and cameras'
+        own (`media_types.RAW_EXTS`) — as a page of results, with what they come to said when the looking is
+        over. Told by the extension, so no file is opened; Back returns."""
+        if not folder or not os.path.isdir(folder):
+            return
+        name = os.path.basename(folder.rstrip(os.sep)) or volume_name(Path(folder))
+
+        def done(n: int, size: int) -> None:
+            if n:
+                self.note(f"{n:,} RAW photo{'s' if n != 1 else ''} in “{name}” and the folders inside it — "
+                          f"{human(size)} in all.")
+            else:
+                self.note(f"No RAW photos in “{name}” or the folders inside it.")
+
+        run = SearchRun(Query("is:raw"), folder, "folder", [Path(folder)], False,
+                        f"“{name}” and the folders inside it", named="RAW Photos", done=done)
+        self._search_n += 1
+        loc = f"{SEARCH}{self._search_n}"
+        self.searches[loc] = run
+        self._show_results(loc, record=True)
 
     def search_here(self, text: str) -> None:
         """A search of this folder and everything inside it for `text` ("is:favorite", "is:tagged") — the results
@@ -7199,6 +7305,8 @@ class Pane(QWidget):
                 self.hide_browse()
                 self.view().setFocus()
                 return True
+            if event.type() == event.Type.FocusIn:
+                self._load_where()                   # the places and streets it can suggest (off this thread)
             if event.type() == event.Type.FocusIn and not self.search.text().strip() and not self.is_search \
                     and event.reason() in (Qt.FocusReason.MouseFocusReason, Qt.FocusReason.TabFocusReason,
                                            Qt.FocusReason.BacktabFocusReason, Qt.FocusReason.ShortcutFocusReason):
@@ -8022,7 +8130,7 @@ class Pane(QWidget):
         else:
             run = self.searches[loc]
             self.folder = run.folder                           # where it was started — and returns to
-            self.title.setText(f"“{run.query.label()}” — {run.where}")
+            self.title.setText(run.title())
             self.title.setToolTip(f"Searching for {run.query.label()} in {run.where}")
             self.search.blockSignals(True)
             self.search.setText(run.query.text)
@@ -8081,6 +8189,11 @@ class Pane(QWidget):
         if scanner is self.scanner:
             self.scanner = None
             self.update_status()
+            run = self.searches.get(self.location)
+            if run is not None and run.done is not None:        # a command's search: what it came to, said once
+                say, run.done = run.done, None
+                n = self.results.rowCount()
+                say(n, sum(self.results.size(self.results.index(i, 0)) for i in range(n)))
 
     def refresh_results(self) -> None:
         """After a transfer: drop the results that are no longer there."""
@@ -8150,7 +8263,7 @@ class Pane(QWidget):
             self._note_search(text)
         if self.is_search and (live or if_active):
             self.searches[self.location] = run             # the page on screen, searched again
-            self.title.setText(f"“{run.query.label()}” — {run.where}")
+            self.title.setText(run.title())
             self.title.setToolTip(f"Searching for {run.query.label()} in {run.where}")
             self._rescan(keep_names=True)
             return
@@ -8192,7 +8305,101 @@ class Pane(QWidget):
     def _note_search(self, text: str) -> None:
         recent = [text] + [t for t in self._recent_searches() if t.lower() != text.lower()]
         self.settings.setValue("search/recent", json.dumps(recent[:15]))
-        self._recent.setStringList(recent[:15])
+        self._fill_suggestions()
+
+    # -- where: the places and streets the search knows, offered as it's typed
+    WHERE_AGE = 90.0                     # seconds the gathered names are good for
+
+    def _load_where(self, force: bool = False) -> None:
+        """Gathers the places with photos and — when street names were read — the streets and landmarks, off
+        the window's thread (the drive's place index may be large). They become the search field's suggestions
+        and the Place / Street menus of the search's filters."""
+        if self._where_loading or (not force and self._where_at and time.monotonic() - self._where_at < self.WHERE_AGE):
+            return
+        self._where_loading = True
+        roots = [str(v) for v in external_volumes()]
+        ready = self._where_ready
+
+        def work() -> None:
+            found: list = []
+            lanes: list = []
+            sights: list = []
+            try:
+                found = [(p["label"], int(p["count"])) for p in places.shared().summary(roots)
+                         if p.get("label") and p["label"] != places.UNNAMED]
+            except Exception:  # noqa: BLE001 — no index: no place suggestions
+                pass
+            try:
+                if streets.in_use():
+                    lanes, sights = streets.shared().counts()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                ready.emit((found, lanes, sights))
+            except RuntimeError:                     # the pane went meanwhile
+                pass
+        threading.Thread(target=work, daemon=True, name="search-where").start()
+
+    def _where_in(self, found) -> None:
+        self._where_loading = False
+        self._where_at = time.monotonic()
+        self._where = found
+        self._fill_suggestions()
+
+    @staticmethod
+    def where_term(key: str, name: str) -> str:
+        """`place:"Paris, France"` — a suggestion as the search writes it."""
+        name = name.replace('"', "'")
+        return f'{key}:"{name}"' if any(c in name for c in " ,") else f"{key}:{name}"
+
+    def _fill_suggestions(self) -> None:
+        """What the search field offers as it's typed: the recent searches, then the places, streets and
+        landmarks whose names have what was typed in them — chosen, they search by `place:` / `street:` /
+        `landmark:`."""
+        found, lanes, sights = self._where
+        offered = self._recent_searches()
+        offered += [self.where_term("place", name) for name, _n in found[:200]]
+        offered += [self.where_term("street", name) for name, _n in lanes[:400]]
+        offered += [self.where_term("landmark", name) for name, _n in sights[:200]]
+        seen: set[str] = set()
+        self._recent.setStringList([t for t in offered if not (t.lower() in seen or seen.add(t.lower()))])
+
+    def read_streets(self, folder: str | None = None) -> None:
+        """Read Locations and Street Names… (streets_window.py): where every photo and video in `folder` and
+        the folders inside it was taken, read from the files and kept on the Mac — and, if asked, each spot's
+        street, neighbourhood, landmarks and postcode from Apple's geocoder — so the search finds photos by
+        them. Without a folder it's the one on show."""
+        import streets_window
+        if folder is None:
+            folder = self.location if self.location and not self.is_virtual and os.path.isdir(self.location) else ""
+            if not folder:
+                self.note("Open a folder first — the photos inside it are the ones read.")
+                return
+        if not os.path.isdir(folder):
+            return
+        for w in _VIEWERS:                                 # one run at a time (the geocoder answers one a second)
+            if isinstance(w, streets_window.StreetsWindow):
+                w.raise_()
+                w.activateWindow()
+                if w.running or w.folder == folder:
+                    return
+                w.close()
+        name = os.path.basename(folder.rstrip(os.sep)) or volume_name(Path(folder))
+        whole = str(engine.volume_root(Path(folder))) == folder.rstrip(os.sep) and folder != os.sep
+        win = streets_window.StreetsWindow(
+            folder, f"“{name}”" + (" — the whole drive" if whole else " and the folders inside it"),
+            parent=self.window())
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+
+        def done(report, naming: bool) -> None:
+            self._load_where(force=True)                   # the search's suggestions: what was just read
+            search_query.NAMES.forget()
+            if report.files:
+                self.note(streets_window.summary(report, naming))
+        win.finished.connect(done)
+        _VIEWERS.append(win)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        win.show()
 
     def add_search_term(self, term: str) -> None:
         """Adds a filter to the field ("is:favorite", "date:week"…) and searches."""
@@ -8231,6 +8438,25 @@ class Pane(QWidget):
         year = time.localtime().tm_year
         for y in range(year, year - 8, -1):
             dates.addAction(str(y), lambda y=y: self.add_search_term(f"date:{y}"))
+        found, lanes, sights = self._where
+        self._load_where()                                   # (gathered off this thread: here by the next opening)
+        where = menu.addMenu("Place")
+        where.addAction("Has a Location", lambda: self.add_search_term("is:located"))
+        where.addAction("No Location", lambda: self.add_search_term("-is:located"))
+        if found:
+            where.addSeparator()
+        for name, n in found[:24]:
+            where.addAction(f"{name}  ({n:,})", lambda t=self.where_term("place", name): self.add_search_term(t))
+        street = menu.addMenu("Street")
+        for name, n in lanes[:24]:
+            street.addAction(f"{name}  ({n:,})", lambda t=self.where_term("street", name): self.add_search_term(t))
+        if sights:
+            marks = street.addMenu("Landmarks")
+            for name, n in sights[:24]:
+                marks.addAction(f"{name}  ({n:,})", lambda t=self.where_term("landmark", name): self.add_search_term(t))
+        if lanes or sights:
+            street.addSeparator()
+        street.addAction("Read Locations and Street Names…", lambda: self.read_streets())
         sizes = menu.addMenu("Size")
         for label, term in (("Over 1 GB", "size:>1gb"), ("Over 100 MB", "size:>100mb"), ("Over 10 MB", "size:>10mb"),
                             ("Under 1 MB", "size:<1mb"), ("Empty", "size:0")):
@@ -10112,6 +10338,10 @@ class Pane(QWidget):
                     title, detail = "No Favorites Yet", "Select photos or videos and press ⇧⌘F — they show up here and in Favorites on the iPhone."
                 elif self.location.startswith(LABEL):
                     title, detail = "Nothing in To AI", "Select photos and press ⇧⌘A — the iPhone app's To AI list."
+                elif run is not None and run.query.by_street() and not (streets.in_use() and streets.shared().any_named()):
+                    title = "No Street Names Yet"
+                    detail = ("Streets, neighbourhoods and landmarks are read once, for a folder and everything "
+                              "inside it: Tools ▸ Read Locations and Street Names… Then this search finds them.")
                 elif run is not None:
                     title = "No Results"
                     detail = ("Nothing matches that here. Try fewer words, or search the whole drive or This Mac "
@@ -10619,6 +10849,10 @@ class Pane(QWidget):
                        lambda: self.find_duplicate_pngs(folder))
         menu.addAction("Find iOS Errors in This Folder…" if here else "Find iOS Errors…",
                        lambda: self.find_ios_errors(folder))
+        menu.addAction("Find RAW Photos in This Folder" if here else "Find RAW Photos",
+                       lambda: self.find_raw(folder))
+        menu.addAction("Read Locations and Street Names Here…" if here else "Read Locations and Street Names…",
+                       lambda: self.read_streets(folder))
         menu.addAction("Smart Merge Folders in Here…" if here else "Smart Merge Folders Inside…",
                        lambda: self.content_merge(folder))
         menu.addAction("Cache Thumbnails Here…" if here else "Cache Thumbnails…",

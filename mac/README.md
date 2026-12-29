@@ -1981,6 +1981,28 @@ that size are left as they are — nothing is ever scaled down. The capture date
 results are tagged **upscaled**. HDR videos stay HDR. 4K is slow and makes large files. It uses the Mac's
 own video engine when Xcode's Command Line Tools are installed, else ffmpeg.
 
+### Find RAW Photos
+
+Right-click a folder ▸ **Find RAW Photos** (or Tools ▸ Find RAW Photos for the selected folder, else the one you're
+in). Every RAW photo in it and the folders inside it — DNG and iPhone ProRAW, and cameras' own formats — is listed
+together on a results page, with how many there are and what they come to. Select, move, tag or trash them from
+there; Back returns. The search field shows `is:raw`, so you can narrow it (`is:raw date:2024`).
+
+### Searching by place and street (`streets.py`, `streets_window.py`)
+
+Tools ▸ **Read Locations and Street Names…** (or right-click a folder) reads where the photos and videos in a
+folder were taken.
+
+- **Read Locations** reads the location inside each file and keeps it on this Mac — nothing leaves the Mac. After
+  it, typing a town, region or country in the search finds the photos taken there ("paris").
+- **Read Locations and Name Streets** also finds each spot's street, neighbourhood, landmarks and postcode. For
+  that, each spot's coordinates — rounded to about 100 metres, and nothing else — are sent to Apple's geocoder (the
+  one Maps uses). It answers about one spot a second; you can Stop and carry on later.
+
+Then search with plain words ("abbey road"), or `street:rivoli`, `area:soho`, `landmark:louvre`, `zip:75001`,
+`place:…`. As you type, the search field offers the places and streets it knows; the filter menu beside it has
+Place ▸ and Street ▸.
+
 ### Clip Video — a stretch of a video as a new one (`clip_window.py`, `video_clip.py`)
 
 Right-click a video ▸ Edit ▸ **Clip Video…** (also the Video menu and the viewer's ⋯, which opens it on the moment the

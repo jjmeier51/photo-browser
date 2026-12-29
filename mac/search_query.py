@@ -14,13 +14,17 @@
     place:paris  city:paris  state:ny  country:france|fr          where it was taken (places.py, geo_names.py)
     near:"lake tahoe"  near:tahoe~50km   within 25 km (or as said) of a town by that name
     is:located  -is:located              has a location / has none
+    street:rivoli  street:"abbey road"   the street it was taken on (also road:, address:)      ┐ once street names
+    area:soho  landmark:louvre  zip:75001  its neighbourhood, a landmark or venue, its postcode ┘ are read (streets.py)
     is:selfie  is:live  is:portrait  is:panorama  is:slo-mo  is:burst  is:screenshot  is:screen-recording  is:raw
                                          the Photos app's media types (media_types.py); -is:… for not
     person:anna                          she's in it (people.py — the names you gave)
 
 A plain word also finds photos by **where they were taken** and **who's in them**, when some place already read
-or some person named has it in their name: "paris" finds files called that *and* photos taken there. (A plain
-search never reads a photo's GPS — only `place:` and its kin do, once, and keep what they read.)
+or some person named has it in their name: "paris" finds files called that *and* photos taken there — and, once
+street names are read (Tools ▸ Read Locations and Street Names…), "abbey road" finds the photos taken on it.
+`place:` takes streets and landmarks too. (A plain search never reads a photo's GPS — only `place:`, `street:` and
+their kin do, once, and keep what they read — and no search ever asks the geocoder anything.)
 
 **Matching forgives how names are written** (`forms`, `has`): case and accents don't count ("cafe" finds
 "Café"), a file's NFD name matches what was typed in NFC, and separators don't either — "img 1003" and "img1003"

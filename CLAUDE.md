@@ -834,6 +834,21 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   (tags follow, one undo — `set_aside` / `put_back`), never deleted. Only "same picture and the PNG no larger
   than the photo" comes ticked: **a larger PNG is an upscale made on purpose** (`Match.larger`) and a name-only
   match is the person's call. RAW is hashed through its preview (`raw_hash`; untried on a real RAW).
+- **Find RAW Photos (Mac, §6ci)** — right-click a folder / Tools: every RAW photo in it and the folders inside, as
+  a results page named "RAW Photos" with a closing toast (count and size) — `Pane.find_raw`, a `SearchRun` with
+  `named` / `done`. RAW is told **by the extension alone** (`media_types.RAW_EXTS`; `is:raw` opens no file;
+  `kind:raw` knows them all).
+- **Locations and street names in the search (Mac, §6cj)** — `mac/streets.py` (no Qt), `mac/streets_window.py`:
+  Tools ▸ / a folder's **Read Locations and Street Names…** reads each file's GPS once (which also fills `places`;
+  nothing leaves the Mac) and, on its second button only, names each **spot** (GPS to three decimals, ~110 m) —
+  street, neighbourhood, landmarks, postcode — through `geocode_helper.swift streets` (CLGeocoder, 1.2 s apart, most
+  photos first, refusals waited out, resumable). **Only a spot's rounded coordinates are ever sent, only from that
+  button, and the window says so first; a search never asks the geocoder; no house numbers; `streets.json` stays on
+  the Mac, never the drive.** Search: `street:` `area:` `landmark:` `zip:` (`STREET_KEYS`), `place:` and plain
+  words take them too (`_words_in_streets` — names already read only); `streets.in_use()` before the store is
+  touched, so it costs nothing unused. The search field suggests places, streets and landmarks as typed
+  (`Pane._load_where` off the window's thread → `_fill_suggestions`), the filters menu has Place ▸ / Street ▸.
+  The helper's `streets` mode has never run on a Mac.
 - **Clip Video (both apps, §6ch)** — a stretch of a video as a **new video beside it** ("<name> (clip)", tagged
   "clipped", the video's tags, dates and capture date kept; the original never touched): any length, a free or shaped
   crop, the shorter side (As Cropped / 720p … 4K), the frame rate, sound, **the photo editor's stickers**. Mac:

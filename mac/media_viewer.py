@@ -3151,6 +3151,13 @@ class MediaViewer(QWidget):
         if meta.get("place"):
             lat, lng = meta["place"]
             row("Place", f"{lat:.5f}, {lng:.5f}", f"https://maps.apple.com/?ll={lat},{lng}&q=Photo")
+            try:                                   # its street, neighbourhood, landmark — when they were read
+                import streets                     # (streets.py: Tools ▸ Read Locations and Street Names…)
+                spot = streets.shared().at(float(lat), float(lng)) if streets.in_use() else None
+            except Exception:  # noqa: BLE001 — a nicety
+                spot = None
+            if spot is not None and not spot.empty():
+                row("Street", spot.line())
         if meta.get("caption", "") != meta.get("ai_prompt", ""):
             row("Caption", meta.get("caption", ""))
         if video and meta.get("title") and meta.get("title") != meta.get("caption"):

@@ -8765,6 +8765,96 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
 
+### 6cj. Locations and street names in the search (Mac, Dec 29) — `mac/streets.py`, `mac/streets_window.py`
+
+**What was asked.** "Add locations and street names to the search functionality."
+
+**Where it stood.** The search already knew *towns*: `place:` / `city:` / `state:` / `country:` / `near:` /
+`is:located`, and a plain word matched a place "already read" (§6al). Two things were missing. Nothing knew a
+**street**; and a plain word only found photos whose GPS had been read some time — by the iPhone (the drive's
+`places.json`) or by an earlier `place:` search — with no way to simply have a folder read, and nothing in the search
+field to say any of it existed.
+
+**What there is now.**
+
+- **Tools ▸ Read Locations and Street Names…** (also a folder's right-click, and the search filters' Street menu;
+  `Pane.read_streets`, `streets_window.StreetsWindow`) for a folder and everything inside it, with two buttons:
+  - **Read Locations** — the GPS inside each photo and video, read once (`Streets.scan(naming=False)`). It fills
+    `places`' index by the same read (`bin_now`), so plain words then find photos by town, and files `places` already
+    knows to have no location aren't opened. **Nothing leaves the Mac.**
+  - **Read Locations and Name Streets** — the same, then each spot's street, neighbourhood, landmarks and postcode.
+- **A spot** is a file's GPS to three decimals (`spot_of`: about 110 m), where a `places` bin is two (about 1 km — a
+  town's worth). Each spot is named once, however many photos were taken there.
+- **The names come from Apple's geocoder** — `geocode_helper.swift` run with `streets` (thoroughfare, subLocality,
+  areasOfInterest + inlandWater + ocean, postalCode, and the placemark's own name when it isn't just the address).
+  There is no street table small enough to ship (the offline town table is 20 MB; the world's streets are tens of
+  gigabytes), and this is the geocoder the place names already use. **What is sent is said in the window before
+  anything is**: a spot's coordinates rounded to three decimals — never a photo, a file name or a date — and only when
+  the person presses that button. A search never asks the geocoder anything.
+- **House numbers are not kept**: a spot is a hundred metres across, and a number would claim more than is known.
+- **Kept on the Mac only** (`Application Support/…/streets.json`: `fileSpots` keyed as `places` keys files, `spots` →
+  [street, neighbourhood, landmarks, postcode, name]). Never on the drive: it is a list of where photos were taken, to
+  the street. The feature costs nothing until used — `streets.in_use()` is checked before the file is ever loaded.
+- **The pace is Apple's**: one request every 1.2 s (the helper's), the most-photographed spots first, saved every 25,
+  with the time left shown. A refusal (throttled, offline) is waited out 20 s and the same spot asked again, three
+  times; then the run ends and says so — what was named is kept and the next run goes on from there (the button then
+  reads **Name the Rest**). `caffeinate` while it names; `running` so Quit asks.
+
+**The search** (`photo_browser.Query`, `STREET_KEYS`):
+
+| typed | finds |
+|---|---|
+| `street:rivoli` · `street:"abbey road"` (also `road:`, `address:`) | photos taken on that street |
+| `area:soho` (also `neighborhood:`, `district:`) | …in that neighbourhood |
+| `landmark:louvre` (also `poi:`, `venue:`) | …at that landmark, park, water or named place |
+| `zip:75001` (also `postcode:`) | …in that postcode (by its start, spaces ignored) |
+| `place:rivoli` · `location:…` | any of the above, or the town / region / country as before |
+| `rivoli` · `"abbey road"` | files called that **and** photos taken there — when some street already read has the word |
+
+`street:` and its kin read a file's GPS if it never was (`spot_now`, as `place:` does) but only ever *look up* names;
+a plain word reads nothing. A search for a street before any was read says so in the empty pane ("No Street Names
+Yet", with the command's name) instead of a bare "No Results".
+
+**Suggestions** — what makes locations findable without knowing the syntax. The search field's completer offered
+only recent searches; it now also offers every place with photos and every street and landmark read, written as the
+search writes them (`place:"Paris, France"`, `street:"Rue de Rivoli"`) — type "rivo" and it is there
+(`Pane._fill_suggestions`; gathered off the window's thread on the field's focus, `_load_where`, good for 90 s). The
+filters menu has **Place ▸** (Has a Location / No Location, the places with the most photos) and **Street ▸** (the
+streets, Landmarks ▸, and the Read… command). The field's tooltip lists the place and street words. The viewer's Info
+has a **Street** row under Place when the spot was named.
+
+**Measured here** (a stand-in geocoder answering from a table; photos given GPS with ExifTool): 26 engine checks —
+Read Locations asks the geocoder nothing; four spots take four requests, none with more than three decimals, the
+most-photographed first; a second run reads and asks nothing; a refusal is waited out and asked again; a geocoder
+that keeps refusing ends the run with its reason; Stop; every key in the table above, negation, phrases — and 23
+window checks (the buttons, Stop then Name the Rest, the suggestions, the menus, nothing written to the drive).
+**Not run on a Mac**: the helper's `streets` mode (it type-checks against stand-ins for CoreLocation), how often
+Apple throttles a long run, and what `areasOfInterest` really holds for ordinary streets.
+
+**How long it takes**: about a spot a second, and a photo library's spots are far fewer than its photos (a day in
+one place is a handful). A library taken at 5,000 different spots is about an hour and three quarters of naming, in
+the background, stoppable.
+
+### 6ci. Find RAW Photos — every RAW photo in a folder and the folders inside it (Mac, Dec 29)
+
+**What was asked.** "Add the ability to find all RAW photos in a given folder + its subfolders."
+
+Right-click a folder ▸ **Find RAW Photos** (a folder's background ▸ Find RAW Photos in This Folder; Tools ▸ Find RAW
+Photos for the selected folder, else the one on show) — `Pane.find_raw`. The answer is an ordinary **results page**
+(so everything a results page does works on it: select all, move, tag, Show in Enclosing Folder, sort by size), titled
+"RAW Photos — “Folder” and the folders inside it", with a toast when the looking is over: "214 RAW photos in “Trip”
+and the folders inside it — 6.2 GB in all." Back returns. The search field shows `is:raw` scoped to that folder, so
+it can be narrowed on the spot (`is:raw in:day2`, `is:raw date:2024`).
+
+- **RAW is told by the extension alone** (`media_types.RAW_EXTS`: DNG — which is what an iPhone's ProRAW is — and
+  cameras' own: CR2, CR3, NEF, ARW, RAF, RW2, ORF, SRW, PEF, SR2, 3FR, ERF, NRW, RAW). `Query._matches_media` used to
+  read every photo's header for `is:raw` as it does for `is:selfie`; RAW now opens no file, so a folder of a hundred
+  thousand files is one walk.
+- `kind:raw` (and the Kind menu's "RAW photos") knew eight of those extensions; it knows all of them now
+  (`KIND_EXT["raw"]`).
+- `SearchRun` carries a `named` title and a `done(count, bytes)` told once — how a command gives its results page a
+  name and a closing line; `find_raw` is the first to use them.
+
 ### 6ch. Clip Video — a stretch of a video as a new one: cropped, sized, with stickers (both apps, Dec 23)
 
 **What was asked.** "A video clipping feature to both the iOS app and Mac app… clip portions of videos — there should

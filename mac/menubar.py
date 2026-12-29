@@ -540,6 +540,13 @@ def install(win, sf) -> None:
     act(t, "Find iOS Errors…", lambda: pane().find_ios_errors(folder_target()), None, folder_target,
         "Photos that are only iOS's stand-in — “iOS cannot supply the full resolution image” on a black band — "
         "found in this folder and the folders inside, and moved into an “iOS Errors” folder (Undo puts them back)")
+    act(t, "Find RAW Photos", lambda: pane().find_raw(folder_target()), None, folder_target,
+        "Every RAW photo — DNG, ProRAW and cameras' own — in the selected folder (or this one) and the folders "
+        "inside it, listed together")
+    act(t, "Read Locations and Street Names…", lambda: pane().read_streets(folder_target()), None, folder_target,
+        "Where the photos and videos in the selected folder (or this one) were taken, read from the files — and, "
+        "if you ask, each spot's street, neighbourhood and landmarks — so the search finds them: “paris”, "
+        "“abbey road”, street:rivoli")
     act(t, "Smart Merge Across the Drive…", lambda: pane().content_merge(), None, lambda: bool(pane().merge_root()),
         "Folders anywhere on the drive that hold the same photos and videos — each group merged into the folder "
         "you choose (one is recommended); copies already there go to the Trash, with Undo")
