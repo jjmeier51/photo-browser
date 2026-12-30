@@ -1,6 +1,7 @@
 > Research for the iPhone app's offline-folder sync (Dec 30, 2026), written from three research passes (two-way sync
 > algorithms, iOS file and external-drive behaviour, manual-sync UX) and a reading of the app's own code. What was
-> built from it is in [`feature-notes.md`](feature-notes.md) §13.2f. Nothing here has been run on an iPhone.
+> built from it is in [`feature-notes.md`](feature-notes.md) §13.2f. The notes each pass left, with their sources,
+> are in [`local-sync-research-notes/`](local-sync-research-notes/). Nothing here has been run on an iPhone.
 
 # A path mismatch silently broke offline sync
 
