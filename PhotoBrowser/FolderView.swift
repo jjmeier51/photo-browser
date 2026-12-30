@@ -1111,20 +1111,36 @@ struct FolderView: View {
         }
     }
 
-    /// Sync to Local Folder / Retrieve from Local Folder, for a folder of the drive (`LocalSync.swift`): the
-    /// folder is compared with its copy on the iPhone first, and what would change is shown before it does.
+    /// A plan waiting to be put to the person (`Library.localSyncPending`) is this screen's to show when it is
+    /// the one in front and the Local Folders sheet isn't over it (that sheet shows it itself). Looked at again
+    /// whenever any of that changes — so a plan put out while another screen was in the way is still shown.
+    private var waitingSyncKey: String {
+        "\(library.localSyncPending?.id.uuidString ?? "")|\(library.localFoldersSheetOpen)|\(isTopMost)|\(library.localSyncNudge)"
+    }
+
+    private func takeWaitingSync() {
+        guard isTopMost, !library.localFoldersSheetOpen, !showLocalFolders, localSyncPlan == nil,
+              let waiting = library.localSyncPending else { return }
+        library.localSyncPending = nil
+        localSyncPlan = waiting
+    }
+
+    /// A folder of the drive and its copy on this iPhone (`LocalSync.swift`): **Sync Now** for one that is kept
+    /// here — both ways, in one press — and Sync to Local Folder for one that isn't yet (which says what it will
+    /// take first). Anything a sync would remove, from either side, is shown before it is.
     @ViewBuilder
     private func localSyncButtons(for folder: URL) -> some View {
-        Button {
-            library.startLocalSync(of: folder, mode: .both) { localSyncPlan = $0 }
-        } label: {
-            Label("Sync to Local Folder", systemImage: "arrow.triangle.2.circlepath")
-        }
-        if library.localPair(forDriveFolder: folder) != nil {
+        if let pair = library.localPair(forDriveFolder: folder) {
             Button {
-                library.startLocalSync(of: folder, mode: .retrieve) { localSyncPlan = $0 }
+                library.syncLocalNow([pair])
             } label: {
-                Label("Retrieve from Local Folder", systemImage: "arrow.up.doc")
+                Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+            }
+        } else {
+            Button {
+                library.startLocalSync(of: folder, mode: .both)
+            } label: {
+                Label("Sync to Local Folder", systemImage: "arrow.triangle.2.circlepath")
             }
         }
     }
@@ -1500,23 +1516,15 @@ struct FolderView: View {
                 if !line.isEmpty { resultMessage = line }
                 selection.subtract(q.entries.map(\.url))
             }
-            // Sync to / Retrieve from Local Folder: what it will do is shown first (`LocalSync.swift`).
+            // A folder kept on this iPhone: its Sync Now bar (`KeptFolderBar` — where it stands, and the button
+            // when its drive is connected), and the review a sync shows before it removes anything.
+            .keptFolderBar(selecting ? [] : syncPairs)
             .localSyncPrompt($localSyncPlan)
             .desyncPrompt($desyncRequest)
-            // A sync that started by itself and would take something off the drive: it is shown, not done.
-            // (Every folder screen in the stack hears this; the first to take it clears it for the rest.)
-            .onChange(of: library.localSyncPending?.id) { _, _ in
-                if let waiting = library.localSyncPending, localSyncPlan == nil {
-                    library.localSyncPending = nil
-                    localSyncPlan = waiting
-                }
-            }
-            .onAppear {         // a screen that came up after the plan was put out (Sync reopened the drive)
-                if let waiting = library.localSyncPending, localSyncPlan == nil {
-                    library.localSyncPending = nil
-                    localSyncPlan = waiting
-                }
-            }
+            // A Sync Now that would remove something — from the drive or from this iPhone: it is shown, not done.
+            // (The screen in front takes it — `takeWaitingSync`.)
+            .onChange(of: waitingSyncKey) { _, _ in takeWaitingSync() }
+            .onAppear { takeWaitingSync() }     // a screen that came up after the plan was put out (Sync reopened the drive)
             .sheet(isPresented: $showLocalFolders) { LocalFoldersView() }
             // Every 1080p / 4K upscale asks this first, then runs in the background (see UpscaleQueue).
             .alert("Frame Rate", isPresented: $showFrameRateChoice) {
@@ -3080,7 +3088,7 @@ struct FolderView: View {
 
     // MARK: - Toolbar
 
-    /// The folders kept on this iPhone that this screen is part of — what its Sync button brings into step: on the
+    /// The folders kept on this iPhone that this screen is part of — what its Sync Now bar brings into step: on the
     /// drive, the kept folder this is (or is inside); in the iPhone's Local Folders, the same — or, at their top,
     /// every one.
     private var syncPairs: [LocalSync.Pair] {
@@ -3112,10 +3120,6 @@ struct FolderView: View {
                 }
                 if !isRoot {
                     Button { library.goHome() } label: { Image(systemName: "house") }
-                }
-                if !syncPairs.isEmpty {
-                    Button { library.syncLocalNow(syncPairs) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                        .accessibilityLabel("Sync with the Drive")
                 }
                 if !labelMode {
                     filterMenu

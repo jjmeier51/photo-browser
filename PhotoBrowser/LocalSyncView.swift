@@ -1,155 +1,133 @@
 import SwiftUI
 
-/// The screens of **Sync to Local Folder / Retrieve from Local Folder** (`LocalSync.swift` has the work):
-/// the confirmation shown before a run changes any file, and the Local Folders sheet — what's kept on this
-/// iPhone, switching between the drive and the local copies, and taking a copy off the phone.
+/// The screens of the folders kept on this iPhone (`LocalSync.swift` has the work): **Sync Now** — one button for
+/// each kept folder, shown when its drive is connected, and nothing that runs by itself — the review a sync
+/// shows before anything is removed from either side, where each folder stands, and taking a copy off the phone.
+///
+/// How a press goes: the two sides are compared; when nothing would be removed the sync simply runs (no
+/// question — pressing the button was the asking), with its progress in the folder's row and bar and what it did
+/// said at the end; when anything would leave the drive or this iPhone, `LocalSyncReview` lists every item with
+/// its reason first, and only what stays ticked goes — to that side's Recently Deleted.
 
-extension Library {
-    /// Compares the two sides of `folder` (a folder of the open drive), then either hands the plan to `ask`
-    /// for a yes — when files would be copied, replaced or removed — or, when only the notes differ, brings
-    /// them into step at once (no file is touched then, so nothing can leave the drive: `removing: []`).
-    func startLocalSync(of folder: URL, mode: LocalSync.Mode, ask: @escaping (LocalSync.Plan) -> Void) {
-        Task {
-            guard let plan = await prepareLocalSync(of: folder, mode: mode) else { return }
-            if plan.hasFileChanges {
-                ask(plan)
-            } else {
-                await performLocalSync(plan, removing: [])
-            }
-        }
-    }
+/// What the review was answered with: the items agreed to, by side. (Nothing else is removed.)
+struct LocalSyncApproval {
+    var drive: Set<String> = []
+    var here: Set<String> = []
 }
 
-extension Library {
-    /// **The Sync button** (a kept folder's toolbar, Local Folders ▸ Sync All Now): the folders in `pairs` brought
-    /// into step both ways, now. From the iPhone's own copies the drive is reopened first (it must be plugged in).
-    /// One folder: its plan is shown as ever (a yes for copies, the review for anything leaving the drive).
-    /// Several: those that take nothing off the drive are done at once — Sync was pressed — and the first that
-    /// would is put up for review (the others say so, and wait for the next press). Plans go out through
-    /// `localSyncPending`, which every folder screen picks up — the screen that pressed Sync may be gone once the
-    /// drive has been reopened.
-    func syncLocalNow(_ pairs: [LocalSync.Pair]) {
-        Task {
-            if isLocalRoot {
-                guard reopenDrive() else { return }
-                for _ in 0..<40 where rootURL == nil || isLocalRoot || waitingForDrive {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                }
-            }
-            guard let root = rootURL, !isLocalRoot, !waitingForDrive else {
-                postNotice("Sync", "The drive isn't connected. Plug it in, then press Sync again.")
-                return
-            }
-            let driveName = root.lastPathComponent
-            let mine = pairs.filter { $0.driveName == driveName }
-            guard !mine.isEmpty else {
-                postNotice("Sync", "None of these folders is kept from “\(driveName)”. Open that drive, then press Sync again.")
-                return
-            }
-            var toReview = 0
-            for pair in mine {
-                let folder = root.appendingPathComponent(pair.relative, isDirectory: true)
-                guard let plan = await prepareLocalSync(of: folder, mode: .both) else { continue }
-                let leaves = !(plan.removals.isEmpty && plan.driveTrash.isEmpty && plan.driveReplaces.isEmpty)
-                if mine.count == 1, plan.hasFileChanges {
-                    localSyncPending = plan                         // the usual question, or the review
-                } else if leaves {
-                    if toReview == 0 { localSyncPending = plan }
-                    toReview += 1
-                } else {
-                    await performLocalSync(plan, removing: [])
-                }
-            }
-            if toReview > 1 {
-                showToast("\(toReview - 1) more kept folder\(toReview == 2 ? " has" : "s have") something to review — press Sync again after this one.")
-            }
-        }
-    }
-}
-
-/// Says what a sync is about to do — in files and sizes — and does it on a yes. **A run that would take
-/// anything off the drive never gets the short question**: it gets `LocalSyncReview`, which lists every such
-/// item with the reason and removes only the ones left ticked.
+/// Puts a waiting plan to the person: a folder not kept here yet gets one question (what it will take); a sync
+/// that would remove anything — from the drive or from this iPhone — gets `LocalSyncReview`, which lists every
+/// such item with the reason and removes only the ones left ticked. Either way the next folder waiting for the
+/// same Sync Now follows once this one is answered (`localSyncAnswered`).
 struct LocalSyncPrompt: ViewModifier {
     @Environment(Library.self) private var library
     @Binding var plan: LocalSync.Plan?
 
-    private var title: String {
-        guard let plan else { return "" }
-        if plan.mode == .retrieve { return "Retrieve from “\(plan.pair.name)”?" }
-        return plan.isNew ? "Keep “\(plan.pair.name)” on This iPhone?" : "Sync “\(plan.pair.name)”?"
-    }
-
-    /// The plan, when nothing in it leaves the drive (the short question will do)…
+    /// The plan, when nothing in it is removed anywhere (a question will do)…
     private var harmless: LocalSync.Plan? {
-        guard let plan, plan.removals.isEmpty, plan.driveTrash.isEmpty, plan.driveReplaces.isEmpty else { return nil }
+        guard let plan, !plan.needsReview else { return nil }
         return plan
     }
-    /// …and when something does (the review).
+    /// …and when something is (the review).
     private var needsReview: Binding<LocalSync.Plan?> {
         Binding(get: {
-            guard let plan, harmless == nil else { return nil }
+            guard let plan, plan.needsReview else { return nil }
             return plan
         }, set: { if $0 == nil { plan = nil } })
     }
 
+    private func title(_ chosen: LocalSync.Plan) -> String {
+        chosen.isNew ? "Keep “\(chosen.pair.name)” on This iPhone?" : "Sync “\(chosen.pair.name)”?"
+    }
+
     func body(content: Content) -> some View {
         content
-            .alert(title, isPresented: Binding(get: { harmless != nil }, set: { if !$0 { plan = nil } }),
+            // (What is being asked right now is noted, so a sync whose question vanished can be told from one
+            // still waiting on its answer — `releaseLocalSyncIfIdle`.)
+            .onChange(of: plan?.id) { old, new in
+                if let new { library.localSyncAsking = new } else if library.localSyncAsking == old { library.localSyncAsking = nil }
+            }
+            .alert(harmless.map(title) ?? "", isPresented: Binding(get: { harmless != nil }, set: { if !$0 { plan = nil } }),
                    presenting: harmless) { chosen in
-                Button(chosen.mode == .retrieve ? "Retrieve" : "Sync") {
+                Button(chosen.isNew ? "Keep on This iPhone" : "Sync Now") {
                     plan = nil
-                    Task { await library.performLocalSync(chosen, removing: []) }
+                    Task {
+                        await library.performLocalSync(chosen, removing: [], removingHere: [])
+                        library.localSyncAnswered()
+                    }
                 }
-                Button("Cancel", role: .cancel) { plan = nil }
+                Button("Cancel", role: .cancel) {
+                    plan = nil
+                    library.localSyncAnswered()
+                }
             } message: { chosen in
                 Text(chosen.summary)
             }
             .sheet(item: needsReview) { chosen in
                 LocalSyncReview(plan: chosen) { approved in
                     plan = nil
-                    if let approved {
-                        Task { await library.performLocalSync(chosen, removing: approved) }
+                    Task {
+                        if let approved {
+                            await library.performLocalSync(chosen, removing: approved.drive, removingHere: approved.here)
+                        }
+                        library.localSyncAnswered()
                     }
                 }
             }
     }
 }
 
-/// **Before anything is removed from the drive**: every item a sync would take off it, each with why, each
-/// with a tick that can be taken off. Nothing here has happened yet. The choices are: remove the ticked ones
-/// (to the drive's Recently Deleted, never further) and carry on; carry on and remove nothing; or cancel the
-/// whole sync. `done` gets the paths agreed to — an empty set for "remove nothing" — or nil for Cancel.
+/// **Before anything is removed — from the drive or from this iPhone**: every item a sync would take away, each
+/// with why, each with a tick that can be taken off. Nothing here has happened yet. The choices are: remove the
+/// ticked ones (to that side's Recently Deleted, never further) and sync; sync and remove nothing; or cancel.
+/// `done` gets what was agreed to — empty sets for "remove nothing" — or nil for Cancel.
+///
+/// When the sync would take **most of the folder** off one side (`plan.alarm`) that is said first, in so many
+/// words, and nothing starts ticked: it is what a drive that came up without its files looks like.
 struct LocalSyncReview: View {
     let plan: LocalSync.Plan
-    let done: (Set<String>?) -> Void
+    let done: (LocalSyncApproval?) -> Void
 
     @State private var ticked: Set<String>
     @State private var answered = false
 
-    init(plan: LocalSync.Plan, done: @escaping (Set<String>?) -> Void) {
+    init(plan: LocalSync.Plan, done: @escaping (LocalSyncApproval?) -> Void) {
         self.plan = plan
         self.done = done
-        _ticked = State(initialValue: Set(plan.removals.map(\.rel)))
+        let all = Set((plan.removals + plan.localRemovals).map(\.id))
+        _ticked = State(initialValue: plan.alarm == nil ? all : [])
     }
 
+    private var everything: [LocalSync.Removal] { plan.removals + plan.localRemovals }
     private var deletions: [LocalSync.Removal] { plan.removals.filter { !$0.replaced } }
     private var replacements: [LocalSync.Removal] { plan.removals.filter { $0.replaced } }
-    private var tickedBytes: Int64 { plan.removals.filter { ticked.contains($0.rel) }.reduce(Int64(0)) { $0 + $1.size } }
+    private var tickedBytes: Int64 { everything.filter { ticked.contains($0.id) }.reduce(Int64(0)) { $0 + $1.size } }
 
-    private func answer(_ approved: Set<String>?) {
+    private func answer(_ agreed: Bool?) {
         guard !answered else { return }
         answered = true
-        done(approved)
+        guard let agreed else { return done(nil) }
+        guard agreed else { return done(LocalSyncApproval()) }
+        done(LocalSyncApproval(drive: Set(plan.removals.filter { ticked.contains($0.id) }.map(\.rel)),
+                               here: Set(plan.localRemovals.filter { ticked.contains($0.id) }.map(\.rel))))
     }
 
     var body: some View {
         NavigationStack {
             List {
+                if let alarm = plan.alarm {
+                    Section {
+                        Label(alarm, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.orange)
+                        Text("Nothing is ticked. Tick only what you mean to remove — or sync without removing anything.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 Section {
-                    Text("This sync would take the items below off the drive. Nothing has been removed yet. Each says why; untick any you want to keep.")
+                    Text("This sync would remove the items below. Nothing has been removed yet. Each says why; untick any you want to keep.")
                         .font(.subheadline)
-                    Text("Whatever is removed goes to the drive's Recently Deleted, where it can be put back for 30 days — never straight to nothing.")
+                    Text("Whatever is removed goes to Recently Deleted — the drive's for the drive, this iPhone's for this iPhone — where it can be put back for 30 days. Never straight to nothing.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if !deletions.isEmpty {
@@ -158,8 +136,13 @@ struct LocalSyncReview: View {
                     }
                 }
                 if !replacements.isEmpty {
-                    Section("Older versions that would be replaced (\(replacements.count))") {
+                    Section("Older versions on the drive that would be replaced (\(replacements.count))") {
                         ForEach(replacements) { rows($0) }
+                    }
+                }
+                if !plan.localRemovals.isEmpty {
+                    Section("Would be removed from this iPhone (\(plan.localRemovals.count))") {
+                        ForEach(plan.localRemovals) { rows($0) }
                     }
                 }
                 Section("The rest of this sync") {
@@ -168,31 +151,31 @@ struct LocalSyncReview: View {
                 }
                 Section {
                     Button(role: .destructive) {
-                        answer(ticked)
+                        answer(true)
                     } label: {
                         Label(ticked.isEmpty ? "Nothing Is Ticked"
-                              : "Remove \(ticked.count) from the Drive (\(tickedBytes.sizeString)) and Continue",
+                              : "Remove \(ticked.count) (\(tickedBytes.sizeString)) and Sync",
                               systemImage: "trash")
                     }
                     .disabled(ticked.isEmpty)
                     Button {
-                        answer([])
+                        answer(false)
                     } label: {
-                        Label("Continue Without Removing Anything", systemImage: "arrow.triangle.2.circlepath")
+                        Label("Sync Without Removing Anything", systemImage: "arrow.triangle.2.circlepath")
                     }
                 } footer: {
-                    Text("Anything left on the drive stays exactly as it is, and you'll be asked about it again at the next sync.")
+                    Text("Anything left unticked stays exactly as it is, and you'll be asked about it again at the next sync.")
                 }
             }
-            .navigationTitle(plan.mode == .retrieve ? "Before Retrieving" : "Before Syncing")
+            .navigationTitle("Before Syncing “\(plan.pair.name)”")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { answer(nil) }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(ticked.count == plan.removals.count ? "Untick All" : "Tick All") {
-                        ticked = ticked.count == plan.removals.count ? [] : Set(plan.removals.map(\.rel))
+                    Button(ticked.count == everything.count ? "Untick All" : "Tick All") {
+                        ticked = ticked.count == everything.count ? [] : Set(everything.map(\.id))
                     }
                 }
             }
@@ -217,10 +200,12 @@ struct LocalSyncReview: View {
     }
 
     private func row(_ item: LocalSync.Removal) -> some View {
-        let on = ticked.contains(item.rel)
+        let on = ticked.contains(item.id)
+        let kept = item.here ? "Will be kept on this iPhone."
+            : (item.outside == nil ? "Will be kept on the drive." : "Will be kept on the drive (without her tag).")
         return VStack(alignment: .leading, spacing: 6) {
             Button {
-                if on { ticked.remove(item.rel) } else { ticked.insert(item.rel) }
+                if on { ticked.remove(item.id) } else { ticked.insert(item.id) }
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle")
@@ -235,8 +220,7 @@ struct LocalSyncReview: View {
                         Text(item.reason)
                             .font(.footnote).foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(on ? (item.replaced ? "Will be replaced." : "Will be removed.")
-                                : (item.outside == nil ? "Will be kept on the drive." : "Will be kept on the drive (without her tag)."))
+                        Text(on ? (item.replaced ? "Will be replaced." : "Will be removed.") : kept)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(on ? Color.red : Color.green)
                     }
@@ -250,9 +234,79 @@ struct LocalSyncReview: View {
 }
 
 extension View {
-    /// Asks before a local-folder sync changes any file — see `LocalSync.Plan.summary`.
+    /// Puts a waiting local-folder sync to the person — see `LocalSyncPrompt`.
     func localSyncPrompt(_ plan: Binding<LocalSync.Plan?>) -> some View {
         modifier(LocalSyncPrompt(plan: plan))
+    }
+
+    /// The Sync Now bar of a kept folder — see `KeptFolderBar`.
+    func keptFolderBar(_ pairs: [LocalSync.Pair]) -> some View {
+        modifier(KeptFolderBar(pairs: pairs))
+    }
+}
+
+/// **The Sync Now bar** at the foot of a folder that is kept on this iPhone (seen from the drive or from the
+/// iPhone's own copies): where it stands, in a few words and a mark that isn't only a colour, and — when its
+/// drive is connected — the button. While it syncs, how far it has got. At the top of the iPhone's copies it
+/// speaks for all of them ("Sync All Now").
+struct KeptFolderBar: ViewModifier {
+    @Environment(Library.self) private var library
+    let pairs: [LocalSync.Pair]
+
+    private var running: Bool { pairs.contains { $0.id == library.localSyncRunning } }
+    private var one: LocalSync.Pair? { pairs.count == 1 ? pairs[0] : nil }
+    private var standing: LocalSync.Standing? { one.flatMap { library.localStanding[$0.id] } }
+    private var connected: Bool { library.keptDriveConnected }
+
+    private var words: String {
+        if running { return "Syncing… \(Int((library.localSyncFraction * 100).rounded())) %" }
+        if library.localSyncBusy { return "Comparing with the drive…" }
+        if let standing { return connected ? standing.words : standing.words + " · drive not connected" }
+        if !connected { return "Connect the drive to sync" }
+        return one == nil ? "\(pairs.count) folders kept on this iPhone" : "Kept on this iPhone"
+    }
+    private var symbol: String {
+        if running || library.localSyncBusy { return "arrow.triangle.2.circlepath" }
+        if !connected { return "externaldrive.badge.xmark" }
+        return standing?.symbol ?? "iphone"
+    }
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            if !pairs.isEmpty {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(words).font(.footnote.weight(.medium)).lineLimit(2)
+                        if running {
+                            ProgressView(value: min(1, max(0, library.localSyncFraction)))
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    if !running && !library.localSyncBusy && connected {
+                        Button {
+                            library.syncLocalNow(pairs)
+                        } label: {
+                            Label(one == nil ? "Sync All Now" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .accessibilityHint("Brings this folder and its copy on the drive into step, both ways")
+                    }
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(.bar)
+                .overlay(alignment: .top) { Divider() }
+                .task(id: "\(pairs.map(\.id).joined())|\(library.localStandingAsked)|\(library.rootURL?.path ?? "")|\(library.waitingForDrive)") {
+                    await library.refreshLocalStanding(pairs)
+                }
+                .task { await library.watchKeptDrive() }       // the button comes and goes with the drive
+            }
+        }
     }
 }
 
@@ -273,7 +327,8 @@ struct DesyncSheet: View {
     @State private var checked = false
 
     private var pairs: [LocalSync.Pair] { request.pairs }
-    private var bytes: Int64 { pairs.reduce(0) { $0 + $1.bytes } }
+    /// What the copies take on this iPhone — as measured (`LocalSync.Standing`), else as last written down.
+    private var bytes: Int64 { pairs.reduce(0) { $0 + (library.localStanding[$1.id]?.bytes ?? $1.bytes) } }
     private var pending: Int { unsent.values.reduce(0) { $0 + ($1?.total ?? 0) } }
     private var unreadable: [LocalSync.Pair] { pairs.filter { unsent[$0.id].map { $0 == nil } ?? false } }
     private var title: String { pairs.count == 1 ? "De-sync “\(pairs[0].name)”?" : "De-sync \(pairs.count) Folders?" }
@@ -318,7 +373,7 @@ struct DesyncSheet: View {
                         } label: {
                             Label("Sync First", systemImage: "arrow.triangle.2.circlepath")
                         }
-                        .disabled(library.isLocalRoot && !library.hasDriveBookmark)     // (it reopens the drive itself)
+                        .disabled(library.localSyncBusy || (library.isLocalRoot && !library.hasDriveBookmark))   // (it reopens the drive itself)
                     }
                     Button(role: .destructive) {
                         let gone = pairs
@@ -327,10 +382,10 @@ struct DesyncSheet: View {
                     } label: {
                         Label(checked && pending > 0 ? "De-sync Anyway" : "De-sync", systemImage: "iphone.slash")
                     }
-                    .disabled(!checked)
+                    .disabled(!checked || library.localSyncBusy)
                 } footer: {
                     if checked && pending > 0 {
-                        Text("Sync First carries the changes made here to the drive (anything leaving the drive is shown to you first). Then de-sync.")
+                        Text("Sync First carries the changes made here to the drive (anything that would be removed is shown to you first). Then de-sync.")
                     }
                 }
             }
@@ -348,6 +403,7 @@ struct DesyncSheet: View {
                 }.value
                 unsent = found
                 checked = true
+                await library.refreshLocalStanding(all)     // what the copies really take, for the figure above
             }
         }
         .presentationDetents([.medium, .large])
@@ -361,59 +417,31 @@ extension View {
     }
 }
 
-/// Local Folders: the folders kept on this iPhone, with when each was last brought into step; opening them
-/// (no drive needed) or going back to the drive; and removing a copy from the phone.
+/// **Local Folders**: the folders kept on this iPhone. Each row says what the folder really takes here (measured
+/// from its files), where it stands against the drive, and — when its drive is connected — has its own **Sync
+/// Now**. Also: opening the copies (no drive needed) or going back to the drive, and taking a copy off the phone.
 struct LocalFoldersView: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var plan: LocalSync.Plan?
     @State private var desync: DesyncRequest?
-    @State private var keepInStep = false
+    @State private var closing = false          // on its way out: a waiting review is the next screen's to show
 
-    private var driveIsOpen: Bool { library.rootURL != nil && !library.isLocalRoot && !library.waitingForDrive }
+    private var busy: Bool { library.localSyncBusy }
+
+    /// Sync Now from here. Among the iPhone's own copies the drive has to be opened for it, which takes these
+    /// screens away — so the sheet closes first, and the review (if there is one) is shown by the drive's screen.
+    private func sync(_ pairs: [LocalSync.Pair]) {
+        if library.isLocalRoot {
+            closing = true
+            dismiss()
+        }
+        library.syncLocalNow(pairs)
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Button {
-                        library.syncLocalNow(library.localPairs)
-                        dismiss()
-                    } label: {
-                        Label("Sync All Now", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .disabled(library.localPairs.isEmpty)
-                    Toggle("Also Sync by Itself", isOn: $keepInStep)
-                        .onAppear { keepInStep = library.localAutoSyncOn }
-                        .onChange(of: keepInStep) { _, on in
-                            library.localAutoSyncOn = on
-                            if on { library.scheduleLocalAutoSync(after: 2, evenIfRecent: true) }
-                        }
-                } footer: {
-                    Text("Sync brings every folder kept here into step with the drive, both ways: new folders and files, moves, edits, tags and the rest. It runs when you press Sync — here, or the Sync button at the top of a kept folder. Nothing is ever removed from the drive without being shown to you first.")
-                }
-                Section {
-                    if library.isLocalRoot {
-                        Button {
-                            if library.reopenDrive() { dismiss() }
-                        } label: {
-                            Label("Reopen the Drive", systemImage: "externaldrive")
-                        }
-                        .disabled(!library.hasDriveBookmark)
-                    } else {
-                        Button {
-                            library.openLocalFolders()
-                            dismiss()
-                        } label: {
-                            Label("Open Local Folders", systemImage: "iphone")
-                        }
-                        .disabled(library.localPairs.isEmpty)
-                    }
-                } footer: {
-                    Text(library.isLocalRoot
-                         ? "You're looking at the copies kept on this iPhone. What you change here — tags, Favorites, edits, new downloads, deletions, Not Her — goes to the drive when you reopen it and choose Retrieve from Local Folder (or Sync to Local Folder) on the folder."
-                         : "A folder kept here can be opened with no drive plugged in. To add one, long-press a folder on the drive and choose Sync to Local Folder.")
-                }
                 Section {
                     if library.localPairs.isEmpty {
                         Text("No folders yet.").foregroundStyle(.secondary)
@@ -421,79 +449,158 @@ struct LocalFoldersView: View {
                     ForEach(library.localPairs) { pair in
                         row(pair)
                     }
-                    if library.localPairs.count > 1 {
+                } header: {
+                    Text("On This iPhone")
+                } footer: {
+                    Text(library.keptDriveConnected
+                         ? "Sync Now brings a folder and its copy on the drive into step, both ways: new files, edits, moves, renames, deletions, tags and the rest. It only runs when you press it. Nothing is removed — from the drive or from this iPhone — without being shown to you first."
+                         : "The drive isn't connected. Plug it in and each folder gets its Sync Now button. What you change here meanwhile waits, and goes to the drive at the next sync.")
+                }
+                if library.localPairs.count > 1 {
+                    Section {
+                        Button {
+                            sync(library.localPairs)
+                        } label: {
+                            Label("Sync All Now", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(!library.keptDriveConnected || busy)
                         Button(role: .destructive) {
                             desync = DesyncRequest(pairs: library.localPairs)
                         } label: {
                             Label("De-sync All…", systemImage: "iphone.slash")
                         }
-                    }
-                } header: {
-                    Text("On This iPhone")
-                } footer: {
-                    if !library.localPairs.isEmpty {
+                        .disabled(busy)
+                    } footer: {
                         Text("De-sync deletes a folder's copy on this iPhone and stops syncing it. The drive's folder is never touched.")
                     }
+                }
+                Section {
+                    if library.isLocalRoot {
+                        Button {
+                            closing = true
+                            if library.reopenDrive() { dismiss() } else { closing = false }
+                        } label: {
+                            Label("Reopen the Drive", systemImage: "externaldrive")
+                        }
+                        .disabled(!library.hasDriveBookmark || busy)
+                    } else {
+                        Button {
+                            closing = true
+                            library.openLocalFolders()
+                            dismiss()
+                        } label: {
+                            Label("Open Local Folders", systemImage: "iphone")
+                        }
+                        .disabled(library.localPairs.isEmpty || busy)     // (a sync needs the drive to stay open)
+                    }
+                } footer: {
+                    Text(library.isLocalRoot
+                         ? "You're looking at the copies kept on this iPhone. What you change here — tags, Favorites, edits, new downloads, deletions, Not Her — goes to the drive when you press Sync Now."
+                         : "A folder kept here can be opened with no drive plugged in. To add one, long-press a folder on the drive and choose Sync to Local Folder.")
                 }
             }
             .navigationTitle("Local Folders")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button("Done") {
+                        closing = true
+                        dismiss()
+                    }
                 }
             }
         }
         .localSyncPrompt($plan)
         .desyncPrompt($desync)
         .presentationDetents([.medium, .large])
-        .onAppear { library.refreshLocalPairs() }
+        .onAppear {
+            closing = false
+            library.refreshLocalPairs()
+            library.localFoldersSheetOpen = true
+            take()
+        }
+        .onDisappear { library.localFoldersSheetOpen = false }     // (the folder screen behind takes over a waiting review)
+        // A sync waiting for its review is shown here while this sheet is in front (the folder screen behind
+        // can't put one up over it).
+        .onChange(of: library.localSyncPending?.id) { _, _ in take() }
+        .onChange(of: library.localSyncNudge) { _, _ in take() }
+        .task(id: "\(library.localPairs.map(\.id).joined())|\(library.localStandingAsked)|\(library.rootURL?.path ?? "")|\(library.waitingForDrive)") {
+            await library.refreshLocalStanding(library.localPairs)
+        }
+        .task { await library.watchKeptDrive() }       // each row's Sync Now comes and goes with the drive
+    }
+
+    private func take() {
+        guard !closing, library.localFoldersSheetOpen, plan == nil, let waiting = library.localSyncPending else { return }
+        library.localSyncPending = nil
+        plan = waiting
     }
 
     private func when(_ stamp: Double) -> String {
         stamp > 0 ? Date(timeIntervalSince1970: stamp).formatted(date: .abbreviated, time: .shortened) : "never"
     }
 
-    private func driveFolder(of pair: LocalSync.Pair) -> URL? {
-        guard driveIsOpen, let root = library.rootURL else { return nil }
-        return root.appendingPathComponent(pair.relative, isDirectory: true)
-    }
-
     private func row(_ pair: LocalSync.Pair) -> some View {
-        let folder = driveFolder(of: pair)
-        var detail = "\(pair.files) file\(pair.files == 1 ? "" : "s") · \(pair.bytes.sizeString) · synced \(when(pair.lastSync))"
-        if pair.lastRetrieve > pair.lastSync { detail += " · retrieved \(when(pair.lastRetrieve))" }
-        let line = detail
-        return HStack(alignment: .center, spacing: 12) {
-            Image(systemName: "folder.fill").foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(pair.name).font(.subheadline.weight(.semibold))
-                Text(pair.relative).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                Text(line).font(.caption2).foregroundStyle(.secondary)
+        let standing = library.localStanding[pair.id]
+        let running = library.localSyncRunning == pair.id
+        // What it takes here: measured from the files. Not yet measured → the last figure written down; a copy
+        // that can't be read → "size unknown" (never a made-up 0).
+        let size: String = {
+            if let standing {
+                guard let files = standing.files, let bytes = standing.bytes else { return "size unknown" }
+                return "\(files) file\(files == 1 ? "" : "s") · \(bytes.sizeString) on this iPhone"
             }
-            Spacer(minLength: 0)
-            Menu {
-                if let folder {
-                    Button {
-                        library.startLocalSync(of: folder, mode: .both) { plan = $0 }
-                    } label: {
-                        Label("Sync to Local Folder", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    Button {
-                        library.startLocalSync(of: folder, mode: .retrieve) { plan = $0 }
-                    } label: {
-                        Label("Retrieve from Local Folder", systemImage: "arrow.up.doc")
-                    }
+            return "\(pair.files) file\(pair.files == 1 ? "" : "s") · \(pair.bytes.sizeString)"
+        }()
+        let canSync = library.keptDriveConnected && !busy
+            && (library.isLocalRoot || pair.driveName == library.rootURL?.lastPathComponent)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "folder.fill").foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pair.name).font(.subheadline.weight(.semibold))
+                    Text(pair.relative).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(size + " · synced " + when(pair.lastSync)).font(.caption2).foregroundStyle(.secondary)
                 }
-                Button(role: .destructive) {
-                    desync = DesyncRequest(pairs: [pair])
+                Spacer(minLength: 0)
+                Menu {
+                    Button(role: .destructive) {
+                        desync = DesyncRequest(pairs: [pair])
+                    } label: {
+                        Label("De-sync from This iPhone…", systemImage: "iphone.slash")
+                    }
                 } label: {
-                    Label("De-sync from This iPhone…", systemImage: "iphone.slash")
+                    Image(systemName: "ellipsis.circle").font(.title3)
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.title3)
+                .disabled(busy)
+            }
+            HStack(spacing: 8) {
+                if running {
+                    ProgressView(value: min(1, max(0, library.localSyncFraction)))
+                    Text("\(Int((library.localSyncFraction * 100).rounded())) %").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                } else {
+                    if let standing {
+                        Label(library.keptDriveConnected ? standing.words : standing.words + " · drive not connected",
+                              systemImage: library.keptDriveConnected ? standing.symbol : "externaldrive.badge.xmark")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().controlSize(.mini)
+                        Text("Checking…").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if canSync {
+                        Button {
+                            sync([pair])
+                        } label: {
+                            Text("Sync Now").font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .accessibilityLabel("Sync \(pair.name) now")
+                    }
+                }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
     }
 }

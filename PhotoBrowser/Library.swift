@@ -180,7 +180,7 @@ final class Library {
     /// finished download re-scan the whole drive. Omit it for genuinely global events.
     func contentDidChange(under folder: URL? = nil) {
         guard let folder else {
-            scheduleLocalAutoSync()
+            keptFoldersMayHaveChanged()     // (what the kept folders' rows say is worked out again — nothing is synced)
             changeToken += 1
             ViewerPageCache.shared.clear()   // pages are path-keyed; an in-place edit must not re-show old pixels
             noteIndexChangeAnywhere()
@@ -196,7 +196,7 @@ final class Library {
     /// `contentDidChange(under:)` for several folders at once: one reload, each subtree evicted.
     func contentDidChange(underFolders folders: [URL]) {
         guard !folders.isEmpty else { return }
-        noteLocalPairsTouched(folders)       // a folder kept on the iPhone too: its local copy follows shortly
+        noteLocalPairsTouched(folders)       // a folder kept on the iPhone too: its row says so (nothing is synced)
         changeToken += 1
         ViewerPageCache.shared.clear()   // pages are path-keyed; an in-place edit must not re-show old pixels
         for folder in Set(folders) {
@@ -656,13 +656,32 @@ final class Library {
     /// The folders kept on the iPhone as well as on the drive (`LocalSync.swift`) — read once at launch
     /// (a few small files in the app's own container), refreshed after every sync.
     var localPairs: [LocalSync.Pair] = LocalSync.pairs()
-    /// A sync that started by itself (`autoSyncLocalPairs`) and found things it would take off the drive: it
-    /// waits here to be shown and agreed to — `FolderView` puts up the review. Nothing leaves the drive unasked.
+    /// A Sync Now whose folder would lose something — off the drive or off this iPhone: its plan waits here to
+    /// be shown and agreed to (the screen in front puts up the review). Nothing leaves either side unasked.
     var localSyncPending: LocalSync.Plan?
-    @ObservationIgnored var localAutoSyncRunning = false
-    @ObservationIgnored var localAutoSyncTask: Task<Void, Never>?
-    @ObservationIgnored var localAutoSyncEnded = 0.0                    // when the last run by itself finished
-    @ObservationIgnored var localAutoAsked: [String: Set<String>] = [:] // pair → removals already put to the person
+    /// The kept folder being synced right now (its id), and how far its copying has got — for its row and bar.
+    var localSyncRunning: String?
+    var localSyncFraction = 0.0
+    /// Where each kept folder stands (`LocalSync.Standing`), by its id — worked out when a row or a bar asks
+    /// (`refreshLocalStanding`), dropped whenever something may have changed (`keptFoldersMayHaveChanged`).
+    var localStanding: [String: LocalSync.Standing] = [:]
+    var localStandingAsked = 0                                          // bumped to have them worked out again
+    /// The drive the kept folders belong to can be reached right now (`refreshKeptDriveConnected`).
+    var keptDriveConnected = false
+    /// The Local Folders sheet is in front: it shows a waiting review itself (the folder screen behind can't).
+    var localFoldersSheetOpen = false
+    /// A Sync Now is under way — from the press until its last folder is done and every review answered. One at
+    /// a time: the buttons stand down while it is set.
+    var localSyncBusy = false
+    var localSyncNudge = 0                                              // bumped to have a waiting review shown
+    @ObservationIgnored var localSyncComparing = false                  // the two sides of a folder are being compared
+    @ObservationIgnored var localSyncAsking: UUID?                      // the plan a screen is putting to the person now
+    @ObservationIgnored var localStandingTask: Task<Void, Never>?       // the next looking-again, a moment after the last change
+    @ObservationIgnored var localStandingWork: Task<Void, Never>?       // the standing being worked out (one at a time)
+    @ObservationIgnored var localStandingStamp: [String: String] = [:]  // pair → the asking its standing answers
+    @ObservationIgnored var localSyncReturnPath: [URL] = []             // where, among the iPhone's copies, Sync Now was pressed
+    @ObservationIgnored var localSyncQueue: [LocalSync.Pair] = []       // folders still waiting for this Sync Now
+    @ObservationIgnored var localSyncReturnsToLocal = false             // Sync Now was pressed among the iPhone's copies
     @ObservationIgnored let refusalPeople = RefusalPeopleCache()
     /// Shared with Photo Browser for Mac through the drive (see `SharedTags`): what the store and each drive's
     /// shared tag file agreed on at the last sync, by the file's id.

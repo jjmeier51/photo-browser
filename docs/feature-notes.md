@@ -8588,6 +8588,163 @@ paths are forgotten with the copy (`forgetMetadata`); the drive's own are untouc
 steps back out of it (`path`). The deletion is final, not via Recently Deleted: a de-sync is for freeing the space.
 `keptPair(for:)` finds the pair from either root's path.
 
+### 13.2f Sync Now — a true two-way sync, one button a folder, never automatic (Dec 30)
+
+**What was asked.** "Do deep research on how the offline sync can be improved… I want it to be a true seamless sync.
+I don't want it to be automatic though, I want there to be a button that says Sync Now when the SSD is plugged in for
+each folder. Make it a true two way sync. Also, some of the offline folders are showing as taking up 0kb on the device
+even though they are actually taking up lots of space."
+
+The research is `docs/local-sync-research.md` (how Unison, rclone bisync, Syncthing, Dropbox and others reconcile two
+sides; what iOS allows with an external drive; how a manual sync should be presented; thirteen checks for a real
+iPhone). What follows is what it led to. **Where this section and §13.2b–§13.2d disagree, this one is the app.**
+
+#### The 0 KB folders — and that the sync had stopped syncing
+
+One fault, seen from two sides. `LocalSync.scan` walked with `FileManager.enumerator(at:)` and kept an item only when
+its path *string* began with the folder's. An iPhone spells the app's container both `/var/mobile/…` and
+`/private/var/mobile/…`, and the enumerator's items needn't be spelled the way the folder's URL was — then no path
+began with the folder's, every file was left out, and a full local copy scanned as **empty**. An empty copy is
+treated (rightly) as "never synced", so from the *second* sync of a folder on: the record of the last sync was
+ignored, the plan was "copy everything from the drive", every copy was refused (the file is there), the folder's
+stored figures were recomputed from the empty list — **0 files, 0 KB** — and the manifest was rewritten empty.
+Nothing changed on the iPhone reached the drive. The Local Folders list showed that stored figure; it never measured.
+
+- `scan` / `scanSpelled` now **build each path from the names walked through** (`contentsOfDirectory`, folder by
+  folder) — nothing compares path strings — and still throw when any part can't be read.
+- A folder's size is **measured from its files** (`LocalSync.measure`: `totalFileAllocatedSize`, the space really
+  taken) whenever its row or bar is on screen (`Standing`) and after every sync; a copy that can't be read says
+  "size unknown", never 0.
+- Folders caught by the bug have an empty manifest. Their next Sync Now is a first meeting: what either side has, both
+  get; **nothing is removed** (a file deleted on the iPhone meanwhile comes back from the drive — the safe direction);
+  files both have are recognised as the same (below) and nothing is copied twice.
+
+This is a diagnosis from the code and Apple's documentation that fits what was seen ("some folders": one synced once
+still showed its size). It has not been watched happening on a device.
+
+#### The rules, the same both ways (`LocalSync.plan`)
+
+| this iPhone | the drive | what Sync Now does |
+|---|---|---|
+| new | — | copies it to the drive |
+| — | new | copies it to this iPhone |
+| changed | as it was | replaces the drive's — its older version to the drive's Recently Deleted, **shown first** |
+| as it was | changed | replaces this iPhone's — its older version to the iPhone's Recently Deleted (it used to be erased) |
+| changed | changed | the same bytes → nothing; a downloader's record → joined; else **both kept** ("name (local copy)") |
+| deleted | as it was | to the drive's Recently Deleted, **shown first** |
+| as it was | deleted | to this iPhone's Recently Deleted, **shown first** (it used to go with only a count) |
+| deleted | changed | the change wins: it comes back |
+| changed | deleted | the change wins: it goes back (**it used to be deleted here** — "the drive decides", §13.2d) |
+| moved / renamed | as it was | moved the same way there, and the other way round |
+
+**A deletion only ever travels to a file the other side left exactly as it was.** That is the rule every careful
+synchronizer shares (Unison stops and asks, rclone bisync keeps the changed file, Syncthing keeps it as a conflict
+copy), and it closed a real hole: a replace whose copy failed left "edited here, gone from the drive", which the old
+rule answered by deleting the edit.
+
+- **The same file under two times isn't a conflict** (`identicalPairs`, `sameContent`): files of one name and size
+  whose times differ are read — whole up to 48 MB, three 4 MB samples beyond — and when they are the same bytes only
+  this side's time is set to the drive's (`retimes`). Saying "the same" never removes or replaces anything.
+- **A folder renamed or moved is one move** (`foldFolderMoves`): when every file under a folder that is gone on one
+  side was matched as a move to the same place under one new folder, the folder itself is renamed on the other side —
+  its subfolders and notes with it, and no emptied folder left to be asked about (on the drive that husk had held a
+  rename up at the review).
+- A folder deleted on one side goes as one item only if nothing inside changed on the other; otherwise its files
+  decide one by one, and a folder the run leaves empty here is simply taken away (`localHusks`, `holdsNoFiles`).
+- **Names**: paths are kept precomposed (NFC) with each side's own stored spelling beside them (`scanSpelled`,
+  `actual`) and every file operation uses the side's own — Swift already calls "é" either way the same String, but the
+  *bytes* handed to the file system were whichever side's were in hand. A new name the drive already has in other
+  capitals is set aside and said (`setAsideCaseClashes`, only when the drive doesn't tell capitals apart); a rename
+  that changes only capitals goes by way of a third name (`move`).
+
+#### What keeps it safe
+
+- **Everything that would be removed is shown first — from either side** (`LocalSyncReview`): from the drive, older
+  versions on the drive, and now from this iPhone too, each with its reason and a tick. Only ticked items go, only to
+  that side's Recently Deleted. `performLocalSync(_:removing:removingHere:)` has no defaults that remove.
+- **Most of a folder about to go is said, and nothing starts ticked** (`alarm`): when more than half the files the
+  two sides agreed on (and at least ten) would leave one side — what a drive that came up without its files, or a
+  folder emptied by accident, looks like (rclone bisync's `--max-delete` is 50 % for the same reason).
+- **A drive that stops answering is never read as "deleted"** (`driveAnswers`, `Outcome.lostDrive`): the drive's
+  folder is asked for before anything is taken as gone, and a drive lost mid-run ends the run with *nothing* written
+  down as agreed — the next Sync Now looks at the two sides as they are and carries on. (The old code checked
+  `fileExists` after trashing: on a pulled drive every file "was gone".)
+- **Stopping anywhere is safe.** Moves first, then what leaves (only ever into a Recently Deleted), then copies (each
+  under a hidden name until whole). A cut-off copy left behind is swept at the start of a later run (`sweep`: older
+  than an hour by when it was made). The manifest is written last, only for what succeeded, and the one before is
+  kept (`manifest-before.json`).
+- Every copy is checked for size and given both dates — modification first, then creation (a copy between volumes
+  carries only the first, and setting it drags the second back).
+- Free space is checked on both sides before anything starts. The screen stays awake while a sync runs.
+
+#### The engine can be run
+
+`LocalSync.execute(plan, removing:, removingHere:, signal:, hooks:)` is the whole of the file work with no app in it:
+the app hands it four hooks (`trashOnDrive` → `trashItems`, `moved` → `itemMoved`, `trashedHere` → `recordTrashed`,
+progress). So it was compiled with a Swift 6.2 toolchain on Linux, with stand-ins for the app's own types, and **run
+against real folders: 56 checks** — the first sync and the one after it (the 0 KB ground), both directions in one
+press, edits, conflicts, identical files, every delete case, moves, folder renames on each side, a folder deleted
+while it gained files on the other, the alarm, the cable pulled mid-run, Stop, a lost record, accented names spelled
+two ways, capitals, cut-off copies — and **240 rounds of random adds, edits, deletes, moves and folder renames on
+both sides**, each of which must end with the two sides identical, nothing left to do, no failed step, and nothing
+added or edited lost. Change a rule in `plan` only against that: the harness is in the repository —
+`SWIFTC=/path/to/swiftc sh docs/local-sync-tests/run.sh` (`Stubs.swift`, `Tests.swift`; not part of the app).
+
+**What that does not cover**: anything iOS-specific (the two spellings of the container, a drive that doesn't tell
+capitals apart, exFAT, a real cable), the app's side of a run (`performLocalSync`: the notes, the records, the
+caches), and every screen — those are type-checked against stand-ins and read, never run.
+
+#### The screens — one verb
+
+- **Sync Now, per folder, when its drive is connected.** In Local Folders each row has its own button, the folder's
+  measured size and a line saying where it stands, with a mark that isn't only a colour (`LocalSync.Standing`:
+  "In step" · "3 to the drive · 1 to this iPhone" · "2 to review" · "4 changes here waiting for the drive" ·
+  "can't be read"). At the foot of a kept folder's own screen — on the drive or among the iPhone's copies — the
+  same line and button (`KeptFolderBar`); at the top of the iPhone's copies it is Sync All Now. A kept folder's
+  long-press and ⋯ menus say Sync Now too. Sync to Local Folder remains for a folder not kept yet.
+- **Nothing syncs by itself.** "Also Sync by Itself" is gone, with `autoSyncLocalPairs` and its schedule. What still
+  happens unasked is read-only: when a row or bar is on screen, or the app comes forward, where each folder stands
+  is worked out again (`keptFoldersMayHaveChanged`, `refreshLocalStanding`, off the main actor) so the line under
+  the button is true.
+- **No question when nothing is removed** — pressing the button was the asking. The sync runs, shows how far it has
+  got in the row and the bar, and says what it did. (The first time a folder is kept there is one question: what it
+  will take on the iPhone.) Only a run that would remove something stops for the review.
+- **Retrieve from Local Folder is no longer offered** (Sync Now does both directions); `Mode.retrieve` is still in
+  the engine.
+- Several folders (`Sync All Now`): one after another; one that needs its review waits for the answer and the next
+  follows (`localSyncQueue`, `advanceLocalSyncQueue`, `localSyncAnswered`). Pressed among the iPhone's copies, the
+  drive is opened for the run and the copies shown again afterwards, in the folder it was pressed in
+  (`localSyncReturnsToLocal`, `localSyncReturnPath`).
+- **One sync at a time** (`Library.localSyncBusy`: from the press until the last folder is done and every review
+  answered). The buttons stand down while it is set, the bar says "Comparing with the drive…", De-sync and
+  switching between the drive and the iPhone's copies wait. A plan that needs asking goes to `localSyncPending` and
+  is shown by **the screen in front** (`FolderView.takeWaitingSync` — the top of the stack, looked at again whenever
+  the plan, the stack or the Local Folders sheet changes; that sheet shows it itself while it is up). Busy with
+  nothing behind it (a question that vanished with its screen) lets go by itself (`releaseLocalSyncIfIdle`).
+- **The drive is looked for** every four seconds while a bar or the list is on screen (`watchKeptDrive`: the bookmark
+  resolved and one `stat`, off the main actor) — iOS says nothing when a drive is plugged in — so the button appears
+  when it can be used. Where a folder stands is worked out one folder at a time whoever asks (`localStandingWork`),
+  and a row keeps what it said until the new answer is in.
+- A folder kept for the first time is written down **before** its first file is copied, with an empty record: a first
+  sync cut short leaves a row (finish it with Sync Now, or De-sync it), not gigabytes nothing knows about.
+- Should something else be opened while a sync's files are going, nothing is taken off the drive from then on
+  (`trashForSync` checks the open root — `trashItems` works on whatever is open), and the notes and the record are
+  left for the next Sync Now.
+
+#### Known limits
+
+- A move is matched by size and time (and name when several share them), not by reading the files; a match must be
+  the only one of its kind or it stays a copy plus a reviewed removal.
+- A file whose time alone changed on one side (same size) is copied again without being read — safe, but an exFAT
+  drive whose times all shifted by an hour would re-copy what it holds.
+- There is no "last sync" page to reopen: what a run did is said once.
+- A row's line counts files only: a folder whose only changes are tags, Favorites or captions reads "In step" until
+  Sync Now carries them.
+- Was read line by line and type-checked against stand-ins by a second pass, which found — and this fixed — a second
+  Sync Now starting during a compare, a review lost when the root changed under its sheet, a row left on
+  "Checking…", the drive's arrival going unnoticed among the iPhone's copies, and moves re-keyed one at a time.
+- A long sync wants the app left open: whether iOS lets an external drive be read in the background isn't documented.
+
 ### 13.3a Nothing leaves the drive without being shown first (Dec 6, later the same day)
 
 **Asked for:** "before EVER deleting something from the SSD when sync'ing, confirm with the user first. Show them

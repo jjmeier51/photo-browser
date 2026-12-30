@@ -513,45 +513,50 @@ actions the app makes no network calls.
   instrument on `FolderView`, image decoding while scrolling, Dynamic Type, Undo in the toast). **Liquid Glass
   (§14.5)**: floating controls use `glassSurface` / `glassOverMedia` / `GlassGroup` / `translucentSheet`
   (`Glass.swift` — the system's glass on iOS 26, the old material before); not on grid tiles (hundreds of passes).
-- **Local Folders — Sync to Local Folder / Retrieve from Local Folder** (`LocalSync.swift`, `LocalSyncView.swift`,
-  `docs/feature-notes.md` §13; **never compiled or run**) — a folder of the drive kept on the iPhone too:
+- **Local Folders — folders of the drive kept on the iPhone, and Sync Now** (`LocalSync.swift`, `LocalSyncView.swift`,
+  `docs/feature-notes.md` §13 — **§13.2f is the current design**; research in `docs/local-sync-research.md`).
   `Documents/Local Folders` is a second root the app opens exactly as it opens the SSD (`Library.openLocalFolders` /
   `reopenDrive`, `isLocalRoot`), a pair's folder sitting there under its drive-relative path. Per pair
-  (`Local Folders/.Photo Browser Sync/<id>/`): `manifest.json` + `base-local.json` / `base-drive.json` = both sides
-  **as they last agreed**; a change is what differs from that (`LocalSync.plan`). Retrieve = local changes → drive
-  (deletions and replaced versions only ever through `trashItems`; copies through `DriveWriter`); Sync = a Retrieve
-  first, then the local copy made to match. Metadata: `makeMetadataSnapshot(root: folder)` of each side merged three
-  ways as JSON (`LocalSync.merged`, mine wins) and put back by `replaceMetadata` — **its list of stores mirrors
-  `restoreMetadata`: a new path-keyed store goes in both** — then `syncDriveTags()` carries it into the Mac's shared
-  files. `refusals.json` / `folder-info.json` are merged file to file (`mergeRootRecord`). **A Not Her decided
-  locally reaches her other copies on the drive at the sync that carries it** (`newRefusals` → `Refusals.copies`
-  among the drive's files carrying her tag): her tag comes off each, and one in another of her folders is listed in
-  the review to be removed (`LocalSync.adding`, a `Removal` with `outside`) — the same as `Library.notHer` does on
-  the drive, keep the two alike. Covers, item thumbnails
-  and "Videos at the Top" go by their stamps (`syncChosenPictures`). Thumbnails need no copying (the cache key is
-  parent + name + mtime + size — keep a copy's dates). **Nothing is removed from the drive without being shown and agreed to (§13.3a)**:
-  a plan with removals goes to `LocalSyncReview` — every item listed with its reason (`LocalSync.explain`), each with
-  a tick — and `performLocalSync(_:removing:)` trashes only the paths it is handed (no default; `[]` from any caller
-  that hasn't shown the sheet). Never add a path to the drive's Recently Deleted from a sync any other way.
-  **Sync is a button now (§13.2c)**: ⟳ in a kept folder's toolbar / Local Folders ▸ Sync All Now →
-  `Library.syncLocalNow`; running by itself is off by default (`localAutoSyncChosen`). **Moves are moves**
-  (`LocalSync.matchMoves` → `driveMoves` / `localMoves`, done first): a photo moved into a new subfolder is moved on
-  the drive, never copied + offered for removal.
-  **Pairs can keep in step by themselves** (§13.2b, when switched on; `autoSyncLocalPairs`, `scheduleLocalAutoSync`: app to the front,
-  a change under a kept folder, a tag edit; switch in Local Folders): a run with removals is never done — its plan
-  waits in `localSyncPending` for the review; asks made during a run are dropped, and nothing hooks the end of
-  `syncDriveTags` (it would loop). "Videos at the Top" is also in a folder's long-press menu.
-  **A true sync (§13.2d)**: in a Sync what the drive no longer has (deleted, or moved out of the folder) goes from the
-  local copy too — even if edited there since (`localDeletesEdited`) — and folders it leaves empty with it
-  (`removeEmptied`); never `removeItem`: into the local root's own Recently Deleted (`LocalSync.trash`,
-  `toRecentlyDeleted` → `recordTrashed`). Retrieve never sends back what the drive no longer has.
-  **De-sync (§13.2e)**: a kept folder's menus / Local Folders ▸ De-sync from This iPhone… / De-sync All… →
-  `DesyncSheet` (checks `LocalSync.unsent` first, offers Sync First) → `Library.desync`: the iPhone's copy deleted,
-  the drive never touched.
-  **Keep the guards**: a scan that fails stops the run, a
-  vanished local copy means "no base" (never "all deleted"), nothing leaves the drive except via Recently Deleted,
-  a failed step keeps its old manifest entry. `rekeyRootIfRemounted` remembers the last path per root
-  (`LocalSync.rootID`).
+  (`Local Folders/.Photo Browser Sync/<id>/`): `manifest.json` (+ `manifest-before.json`) and `base-local.json` /
+  `base-drive.json` = both sides **as they last agreed**; a change is what differs from that.
+  **One command, Sync Now — both ways, per folder, only when its button is pressed. Nothing syncs by itself** (the
+  owner's word, twice: don't bring back a schedule or a switch; what runs unasked is read-only — `Standing`,
+  `refreshLocalStanding`, so each row's line is true). The button is in each Local Folders row, in `KeptFolderBar` at
+  the foot of a kept folder's screen, and in its menus; several folders go one after another (`syncLocalNow` →
+  `advanceLocalSyncQueue`, a review answered → `localSyncAnswered`). **One sync at a time** (`localSyncBusy`, press →
+  last answer; every path out of `syncLocalNow` / `startLocalSync` clears it); a plan to ask about goes to
+  `localSyncPending` and is shown by the screen in front (`FolderView.takeWaitingSync`, or the Local Folders sheet).
+  **The rules are one table, the same both ways (`LocalSync.plan`)**: new → copied across; edited → replaces the other
+  side's (older version to *that side's* Recently Deleted); changed on both → both kept, unless they are the same bytes
+  (`identicalPairs` → `retimes`); **a deletion only ever travels to a file the other side left exactly as it was** —
+  delete vs. edit keeps the edit; moves are moves (`matchMoves`), a renamed folder is one rename (`foldFolderMoves`).
+  **The file work is `LocalSync.execute(plan, removing:, removingHere:, signal:, hooks:)` — no app in it — and it is
+  run**: compiled with Swift on Linux against real folders, 56 checks incl. 240 rounds of random changes to both sides
+  that must end identical with nothing added or edited lost. **Change a rule in `plan` / `execute` only against
+  that** (`sh docs/local-sync-tests/run.sh`, with `SWIFTC` set — the engine with stand-ins, no Xcode needed). The app's side
+  (`performLocalSync`) adds the drive's Recently Deleted (`trashForSync` → `trashItems`), the notes, the records.
+  **Nothing is removed from the drive — or from this iPhone — without being shown and agreed to (§13.3a, §13.2f)**:
+  a plan that `needsReview` goes to `LocalSyncReview` — every item with its reason (`explain`, `explainLocal`), each
+  with a tick — and `performLocalSync(_:removing:removingHere:)` removes only what it is handed (no defaults; `[]`
+  from any caller that hasn't shown the sheet). More than half a folder leaving one side → `alarm`: said first,
+  nothing ticked. A run that removes nothing asks nothing.
+  **Keep the guards**: `scan` builds paths **from names, never by comparing path strings** (the container is spelled
+  `/var/…` and `/private/var/…`: a prefix test made a full copy scan as empty — that was "0 KB", and the sync not
+  syncing); a scan that fails stops the run; a vanished local copy means "no base" (never "all deleted");
+  `driveAnswers` before anything is taken as gone, `Outcome.lostDrive` writes nothing down; nothing leaves either
+  side except via its Recently Deleted; a failed step keeps its old manifest entry; sizes on screen are **measured**
+  (`LocalSync.measure`), unknown ≠ 0; file operations use each side's own spelling of a name (`actual`).
+  Metadata: `makeMetadataSnapshot(root: folder)` of each side merged three ways as JSON (`LocalSync.merged`, mine
+  wins) and put back by `replaceMetadata` — **its list of stores mirrors `restoreMetadata`: a new path-keyed store
+  goes in both** — then `syncDriveTags()` carries it into the Mac's shared files. `refusals.json` / `folder-info.json`
+  are merged file to file (`mergeRootRecord`). **A Not Her decided locally reaches her other copies on the drive at
+  the sync that carries it** (`newRefusals` → `Refusals.copies`): her tag comes off each, and one in another of her
+  folders is listed in the review (`LocalSync.adding`, a `Removal` with `outside`) — the same as `Library.notHer`
+  does on the drive, keep the two alike. Covers, item thumbnails and "Videos at the Top" go by their stamps
+  (`syncChosenPictures`). Thumbnails need no copying (the cache key is parent + name + mtime + size — a copy keeps
+  both dates). **De-sync (§13.2e)**: `DesyncSheet` (checks `LocalSync.unsent`, offers Sync First) → `Library.desync`:
+  the iPhone's copy deleted, the drive never touched. `rekeyRootIfRemounted` remembers the last path per root
+  (`LocalSync.rootID`). **The app side and the screens have never been compiled or run on an iPhone.**
 - **Christmas in the photo editor** (`docs/photo-editor-capabilities.md` §14a) — 50 stickers and 30 frames, drawn as
   vector shapes: `PhotoBrowser/ChristmasArt.swift` is **generated by `python3 mac/christmas_art.py --swift`** (drawings
   in `mac/christmas_art.py`, Swift drawing code in `mac/christmas_art.swift.in`) — never edit it by hand; the Python

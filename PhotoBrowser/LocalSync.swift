@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// **Sync to Local Folder / Retrieve from Local Folder** — a folder of the drive kept on the iPhone itself, so
+/// **Local Folders and Sync Now** — a folder of the drive kept on the iPhone itself, so
 /// it can be looked through, tagged, favorited, edited, added to and cleaned up with no SSD plugged in, and the
 /// two brought back into step afterwards.
 ///
@@ -22,41 +22,50 @@ import UIKit
 /// A change is whatever differs from that on one side. Without it "missing here" couldn't be told from
 /// "new there", and a deletion could never travel.
 ///
-/// **Retrieve** (local → drive) applies only what changed locally: new folders and files are copied to the
-/// drive; a photo edited locally replaces the drive's (whose old version goes to the drive's Recently Deleted
-/// first); a file deleted locally goes to the drive's Recently Deleted — never straight to nothing; a file
-/// changed on *both* sides is kept twice (this side's as "name (local copy)"). Then the metadata: what changed
-/// locally since the last agreement is laid over the drive's (`merged`, a three-way merge of the snapshots as
-/// JSON — the local word wins where both changed), and the drive's own records the app keeps no copy of
-/// (`refusals.json` — Not Her — and `folder-info.json`) are merged the same way. The app's ordinary sync with
-/// the drive (`syncDriveTags`) then writes tags, labels, covers, birthdays and folder options into the files
-/// Photo Browser for Mac reads — which is how a favorite or a "not her" decided on the phone, offline, reaches
-/// the Mac. A "not her" also reaches the *other copies* of that picture on the drive, as it would have had it
-/// been decided there (`newRefusals`, `adding`): her tag comes off each one that carries it, and a copy sitting
-/// in another of her folders is listed for removal with the rest.
+/// **Sync Now** — the one command, both ways, and only ever when its button is pressed (nothing here runs by
+/// itself: the owner's choice). The two sides are compared with what they last agreed on and the same rules
+/// are applied in both directions (`plan`): what is new on either side goes to the other; an edit replaces the
+/// other side's older version; a move or a rename — of a file or of a whole folder — is done as a move; a file
+/// changed on *both* sides is kept twice (this side's as "name (local copy)"); and **a deletion only ever
+/// travels to a file the other side left exactly as it was** — delete it here and edit it there (or the other
+/// way round), and the edit is what survives, on both. Then the notes: what changed on each side since the
+/// last agreement is laid over the other's (`merged`, a three-way merge of the snapshots as JSON — the local
+/// word wins where both changed), and the drive's own records the app keeps no copy of (`refusals.json` — Not
+/// Her — and `folder-info.json`) are merged the same way. The app's ordinary sync with the drive
+/// (`syncDriveTags`) then writes tags, labels, covers, birthdays and folder options into the files Photo
+/// Browser for Mac reads — which is how a favorite or a "not her" decided on the phone, offline, reaches the
+/// Mac. A "not her" also reaches the *other copies* of that picture on the drive, as it would have had it been
+/// decided there (`newRefusals`, `adding`).
 ///
-/// **Sync** does a Retrieve first — so nothing done locally is ever overwritten — and then makes the local copy
-/// match the drive: new and changed files come over, files deleted on the drive are removed locally, the
-/// drive's metadata changes are laid over the local side's.
+/// **The files are `execute`'s** — a function of the plan and a few hooks, with no app in it — so the whole of
+/// the file work can be run and checked away from the iPhone (it is: against real folders, and through
+/// hundreds of rounds of random changes to both sides, which must always end with the two the same and
+/// nothing new or edited lost). The app's side (`performLocalSync`) adds what only it can: the drive's Recently
+/// Deleted, the notes, the records, the caches.
 ///
 /// **Thumbnails** need no copying: a thumbnail is cached under parent folder + file name + modification time +
 /// size (`URL.thumbCacheID`), all of which a copy keeps — so the local copy shows the drive's cached
 /// thumbnails, and the other way round. (`Thumbnailer.duplicateThumbnails` covers the copies whose time
 /// drifted.) Capture dates and media specs are duplicated for the same reason.
 ///
-/// **Nothing is removed from the drive without being shown and agreed to.** A run that would take anything
-/// off the drive — a file deleted here, a folder, the older version of a file edited here — first shows
-/// `LocalSyncReview`: every such item, one row each, with the reason (`explain`: deleted here on a date, marked
-/// "Not Her", moved or renamed to another name, edited here…), each with a tick. Only the ticked ones go, and
-/// only to Recently Deleted; `performLocalSync(_:removing:)` removes nothing that isn't in the set it is
-/// handed, so there is no way to it that skips the sheet. What is left unticked stays on the drive and is
-/// asked about again next time.
+/// **Nothing is removed from the drive — or from this iPhone — without being shown and agreed to.** A run that
+/// would take anything off either side — a file deleted on the other, a folder, the older version of a file
+/// edited on the other — first shows `LocalSyncReview`: every such item, one row each, with the reason
+/// (`explain`, `explainLocal`), each with a tick. Only the ticked ones go, and only to that side's Recently
+/// Deleted; `performLocalSync(_:removing:removingHere:)` removes nothing that isn't in the sets it is handed,
+/// so there is no way to it that skips the sheet. What is left unticked stays and is asked about again next
+/// time. A run that would take **most of the folder** off one side says so first and starts with nothing ticked
+/// (`alarm`) — that is what a drive that came up without its files looks like. A run that removes nothing asks
+/// nothing: it just runs.
 ///
 /// **What is deliberately careful.** A side that can't be read in full stops the run before anything is
 /// changed (a half-listed folder would look like deletions). A pair whose local copy has vanished is treated
-/// as new, not as "everything was deleted". Nothing is ever replaced or removed on the drive except through
-/// Recently Deleted. An operation that fails keeps its place in the old manifest, so the next run tries again
-/// rather than misreading the leftover.
+/// as new, not as "everything was deleted". Nothing is ever replaced or removed on either side except through
+/// its Recently Deleted. The drive is asked whether it still answers before anything is taken as "gone" — on a
+/// pulled drive every file reads as missing — and a drive lost mid-run ends the run with nothing written down
+/// as agreed (`Outcome.lostDrive`). An operation that fails keeps its place in the old manifest, so the next
+/// run tries again rather than misreading the leftover; a run cut short anywhere is simply finished by the
+/// next one. Every copy is checked for size and given both its dates.
 ///
 /// **Not carried**: a chosen folder cover's *removal*, Messages archives, and the Access Kardashian state
 /// (kept by name, not by path). A folder renamed or moved **on the drive** after it was paired is no longer
@@ -69,9 +78,6 @@ nonisolated enum LocalSync {
     static let localRootID = "photoBrowser.localFolders"
     static let rootPathsKey = "photoBrowser.rootPathsByID"
     static let driveBookmarkKey = "photoBrowser.driveBookmark"
-    /// Whether pairs keep in step by themselves. A new key (Dec 10): syncing is now the person's to start — the Sync
-    /// button — so everyone begins with it off, whatever the old switch said.
-    static let autoKey = "photoBrowser.localAutoSyncChosen"
     /// Stores the snapshot merge leaves alone: image tables have their own, stamp-led sync (`syncChosenPictures`),
     /// Access Kardashian is kept by name, and the rest say when and where a snapshot was made.
     static let unmergedKeys = ["folderCovers", "itemThumbnails", "textMessageArchives", "accessKardashian",
@@ -177,7 +183,14 @@ nonisolated enum LocalSync {
         let dir = directory(of: id)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(manifest) else { return false }
-        return (try? data.write(to: dir.appendingPathComponent("manifest.json"), options: .atomic)) != nil
+        // The one before is kept beside it: what the two sides agreed on is the one thing that can't be had
+        // again from the files, and a record written wrong once (the empty ones of Dec 2026) is then not the end.
+        let file = dir.appendingPathComponent("manifest.json"), before = dir.appendingPathComponent("manifest-before.json")
+        if FileManager.default.fileExists(atPath: file.path) {
+            try? FileManager.default.removeItem(at: before)
+            try? FileManager.default.copyItem(at: file, to: before)
+        }
+        return (try? data.write(to: file, options: .atomic)) != nil
     }
 
     /// The metadata one side had when the two last agreed ("local" / "drive"); nil when there is none (a new
@@ -222,6 +235,58 @@ nonisolated enum LocalSync {
         return out
     }
 
+    /// Where a kept folder stands, for its row and its bar: what it takes on this iPhone (measured from the
+    /// files — nil when they can't be read, which is shown as "unknown", never as 0), and what Sync Now would do.
+    struct Standing: Sendable, Equatable {
+        /// `driveAway`: worked out from this iPhone's copy alone (the drive wasn't open to compare with).
+        enum State: Sendable { case inStep, waiting, review, driveAway, unreadable }
+        var state: State
+        var words: String
+        var files: Int?
+        var bytes: Int64?
+
+        var symbol: String {
+            switch state {
+            case .inStep: return "checkmark.circle.fill"
+            case .waiting: return "arrow.triangle.2.circlepath.circle.fill"
+            case .review: return "exclamationmark.circle.fill"
+            case .driveAway: return "iphone"
+            case .unreadable: return "questionmark.circle"
+            }
+        }
+    }
+
+    /// `Standing` for a pair. With `driveFolder` (the drive is open and is this pair's) the two sides are
+    /// compared exactly as Sync Now would compare them — nothing is changed; without it, the iPhone's copy alone
+    /// says what is waiting to go.
+    static func standing(of pair: Pair, driveFolder: URL?) -> Standing {
+        let size = measure(pair.localFolder)
+        guard let local = try? scan(pair.localFolder) else {
+            return Standing(state: .unreadable, words: "This iPhone's copy can't be read", files: size?.files, bytes: size?.bytes)
+        }
+        let base = manifest(of: pair.id)
+        guard let driveFolder else {
+            var new = 0, edited = 0, deleted = 0
+            for (rel, here) in local where !here.folder {
+                if let was = base[rel] { if !same(here, was) { edited += 1 } } else { new += 1 }
+            }
+            for (rel, was) in base where !was.folder && local[rel] == nil { deleted += 1 }
+            let waiting = new + edited + deleted
+            let words = waiting == 0 ? "Nothing here waiting for the drive"
+                : "\(waiting) change\(waiting == 1 ? "" : "s") here waiting for the drive"
+            return Standing(state: .driveAway, words: words, files: size?.files, bytes: size?.bytes)
+        }
+        guard let drive = try? scan(driveFolder) else {
+            return Standing(state: .unreadable, words: "The drive's folder can't be read", files: size?.files, bytes: size?.bytes)
+        }
+        let fresh = local.isEmpty
+        var p = plan(pair: pair, isNew: fresh, mode: .both, localFolder: pair.localFolder, driveFolder: driveFolder,
+                     base: fresh ? [:] : base, local: local, drive: drive)
+        p.removals = explain(p, trashedHere: [:], refused: [:])
+        let state: Standing.State = p.needsReview ? .review : (p.hasFileChanges ? .waiting : .inStep)
+        return Standing(state: state, words: p.standing, files: size?.files, bytes: size?.bytes)
+    }
+
     static func remove(_ pair: Pair, withFiles: Bool) {
         let fm = FileManager.default
         if withFiles { try? fm.removeItem(at: pair.localFolder) }
@@ -248,41 +313,104 @@ nonisolated enum LocalSync {
     /// Everything under `folder` by its path relative to it — hidden records (`.instagram.json`…) included,
     /// since they are the downloaders' memory. **Throws when any part can't be read**: a listing that stopped
     /// half-way must never be mistaken for files having been deleted.
+    ///
+    /// **Each path is built from the names walked through, never by cutting the folder's path off an item's.**
+    /// The first version walked with `FileManager.enumerator(at:)` and kept an item only when its path began
+    /// with the folder's. On an iPhone the same container is spelled two ways — `/var/mobile/…` and
+    /// `/private/var/mobile/…` — and the enumerator's items needn't be spelled the way the folder was: then not
+    /// one path began with the folder's, every file was left out, and a full local copy read as *empty*. An
+    /// empty local copy is treated as a folder never synced, so the second sync of a folder tried to copy all
+    /// of it again over itself, every copy was refused, and the folder was written down as holding 0 files and
+    /// 0 KB (Dec 30 — what "some folders show 0 KB" was). Names can't be spelled two ways.
     static func scan(_ folder: URL) throws -> [String: Stat] {
+        try scanSpelled(folder).stats
+    }
+
+    /// A copy's hidden temporary name (`DriveWriter.copyItem`) — a copy still going, or one cut off by a pulled
+    /// cable or a closed app and left behind, gigabytes of it perhaps.
+    static func isPartial(_ name: String) -> Bool { name.hasPrefix(".pbcopy_") }
+
+    /// `scan`, and — for the names a side stores in another Unicode form than the one paths are compared in —
+    /// how that side really spells them (`spelled`: compared path → stored path).
+    ///
+    /// **Paths are kept precomposed (NFC), and each side's own spelling beside them.** "é" can be stored as one
+    /// character or as "e" + an accent, and which a side holds depends on what wrote it (a Mac's older disks
+    /// decompose). Swift calls the two the same String, so the tables always met — but the *bytes* of a path
+    /// handed to the file system were whichever side's happened to be in hand: on a volume that tells the two
+    /// apart (exFAT may; APFS doesn't) a file was then looked for under a name it isn't stored under, and a new
+    /// file could land in a second folder beside the first. `actual` gives a path as the side stores it.
+    static func scanSpelled(_ folder: URL) throws -> (stats: [String: Stat], spelled: [String: String], partials: [URL]) {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else {
             throw Failure(message: "“\(folder.lastPathComponent)” can't be opened.")
         }
         var out: [String: Stat] = [:]
-        var unread: String?
-        let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
-        guard let walker = fm.enumerator(at: folder, includingPropertiesForKeys: keys, options: [],
-                                         errorHandler: { url, _ in
-                                             unread = url.lastPathComponent
-                                             return false
-                                         }) else {
-            throw Failure(message: "“\(folder.lastPathComponent)” can't be read.")
-        }
-        let base = folder.path
-        for case let url as URL in walker {
-            if skips(url.lastPathComponent) {
-                walker.skipDescendants()
-                continue
+        var spelled: [String: String] = [:]
+        var partials: [URL] = []
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+        let wanted = Set(keys)
+        var waiting: [(url: URL, rel: String, stored: String)] = [(folder, "", "")]
+        while let (dir, above, aboveStored) = waiting.popLast() {
+            let items: [URL]
+            do {
+                items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])
+            } catch {
+                throw Failure(message: "“\(dir.lastPathComponent)” can't be read.")
             }
-            let path = url.path
-            guard path.hasPrefix(base + "/") else { continue }
-            let rel = String(path.dropFirst(base.count + 1))
-            guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
-                throw Failure(message: "“\(url.lastPathComponent)” can't be read.")
+            for url in items {
+                let name = url.lastPathComponent
+                if isPartial(name) { partials.append(url) }
+                if name.isEmpty || skips(name) { continue }
+                guard let values = try? url.resourceValues(forKeys: wanted) else {
+                    throw Failure(message: "“\(name)” can't be read.")
+                }
+                if values.isSymbolicLink == true { continue }       // (a link is neither side's file to carry)
+                let composed = name.precomposedStringWithCanonicalMapping
+                let rel = above.isEmpty ? composed : above + "/" + composed
+                let stored = aboveStored.isEmpty ? name : aboveStored + "/" + name
+                if out[rel] != nil { continue }                     // (two spellings of one name on one side: the first stands)
+                // (Compared byte by byte: to Swift "é" spelled either way is the same String — which is also why
+                // the two sides' tables meet under one key whichever spelling each holds.)
+                if !stored.utf8.elementsEqual(rel.utf8) { spelled[rel] = stored }
+                let folderItem = values.isDirectory ?? false
+                out[rel] = Stat(size: folderItem ? 0 : Int64(values.fileSize ?? 0),
+                                modified: folderItem ? 0 : (values.contentModificationDate?.timeIntervalSince1970 ?? 0),
+                                folder: folderItem)
+                if folderItem { waiting.append((url, rel, stored)) }
             }
-            let folderItem = values.isDirectory ?? false
-            out[rel] = Stat(size: folderItem ? 0 : Int64(values.fileSize ?? 0),
-                            modified: folderItem ? 0 : (values.contentModificationDate?.timeIntervalSince1970 ?? 0),
-                            folder: folderItem)
         }
-        if let unread { throw Failure(message: "“\(unread)” in “\(folder.lastPathComponent)” can't be read.") }
-        return out
+        return (out, spelled, partials)
+    }
+
+    /// Takes away the cut-off copies a run left behind (`isPartial`) — those begun more than an hour ago, by the
+    /// time the temporary file was made (its modification time is its original's, and says nothing). One begun
+    /// since may be a copy another part of the app is still making, and is left. Returns how many went.
+    @discardableResult
+    static func sweep(_ partials: [URL], olderThan age: Double = 3600) -> Int {
+        let fm = FileManager.default
+        var gone = 0
+        for url in partials where isPartial(url.lastPathComponent) {
+            guard let made = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
+                  Date().timeIntervalSince(made) > age else { continue }
+            if (try? fm.removeItem(at: url)) != nil { gone += 1 }
+        }
+        return gone
+    }
+
+    /// A compared path as a side really stores it (`scanSpelled`): its own stored spelling, else that of the
+    /// nearest folder above it with the rest as given (a new file in an old folder), else as given.
+    static func actual(_ rel: String, _ spelled: [String: String]) -> String {
+        if spelled.isEmpty { return rel }
+        if let stored = spelled[rel] { return stored }
+        var parent = (rel as NSString).deletingLastPathComponent
+        var tail = (rel as NSString).lastPathComponent
+        while !parent.isEmpty {
+            if let stored = spelled[parent] { return stored + "/" + tail }
+            tail = (parent as NSString).lastPathComponent + "/" + tail
+            parent = (parent as NSString).deletingLastPathComponent
+        }
+        return rel
     }
 
     /// The same file: same kind, and for a file the same size and time (to within what exFAT keeps: 2 s).
@@ -291,11 +419,87 @@ nonisolated enum LocalSync {
         return a.folder || (a.size == b.size && abs(a.modified - b.modified) < 2.5)
     }
 
+    /// What a folder really takes on this iPhone — its files counted and their space on disk added up, read from
+    /// the files themselves (never from what a sync wrote down). Nil when it can't be read.
+    static func measure(_ folder: URL) -> (files: Int, bytes: Int64)? {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else { return nil }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey,
+                                      .fileAllocatedSizeKey, .fileSizeKey]
+        let wanted = Set(keys)
+        var files = 0
+        var bytes: Int64 = 0
+        var waiting = [folder]
+        while let dir = waiting.popLast() {
+            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: []) else {
+                if dir == folder { return nil }
+                continue
+            }
+            for url in items {
+                let name = url.lastPathComponent
+                if name == ".Trash" || name == recordsName { continue }
+                guard let values = try? url.resourceValues(forKeys: wanted), values.isSymbolicLink != true else { continue }
+                if values.isDirectory == true {
+                    waiting.append(url)
+                } else {
+                    if !skips(name) { files += 1 }
+                    bytes += Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0)
+                }
+            }
+        }
+        return (files, bytes)
+    }
+
+    /// Whether two files hold the same bytes — asked only of two files of one size whose times differ, before
+    /// they're called a conflict. Up to `wholeLimit` they are read whole; a larger one (a video) is compared by
+    /// its first, middle and last megabytes — which two different files of exactly one size and one name don't
+    /// share. (Saying "the same" only ever spares a duplicate: nothing is removed or replaced on the strength
+    /// of it.)
+    static func sameContent(_ a: URL, _ b: URL, size: Int64, wholeLimit: Int64 = 48 << 20) -> Bool {
+        guard let x = try? FileHandle(forReadingFrom: a), let y = try? FileHandle(forReadingFrom: b) else { return false }
+        defer {
+            try? x.close()
+            try? y.close()
+        }
+        func alike(from offset: UInt64, length: Int) -> Bool {
+            guard (try? x.seek(toOffset: offset)) != nil, (try? y.seek(toOffset: offset)) != nil else { return false }
+            var left = length
+            while left > 0 {
+                let want = min(left, 1 << 20)
+                let p = (try? x.read(upToCount: want)) ?? nil, q = (try? y.read(upToCount: want)) ?? nil
+                guard let p, let q, p == q, !p.isEmpty else { return (p?.isEmpty ?? true) && (q?.isEmpty ?? true) && left == 0 }
+                left -= p.count
+            }
+            return true
+        }
+        if size <= wholeLimit { return alike(from: 0, length: Int(size)) }
+        let edge = 4 << 20
+        return alike(from: 0, length: edge) && alike(from: UInt64(size / 2), length: edge)
+            && alike(from: UInt64(size) - UInt64(edge), length: edge)
+    }
+
+    /// The files both sides have under one name and one size but different times, that turn out to be the same
+    /// bytes (`sameContent`) — the same file, not a conflict. Their times are made alike by the run (`retimes`).
+    static func identicalPairs(local: [String: Stat], drive: [String: Stat], base: [String: Stat],
+                               here: (String) -> URL, there: (String) -> URL) -> Set<String> {
+        var out = Set<String>()
+        for (rel, mine) in local where !mine.folder {
+            guard let theirs = drive[rel], !theirs.folder, mine.size == theirs.size, mine.size > 0, !same(mine, theirs) else { continue }
+            // (one side unchanged since the last sync is an edit that kept its size: the newer goes across as ever)
+            if let was = base[rel], same(mine, was) || same(theirs, was) { continue }
+            if sameContent(here(rel), there(rel), size: mine.size) {
+                out.insert(rel)
+            }
+        }
+        return out
+    }
+
     // MARK: The plan
 
     enum Mode: String, Sendable {
-        case both           // Sync to Local Folder: retrieve, then make this side match the drive
-        case retrieve       // Retrieve from Local Folder: only what changed here, onto the drive
+        case both           // Sync Now: both ways
+        case retrieve       // only what changed here, onto the drive (no longer offered; kept for what calls it)
     }
 
     struct Rename: Sendable, Hashable {
@@ -303,20 +507,23 @@ nonisolated enum LocalSync {
         let to: String
     }
 
-    /// One thing a run would take off the drive (into its Recently Deleted), and **why** — what the review
-    /// sheet lists, one row each, before anything is removed. Nothing leaves the drive that isn't one of
-    /// these, shown and agreed to (`performLocalSync(_:removing:)`).
+    /// One thing a run would take away — off the drive (into its Recently Deleted) or, `here`, off this iPhone
+    /// (into the iPhone's own Recently Deleted) — and **why**: what the review sheet lists, one row each, before
+    /// anything is removed. Nothing leaves either side that isn't one of these, shown and agreed to
+    /// (`performLocalSync(_:removing:removingHere:)`).
     struct Removal: Sendable, Identifiable, Hashable {
         let rel: String                 // its path inside the synced folder
         let folder: Bool
-        let replaced: Bool              // an older version making way for the one edited here (not a deletion)
+        let replaced: Bool              // an older version making way for the one edited on the other side (not a deletion)
         let size: Int64
         let reason: String              // in the person's words
         let contents: [String]          // a folder's files, each by its path inside the synced folder
         /// Set for a file **outside** the synced folder (a copy of a photo marked "not her", sitting in another
         /// of her folders): where it is on the drive. `rel` is then "/" + its path under the drive.
         var outside: String? = nil
-        var id: String { rel }
+        /// It would leave this iPhone's copy, not the drive.
+        var here = false
+        var id: String { (here ? "here:" : "") + rel }
         var name: String { (rel as NSString).lastPathComponent }
         /// Where it is, as the row shows it: inside the synced folder, or (outside it) under the drive.
         var shownPath: String { outside == nil ? rel : String(rel.dropFirst()) }
@@ -351,6 +558,13 @@ nonisolated enum LocalSync {
         var base: [String: Stat]
         var local: [String: Stat]
         var drive: [String: Stat]
+        /// How each side stores the names it doesn't store precomposed (`scanSpelled`, `actual`).
+        var localSpelled: [String: String] = [:]
+        var driveSpelled: [String: String] = [:]
+        /// Cut-off copies either side was found holding (`scanSpelled`): the old ones are swept as the run begins.
+        var partials: [URL] = []
+        func localURL(_ rel: String) -> URL { localFolder.appendingPathComponent(LocalSync.actual(rel, localSpelled)) }
+        func driveURL(_ rel: String) -> URL { driveFolder.appendingPathComponent(LocalSync.actual(rel, driveSpelled)) }
 
         // Onto the drive
         var driveFolders: [String] = []         // new folders
@@ -360,23 +574,34 @@ nonisolated enum LocalSync {
         var conflicts: [Rename] = []            // changed on both sides: this side's is kept under a second name
         var driveMoves: [Rename] = []           // moved or renamed here: moved the same way on the drive (nothing leaves it)
         var recordJoins: [String] = []          // a downloader's record both sides wrote to: made one (`joinedRecord`)
+        var restoredToDrive: [String] = []      // of `driveCopies`: edited here after the drive deleted them — the edit is kept
 
         // Onto this side (mode `.both`)
         var localFolders: [String] = []
         var localCopies: [String] = []
-        var localReplaces: [String] = []
+        var localReplaces: [String] = []        // edited on the drive: this side's older version goes to this iPhone's Recently Deleted
         var localDeletes: [String] = []         // gone from the drive (files, and whole folders): to this iPhone's Recently Deleted
-        var localDeletesEdited: [String] = []   // …of those, ones edited here since the last sync (the drive's deletion wins)
+        var localHusks: [String] = []           // of `localDeletes`: folders the run leaves empty here (nothing in them goes)
         var localMoves: [Rename] = []           // moved or renamed on the drive: moved the same way here
+        var restoredToLocal: [String] = []      // of `localCopies`: edited on the drive after being deleted here — the edit is kept
+        var retimes: [String] = []              // the same bytes under two times: this side's time is set to the drive's
 
         var bytesToDrive: Int64 = 0
         var bytesToLocal: Int64 = 0
         var mismatched: [String] = []           // a file on one side, a folder on the other: left alone
+        /// New here, but the drive (which doesn't tell capitals apart) has that name in other capitals — or two
+        /// new ones differ only so: left on this iPhone, and said (`caseClashes(_:)`).
+        var caseClashes: [String] = []
         /// Everything `driveTrash` and `driveReplaces` would take off the drive, each with its reason (`explain`)
         /// — and the copies of "not her" photos in her other folders (`adding(_:to:driveRoot:)`).
         var removals: [Removal] = []
+        /// Everything `localDeletes` would take off this iPhone (empty husks aside), each with its reason.
+        var localRemovals: [Removal] = []
         /// Copies, elsewhere on the drive, of photos marked "not her" locally: her tag comes off these.
         var refusedCopies: [RefusedCopy] = []
+        /// Set when the run would remove most of the folder from one side — said first in the review, whose
+        /// ticks then start *off* (`alarm(for:)`).
+        var alarm: String? = nil
 
         var changesDrive: Bool {
             !(driveFolders.isEmpty && driveCopies.isEmpty && driveReplaces.isEmpty && driveTrash.isEmpty && conflicts.isEmpty
@@ -386,11 +611,18 @@ nonisolated enum LocalSync {
             !(localFolders.isEmpty && localCopies.isEmpty && localReplaces.isEmpty && localDeletes.isEmpty && localMoves.isEmpty)
         }
         var hasFileChanges: Bool { changesDrive || changesLocal }
+        /// Something would leave the drive or this iPhone: the run goes through the review sheet, never straight.
+        var needsReview: Bool {
+            !(removals.isEmpty && driveTrash.isEmpty && driveReplaces.isEmpty && localRemovals.isEmpty)
+        }
+        /// Every drive-side removal's id / every iPhone-side one's — what "agree to all" hands the run.
+        var everyRemoval: Set<String> { Set(removals.map(\.rel)) }
+        var everyLocalRemoval: Set<String> { Set(localRemovals.map(\.rel)) }
 
         /// What it will do, in the person's words — the text of the confirmation.
         var summary: String { describe(removals: true) }
 
-        /// The same, with or without what would leave the drive — the review sheet lists those itself, one by
+        /// The same, with or without what would leave either side — the review sheet lists those itself, one by
         /// one, and says only the rest in a sentence.
         func describe(removals: Bool) -> String {
             func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
@@ -401,6 +633,9 @@ nonisolated enum LocalSync {
             }
             let added = driveCopies.count + conflicts.count
             if added > 0 { drive.append("add \(count(added, "new file", "new files")) (\(bytesToDrive.sizeString))") }
+            if !restoredToDrive.isEmpty {
+                drive.append("put back \(count(restoredToDrive.count, "file", "files")) deleted there but changed here since")
+            }
             if removals, !driveReplaces.isEmpty {
                 drive.append("replace \(count(driveReplaces.count, "file", "files")) edited here (the drive's versions go to Recently Deleted)")
             }
@@ -418,22 +653,59 @@ nonisolated enum LocalSync {
                 drive.append("take the tag off \(count(refusedCopies.count, "other copy", "other copies")) of photos you marked not \(who)")
             }
             var local: [String] = []
-            let incoming = localCopies.count + localReplaces.count
-            if incoming > 0 { local.append("copy \(count(incoming, "file", "files")) (\(bytesToLocal.sizeString)) to this iPhone") }
+            if !localCopies.isEmpty { local.append("copy \(count(localCopies.count, "file", "files")) (\(bytesToLocal.sizeString)) to this iPhone") }
+            if !restoredToLocal.isEmpty {
+                local.append("bring back \(count(restoredToLocal.count, "file", "files")) deleted here but changed on the drive since")
+            }
+            if !localReplaces.isEmpty {
+                local.append("update \(count(localReplaces.count, "file", "files")) changed on the drive (this iPhone's older versions go to its Recently Deleted)")
+            }
             if !localMoves.isEmpty { local.append("move \(count(localMoves.count, "item", "items")) as \(localMoves.count == 1 ? "it was" : "they were") moved on the drive") }
-            if !localDeletes.isEmpty {
-                var line = "remove \(count(localDeletes.count, "item", "items")) the drive no longer has (to this iPhone's Recently Deleted)"
-                if !localDeletesEdited.isEmpty {
-                    line += " — \(localDeletesEdited.count) of them edited here since the last sync"
-                }
-                local.append(line)
+            let going = localDeletes.count - localHusks.count
+            if removals, going > 0 {
+                local.append("remove \(count(going, "item", "items")) the drive no longer has (to this iPhone's Recently Deleted)")
             }
             var lines: [String] = []
             if !drive.isEmpty { lines.append("On the drive: " + drive.joined(separator: "; ") + ".") }
             if !local.isEmpty { lines.append("On this iPhone: " + local.joined(separator: "; ") + ".") }
+            if lines.isEmpty { lines.append("The files are already the same on both sides.") }
             lines.append("Tags, Favorites, captions and the other notes follow the same way.")
             return lines.joined(separator: "\n\n")
         }
+
+        /// A pair's standing, in a few words, for its row ("3 to the drive · 1 to this iPhone · 2 to review").
+        var standing: String {
+            let up = driveFolders.count + driveCopies.count + conflicts.count + driveMoves.count + recordJoins.count
+            let down = localFolders.count + localCopies.count + localReplaces.count + localMoves.count
+            let review = removals.count + localRemovals.count
+            var parts: [String] = []
+            if up > 0 { parts.append("\(up) to the drive") }
+            if down > 0 { parts.append("\(down) to this iPhone") }
+            if review > 0 { parts.append("\(review) to review") }
+            return parts.isEmpty ? "In step" : parts.joined(separator: " · ")
+        }
+    }
+
+    /// Most of a folder about to leave one side is the mark of something gone wrong — a folder emptied by
+    /// accident, a drive that mounted without its files — far more often than of a clear-out. Half the files the
+    /// two sides agreed on (and at least `floor`) is where the review says so in so many words and starts with
+    /// nothing ticked, so that going ahead is a decision and never a reflex.
+    static func alarm(for plan: Plan, floor: Int = 10) -> String? {
+        let agreed = plan.base.values.reduce(0) { $0 + ($1.folder ? 0 : 1) }
+        guard agreed >= floor else { return nil }
+        func files(_ items: [Removal]) -> Int {
+            items.reduce(0) { $0 + ($1.replaced || $1.outside != nil ? 0 : ($1.folder ? $1.contents.count : 1)) }
+        }
+        let fromDrive = files(plan.removals), fromHere = files(plan.localRemovals)
+        if fromDrive * 2 > agreed {
+            return "This would take \(fromDrive) of the folder's \(agreed) files off the drive — most of it. If you didn't delete them on this iPhone on purpose, press Cancel."
+        }
+        if fromHere * 2 > agreed {
+            let none = !plan.drive.values.contains { !$0.folder }
+            return (none ? "The drive's folder has no files in it. " : "")
+                + "This would take \(fromHere) of the folder's \(agreed) files off this iPhone — most of it. If they weren't deleted from the drive on purpose, press Cancel."
+        }
+        return nil
     }
 
     /// Why each thing in `plan.driveTrash` / `plan.driveReplaces` would leave the drive — worked out from what
@@ -495,6 +767,34 @@ nonisolated enum LocalSync {
             if let mine = plan.local[rel], mine.modified > 0 { why += " (\(day(mine.modified)))" }
             why += ". The drive still has the version from before; that older version would go, and the changed one takes its place."
             out.append(Removal(rel: rel, folder: false, replaced: true, size: stat.size, reason: why, contents: []))
+        }
+        return out
+    }
+
+    /// Why each thing in `plan.localDeletes` would leave **this iPhone** — the drive no longer has it. (Folders
+    /// the run merely leaves empty aren't listed: nothing is in them.) They go to the iPhone's Recently Deleted.
+    static func explainLocal(_ plan: Plan) -> [Removal] {
+        func day(_ stamp: Double) -> String {
+            Date(timeIntervalSince1970: stamp).formatted(date: .abbreviated, time: .shortened)
+        }
+        let since = plan.pair.lastTouched > 0 ? " since the last sync (\(day(plan.pair.lastTouched)))" : ""
+        let husks = Set(plan.localHusks)
+        var out: [Removal] = []
+        for rel in plan.localDeletes where !husks.contains(rel) {
+            guard let stat = plan.local[rel] else { continue }
+            if stat.folder {
+                let prefix = rel + "/"
+                let movedAway = Set(plan.localMoves.map(\.from))
+                let inside = plan.local.filter { $0.key.hasPrefix(prefix) && !$0.value.folder && !movedAway.contains($0.key) }
+                guard !inside.isEmpty else { continue }
+                let bytes = inside.values.reduce(Int64(0)) { $0 + $1.size }
+                let why = "This folder is no longer on the drive — it was deleted, moved or renamed there\(since). Nothing in it was changed on this iPhone, so the whole folder (\(inside.count) file\(inside.count == 1 ? "" : "s")) would go from this iPhone too."
+                out.append(Removal(rel: rel, folder: true, replaced: false, size: bytes, reason: why,
+                                   contents: inside.keys.sorted(), here: true))
+            } else {
+                let why = "It is no longer on the drive — it was deleted, moved or renamed there\(since) — and it hasn't been changed on this iPhone, so it would go from this iPhone too."
+                out.append(Removal(rel: rel, folder: false, replaced: false, size: stat.size, reason: why, contents: [], here: true))
+            }
         }
         return out
     }
@@ -578,9 +878,27 @@ nonisolated enum LocalSync {
     }
 
     /// Compares the two sides with what they were when they last agreed (`base`) and decides, file by file,
-    /// which side changed. See the type's notes for the rules.
+    /// which side changed — **the same rules both ways**:
+    ///
+    /// | this iPhone | the drive | what happens |
+    /// |---|---|---|
+    /// | new | — | copied to the drive |
+    /// | — | new | copied to this iPhone |
+    /// | changed | as it was | replaces the drive's (the older version to the drive's Recently Deleted — asked first) |
+    /// | as it was | changed | replaces this iPhone's (the older version to the iPhone's Recently Deleted) |
+    /// | changed | changed | the same bytes: nothing (`identical`). A downloader's record: joined. Else **both kept** |
+    /// | deleted | as it was | to the drive's Recently Deleted — asked first |
+    /// | as it was | deleted | to this iPhone's Recently Deleted — shown first |
+    /// | deleted | changed | the change wins: it comes back |
+    /// | changed | deleted | the change wins: it goes back |
+    /// | moved / renamed | as it was | moved the same way there (and the other way round) |
+    ///
+    /// A deletion only ever travels to a file the other side left exactly as it was; anything else that differs
+    /// is kept. `identical`: files of one name and size that were read and found to be the same bytes under
+    /// different times (`identicalPairs`).
     static func plan(pair: Pair, isNew: Bool, mode: Mode, localFolder: URL, driveFolder: URL,
-                     base: [String: Stat], local: [String: Stat], drive: [String: Stat]) -> Plan {
+                     base: [String: Stat], local: [String: Stat], drive: [String: Stat],
+                     identical: Set<String> = [], driveFoldsCase: Bool = false) -> Plan {
         var p = Plan(pair: pair, isNew: isNew, mode: mode, localFolder: localFolder, driveFolder: driveFolder,
                      base: base, local: local, drive: drive)
         let both = mode == .both
@@ -594,12 +912,6 @@ nonisolated enum LocalSync {
             }
             return true
         }
-        /// Nothing under `dir` on `side` is new since the last agreement (edits don't count: the drive's
-        /// deletion wins over an edit made here — the old copy goes to this iPhone's Recently Deleted).
-        func nothingNew(under dir: String, on side: [String: Stat]) -> Bool {
-            let prefix = dir + "/"
-            return !side.keys.contains { $0.hasPrefix(prefix) && base[$0] == nil }
-        }
 
         // A whole folder removed on one side, with nothing changed in it on the other, goes as one item.
         var goneHere: [String] = []         // deleted locally → the drive's folder to Recently Deleted
@@ -611,7 +923,7 @@ nonisolated enum LocalSync {
             guard let was = base[rel], was.folder, !inside(rel, goneHere), !inside(rel, goneThere) else { continue }
             if local[rel] == nil, let there = drive[rel], there.folder, untouched(under: rel, on: drive) {
                 goneHere.append(rel)
-            } else if both, drive[rel] == nil, let here = local[rel], here.folder, nothingNew(under: rel, on: local) {
+            } else if both, drive[rel] == nil, let here = local[rel], here.folder, untouched(under: rel, on: local) {
                 goneThere.append(rel)
             }
         }
@@ -624,6 +936,10 @@ nonisolated enum LocalSync {
             if let here, let there {
                 if here.folder != there.folder { p.mismatched.append(rel); continue }
                 if here.folder || same(here, there) { continue }
+                if identical.contains(rel) {
+                    if both { p.retimes.append(rel) }               // the same file: only its time is made alike
+                    continue
+                }
                 if let was, same(there, was) {
                     p.driveReplaces.append(rel)                     // edited here
                     p.bytesToDrive += here.size
@@ -644,11 +960,13 @@ nonisolated enum LocalSync {
                     if was == nil { p.driveFolders.append(rel) }    // (one the drive lost: its files decide, below)
                 } else if was == nil {
                     p.driveCopies.append(rel); p.bytesToDrive += here.size          // new here
-                } else if both {
-                    // Gone from the drive (deleted, or moved out of the folder): it goes here too — even when it
-                    // was edited here since. The drive decides; the copy here goes to this iPhone's Recently Deleted.
-                    p.localDeletes.append(rel)
-                    if let was, !same(here, was) { p.localDeletesEdited.append(rel) }
+                } else if let was, both {
+                    if same(here, was) {
+                        p.localDeletes.append(rel)                  // gone from the drive, untouched here: it goes here too
+                    } else {
+                        // Gone from the drive but changed here since: the change is kept, and goes back.
+                        p.driveCopies.append(rel); p.restoredToDrive.append(rel); p.bytesToDrive += here.size
+                    }
                 }
                 // (Retrieve alone leaves it be: it never sends back what the drive no longer has.)
             } else if let there {
@@ -659,15 +977,49 @@ nonisolated enum LocalSync {
                 } else if let was, same(there, was) {
                     p.driveTrash.append(rel)                                         // deleted here
                 } else if both {
-                    p.localCopies.append(rel); p.bytesToLocal += there.size         // changed on the drive after deleted here
+                    // Deleted here but changed on the drive since: the change is kept, and comes back.
+                    p.localCopies.append(rel); p.restoredToLocal.append(rel); p.bytesToLocal += there.size
                 }
             }
         }
         matchMoves(&p, base: base, goneHere: goneHere, goneThere: goneThere, both: both)
-        if both { removeEmptied(&p, base: base, goneThere: goneThere) }
-        let removing = Set(p.localDeletes)
-        p.localDeletesEdited.removeAll { !removing.contains($0) }          // (one found to be a move isn't removed)
+        if driveFoldsCase { setAsideCaseClashes(&p) }
+        foldFolderMoves(&p.driveMoves, gone: goneHere, on: p.drive, trash: &p.driveTrash)
+        if both {
+            foldFolderMoves(&p.localMoves, gone: goneThere, on: p.local, trash: &p.localDeletes)
+            removeEmptied(&p, base: base, goneThere: goneThere)
+            // A folder gone from the drive that holds no file here (it was empty, or everything in it was moved)
+            // is a husk like the others: nothing to list, nothing to ask — it is simply taken away.
+            let movedAway = Set(p.localMoves.map(\.from))
+            for dir in p.localDeletes where local[dir]?.folder == true && !p.localHusks.contains(dir) {
+                let prefix = dir + "/"
+                if !local.contains(where: { $0.key.hasPrefix(prefix) && !$0.value.folder && !movedAway.contains($0.key) }) {
+                    p.localHusks.append(dir)
+                }
+            }
+            p.localRemovals = explainLocal(p)
+        }
         return p
+    }
+
+    /// This iPhone tells "a.jpg" from "A.jpg"; most drives don't. Something new here whose name the drive already
+    /// has in other capitals (or two new things that differ only so) can't both stand on the drive: the copy would
+    /// be refused, at every sync. They are set aside — left here, named in the result — instead.
+    static func setAsideCaseClashes(_ p: inout Plan) {
+        var held = Set(p.drive.keys.map { $0.lowercased() })
+        for move in p.driveMoves { held.insert(move.to.lowercased()) }
+        var clashes: [String] = []
+        for rel in (p.driveFolders + p.driveCopies).sorted() {
+            let folded = rel.lowercased()
+            if held.contains(folded), p.drive[rel] == nil { clashes.append(rel) } else { held.insert(folded) }
+        }
+        guard !clashes.isEmpty else { return }
+        func clashing(_ rel: String) -> Bool { clashes.contains { rel == $0 || rel.hasPrefix($0 + "/") } }
+        for rel in p.driveCopies where clashing(rel) { p.bytesToDrive -= p.local[rel]?.size ?? 0 }
+        p.driveCopies.removeAll(where: clashing)
+        p.driveFolders.removeAll(where: clashing)
+        p.restoredToDrive.removeAll(where: clashing)
+        p.caseClashes = clashes
     }
 
     /// Folders the drive no longer has that would be left empty here once this run's removals and moves are
@@ -675,9 +1027,11 @@ nonisolated enum LocalSync {
     /// husk of a folder that went from the drive. A folder that still holds something new here stays.
     static func removeEmptied(_ p: inout Plan, base: [String: Stat], goneThere: [String]) {
         func inside(_ rel: String, _ dirs: [String]) -> Bool { dirs.contains { rel == $0 || rel.hasPrefix($0 + "/") } }
+        let movedDirs = p.localMoves.filter { p.local[$0.from]?.folder == true }.map(\.from)
         var leaving = Set(p.localDeletes).union(p.localMoves.map(\.from))
         let candidates = p.local.filter { rel, stat in
-            stat.folder && base[rel]?.folder == true && p.drive[rel] == nil && !inside(rel, goneThere) && !leaving.contains(rel)
+            stat.folder && base[rel]?.folder == true && p.drive[rel] == nil && !inside(rel, goneThere)
+                && !inside(rel, movedDirs) && !leaving.contains(rel)
         }.keys.sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }      // deepest first
         var emptied: [String] = []
         for dir in candidates {
@@ -689,6 +1043,7 @@ nonisolated enum LocalSync {
             }
         }
         p.localDeletes += emptied
+        p.localHusks = emptied
     }
 
     /// Files that left one place and arrived at another — the same size and time, the name too where that
@@ -759,6 +1114,32 @@ nonisolated enum LocalSync {
         }
     }
 
+    /// **A folder renamed or moved is one move, not a folder's worth.** When every file `side` (the side the
+    /// moves are to be done on) has under a folder that is gone on the other side was matched as a move — each to
+    /// the same place under one new folder `side` doesn't have yet — those moves are replaced by the folder's own:
+    /// one rename, its subfolders and their notes with it, and no emptied folder left behind to be asked about
+    /// (on the drive an empty husk is still "something leaving the drive", and used to hold a rename up at the
+    /// review). `trash` loses the folder: it isn't going anywhere but to its new name.
+    static func foldFolderMoves(_ moves: inout [Rename], gone: [String], on side: [String: Stat], trash: inout [String]) {
+        guard !moves.isEmpty, !gone.isEmpty else { return }
+        var target: [String: String] = [:]
+        for m in moves { target[m.from] = m.to }
+        for dir in gone.sorted() {
+            let prefix = dir + "/"
+            let files = side.keys.filter { $0.hasPrefix(prefix) && side[$0]?.folder == false }
+            guard let first = files.first, let firstTo = target[first] else { continue }
+            let tail = String(first.dropFirst(dir.count))               // "/sub/name.jpg"
+            guard firstTo.hasSuffix(tail) else { continue }
+            let to = String(firstTo.dropLast(tail.count))
+            guard !to.isEmpty, to != dir, !to.hasPrefix(prefix), !dir.hasPrefix(to + "/"), side[to] == nil,
+                  files.allSatisfy({ target[$0] == to + $0.dropFirst(dir.count) }) else { continue }
+            let folded = Set(files)
+            moves.removeAll { folded.contains($0.from) }
+            moves.insert(Rename(from: dir, to: to), at: 0)
+            trash.removeAll { $0 == dir }
+        }
+    }
+
     /// A downloader's hidden record (`.instagram.json`, `.simpcity.json`, `.threads.json`…).
     static func isRecord(_ rel: String) -> Bool {
         let name = (rel as NSString).lastPathComponent
@@ -767,8 +1148,7 @@ nonisolated enum LocalSync {
 
     /// Makes one record of the two sides' copies and writes it to both. Returns what now stands on each side,
     /// or nil when it couldn't be written to both.
-    static func joinRecord(_ rel: String, localFolder: URL, driveFolder: URL) -> (local: Stat, drive: Stat)? {
-        let here = localFolder.appendingPathComponent(rel), there = driveFolder.appendingPathComponent(rel)
+    static func joinRecord(here: URL, there: URL) -> (local: Stat, drive: Stat)? {
         guard let a = try? Data(contentsOf: here), let b = try? Data(contentsOf: there) else { return nil }
         func modified(_ url: URL) -> Double {
             ((try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast)
@@ -828,11 +1208,11 @@ nonisolated enum LocalSync {
     }
 
     /// Copies `rels` from under `source` to under `destination` — each whole or not at all (a hidden temporary
-    /// name first, `DriveWriter.copyItem`), never over a file that's there, with its dates. `replacing` first
-    /// takes away what stands at the destination (only used for this side, where the old version is one the
-    /// drive still has). Stops between files when `signal` says so.
-    static func copy(_ rels: [String], from source: URL, to destination: URL, sizes: [String: Stat],
-                     replacing: Bool, total: Int64, startingAt: Int64, signal: Signal,
+    /// name first, `DriveWriter.copyItem`), never over a file that's there, with its dates, **and checked**: a
+    /// copy that doesn't come out the size of its original is taken away again and counted as failed. Stops
+    /// between files when `signal` says so.
+    static func copy(_ rels: [String], from source: (String) -> URL, to destination: (String) -> URL, sizes: [String: Stat],
+                     total: Int64, startingAt: Int64, signal: Signal,
                      progress: @Sendable (Double, String) -> Void) -> Moved {
         let fm = FileManager.default
         var out = Moved()
@@ -840,24 +1220,31 @@ nonisolated enum LocalSync {
         var lastReport = Date.distantPast
         for rel in rels {
             if signal.stopped { out.stopped = true; break }
-            let from = source.appendingPathComponent(rel), to = destination.appendingPathComponent(rel)
+            let from = source(rel), to = destination(rel)
             do {
                 try DriveWriter.createDirectory(at: to.deletingLastPathComponent())
-                if replacing, fm.fileExists(atPath: to.path) { try fm.removeItem(at: to) }
                 try DriveWriter.copyItem(at: from, to: to)
-                // A copy keeps the modification date; make sure of it (the thumbnail and the next comparison
-                // both go by it) and of the creation date.
+                // Both dates, put on by hand. A copy from one volume to another carries the modification date
+                // but not the creation date (the system's copy sets only modified and accessed) — and a
+                // modification date earlier than "created just now" then drags the creation date back to
+                // itself. So: the modification date first (the thumbnail and the next comparison go by it),
+                // then the creation date, which stays where it is put.
                 let attrs = try fm.attributesOfItem(atPath: from.path)
-                let wanted = attrs[.modificationDate] as? Date
-                let got = (try? fm.attributesOfItem(atPath: to.path))?[.modificationDate] as? Date
-                if let wanted, got == nil || abs((got ?? wanted).timeIntervalSince(wanted)) > 1 {
-                    var put: [FileAttributeKey: Any] = [.modificationDate: wanted]
-                    if let created = attrs[.creationDate] as? Date { put[.creationDate] = created }
-                    try? fm.setAttributes(put, ofItemAtPath: to.path)
+                if let modified = attrs[.modificationDate] as? Date {
+                    try? fm.setAttributes([.modificationDate: modified], ofItemAtPath: to.path)
+                }
+                if let created = attrs[.creationDate] as? Date {
+                    try? fm.setAttributes([.creationDate: created], ofItemAtPath: to.path)
                 }
                 let values = try to.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-                out.done[rel] = Stat(size: Int64(values.fileSize ?? 0),
-                                     modified: values.contentModificationDate?.timeIntervalSince1970 ?? 0, folder: false)
+                let size = Int64(values.fileSize ?? -1)
+                if let original = (attrs[.size] as? NSNumber)?.int64Value, original != size {
+                    try? fm.removeItem(at: to)
+                    throw Failure(message: "the copy came out a different size")
+                }
+                out.done[rel] = Stat(size: size, modified: values.contentModificationDate?.timeIntervalSince1970 ?? 0, folder: false)
+            } catch let failure as Failure {
+                out.failed[rel] = failure.message
             } catch {
                 out.failed[rel] = error.localizedDescription
             }
@@ -870,13 +1257,26 @@ nonisolated enum LocalSync {
         return out
     }
 
-    /// Moves files within one side (`root`): each one's folder made first if it's new, never onto something
-    /// already there. Returns the moves done.
-    static func move(_ moves: [Rename], in root: URL) -> Set<Rename> {
+    /// Moves files — and whole folders — within one side (`root`): each one's folder made first if it's new,
+    /// never onto something already there. Returns the moves done.
+    static func move(_ moves: [Rename], at place: (String) -> URL) -> Set<Rename> {
         var done = Set<Rename>()
         let fm = FileManager.default
         for m in moves {
-            let from = root.appendingPathComponent(m.from), to = root.appendingPathComponent(m.to)
+            let from = place(m.from), to = place(m.to)
+            if m.from != m.to, m.from.lowercased() == m.to.lowercased(), fm.fileExists(atPath: from.path) {
+                // Only the capitals changed. On a volume that doesn't tell capitals apart the new name "is
+                // there already" — it is this very file — so it goes by way of a third name.
+                let between = from.deletingLastPathComponent().appendingPathComponent(".pbtmp_" + UUID().uuidString)
+                if (try? fm.moveItem(at: from, to: between)) != nil {
+                    if !fm.fileExists(atPath: to.path), (try? fm.moveItem(at: between, to: to)) != nil {
+                        done.insert(m)
+                    } else {
+                        try? fm.moveItem(at: between, to: from)
+                    }
+                }
+                continue
+            }
             guard fm.fileExists(atPath: from.path), !fm.fileExists(atPath: to.path) else { continue }
             let parent = to.deletingLastPathComponent()
             if !fm.fileExists(atPath: parent.path) { try? DriveWriter.createDirectory(at: parent) }
@@ -898,16 +1298,17 @@ nonisolated enum LocalSync {
     /// open, and so where its Recently Deleted restores from. (The drive's is on the drive: not for these.)
     static var trash: URL { root.appendingPathComponent(".Trash", isDirectory: true) }
 
-    /// Moves what the drive no longer has out of the local copy into its Recently Deleted (`trash`): restorable
-    /// for 30 days like anything deleted, never erased on the spot. Folders after their files; a folder whose
-    /// files already went is moved as it stands. Returns each moved path → where it went (`Trashed`).
-    static func toRecentlyDeleted(_ rels: [String], in folder: URL) -> [String: Trashed] {
+    /// Moves what the drive no longer has out of the local copy into its Recently Deleted (`into`, by default
+    /// `trash`): restorable for 30 days like anything deleted, never erased on the spot. Folders after their
+    /// files; a folder whose files already went is moved as it stands. Returns each moved path → where it went.
+    static func toRecentlyDeleted(_ rels: [String], at place: (String) -> URL, into bin: URL? = nil) -> [String: Trashed] {
         let fm = FileManager.default
+        let trash = bin ?? self.trash
         try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
         var out: [String: Trashed] = [:]
         let now = Date().timeIntervalSince1970
         for rel in rels {
-            let url = folder.appendingPathComponent(rel)
+            let url = place(rel)
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
             let name = url.lastPathComponent
@@ -926,15 +1327,344 @@ nonisolated enum LocalSync {
         return out
     }
 
+    /// Nothing but folders (and the systems' litter) is under `folder` — so taking it away takes no file with it.
+    /// False when any part can't be read.
+    static func holdsNoFiles(_ folder: URL) -> Bool {
+        let fm = FileManager.default
+        var waiting = [folder]
+        while let dir = waiting.popLast() {
+            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: []) else { return false }
+            for url in items {
+                if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                    waiting.append(url)
+                } else if !skips(url.lastPathComponent) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     /// Makes folders (empty ones — a folder a file goes into is made as the file is copied). Returns those made.
-    static func makeFolders(_ rels: [String], under root: URL) -> [String] {
+    static func makeFolders(_ rels: [String], at place: (String) -> URL) -> [String] {
         var made: [String] = []
         for rel in rels.sorted() {
-            if (try? DriveWriter.createDirectory(at: root.appendingPathComponent(rel, isDirectory: true))) != nil {
+            if (try? DriveWriter.createDirectory(at: place(rel))) != nil {
                 made.append(rel)
             }
         }
         return made
+    }
+
+    // MARK: The run
+
+    /// Something the run asks the app to take off the drive (through its Recently Deleted).
+    struct Leaving: Sendable {
+        let rel: String
+        let url: URL
+        let stat: Stat
+    }
+
+    /// The few things only the app can do for a run, and what it is told as the run goes. Everything else — every
+    /// file read, compared, copied, moved — is `execute`'s own, which is what lets the whole of it be run and
+    /// checked away from the app.
+    struct MovedItem: Sendable {
+        var from: URL
+        var to: URL
+    }
+
+    struct Hooks: Sendable {
+        /// Takes these off the drive **into its Recently Deleted** (the app's `trashItems`), nothing else.
+        var trashOnDrive: @Sendable ([Leaving]) async -> Void = { _ in }
+        /// Files or folders were moved or renamed (`from` → `to`): the notes kept by their paths go with them.
+        /// (All of one step's at once — re-keying the app's stores once for five hundred moves, not five hundred times.)
+        var moved: @Sendable ([MovedItem]) async -> Void = { _ in }
+        /// These went into this iPhone's Recently Deleted: they're listed there.
+        var trashedHere: @Sendable ([Trashed]) async -> Void = { _ in }
+        var status: @Sendable (String) -> Void = { _ in }
+        var progress: @Sendable (Double, String) -> Void = { _, _ in }
+        /// Where this iPhone's Recently Deleted is (nil: `LocalSync.trash`).
+        var localBin: URL? = nil
+    }
+
+    /// What a run did, and what the two sides now hold.
+    struct Outcome: Sendable {
+        var local: [String: Stat]
+        var drive: [String: Stat]
+        var manifest: [String: Stat] = [:]      // what the two now agree on (what wasn't done keeps its old place)
+        var sent = 0                            // files that went to the drive
+        var received = 0                        // files that came to this iPhone
+        var trashedOnDrive = 0                  // deleted here → the drive's Recently Deleted
+        var replacedOnDrive = 0                 // older versions on the drive that made way
+        var removedHere = 0                     // gone from the drive → this iPhone's Recently Deleted
+        var moved = 0                           // moves done, either side
+        var bothKept = 0                        // files changed on both sides, both kept
+        var copiesRemoved = 0                   // "not her" copies in her other folders that went
+        var copiesKept = 0
+        var declined = 0                        // removals shown and not agreed to (left as they are)
+        var problems: [String] = []
+        var stopped = false
+        /// The drive stopped answering part-way. What was done stays done; nothing is written down as agreed, so
+        /// the next run sees the two sides as they really are and carries on.
+        var lostDrive = false
+    }
+
+    /// **Carries out a plan** — files only (the notes and the records are the app's, afterwards).
+    ///
+    /// **Nothing leaves the drive unless it is in `approved`, nothing leaves this iPhone unless it is in
+    /// `approvedHere`** — the paths the person agreed to in the review, where each was listed with its reason.
+    /// There is no default. What wasn't agreed to is left exactly as it is and keeps its place in the old
+    /// manifest, so it is asked about again next time rather than quietly dropped or quietly done.
+    ///
+    /// The order is what makes it safe to stop anywhere — a pulled cable, Stop, the app closed: moves first
+    /// (nothing can be lost by a move), then what leaves (only ever into a Recently Deleted), then copies (each
+    /// whole or not at all). A run that ends early has simply done part of the list: the two sides are looked at
+    /// afresh next time and the rest follows.
+    @concurrent
+    static func execute(_ plan: Plan, removing approved: Set<String>, removingHere approvedHere: Set<String>,
+                        signal: Signal, hooks: Hooks) async -> Outcome {
+        let fm = FileManager.default
+        let both = plan.mode == .both
+        let driveFolder = plan.driveFolder
+        let here: (String) -> URL = { plan.localURL($0) }, there: (String) -> URL = { plan.driveURL($0) }
+        var out = Outcome(local: plan.local, drive: plan.drive)
+        var undone = Set<String>()                  // planned but not done: their place in the old manifest is kept
+
+        func forget(_ rel: String, in side: inout [String: Stat]) {
+            side[rel] = nil
+            let prefix = rel + "/"
+            for key in Array(side.keys) where key.hasPrefix(prefix) { side[key] = nil }
+        }
+        func rekey(_ from: String, to: String, in side: inout [String: Stat]) {
+            let prefix = from + "/"
+            var carried: [String: Stat] = [:]
+            for (key, stat) in side where key == from || key.hasPrefix(prefix) {
+                carried[to + key.dropFirst(from.count)] = stat
+            }
+            forget(from, in: &side)
+            for (key, stat) in carried { side[key] = stat }
+        }
+        /// The drive's folder still answers. Asked before anything is taken as "gone": on a drive that has been
+        /// pulled out *every* file reads as missing, which must never be mistaken for having been removed.
+        func driveAnswers() -> Bool {
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: driveFolder.path, isDirectory: &isDir) && isDir.boolValue
+        }
+        func lost() -> Outcome {
+            out.lostDrive = true
+            out.manifest = plan.base
+            return out
+        }
+        let total = max(1, plan.bytesToDrive + (both ? plan.bytesToLocal : 0))
+        guard driveAnswers() else { return lost() }
+        sweep(plan.partials)
+
+        // 0. The same file under two times: this side's time is set to the drive's, so they read alike from now on.
+        for rel in plan.retimes {
+            guard let theirs = plan.drive[rel] else { continue }
+            let url = here(rel)
+            if (try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: theirs.modified)],
+                                      ofItemAtPath: url.path)) != nil {
+                let stamp = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                out.local[rel] = Stat(size: theirs.size, modified: stamp?.timeIntervalSince1970 ?? theirs.modified, folder: false)
+            }
+        }
+
+        // 1. A file changed on both sides: this side's takes a second name, and goes to the drive as a new file.
+        var toDrive = plan.driveCopies
+        for conflict in plan.conflicts {
+            let from = here(conflict.from), to = here(conflict.to)
+            if !fm.fileExists(atPath: to.path), (try? fm.moveItem(at: from, to: to)) != nil {
+                out.local[conflict.to] = out.local[conflict.from]
+                out.local[conflict.from] = nil
+                await hooks.moved([MovedItem(from: from, to: to)])      // its tags and notes go with it
+                toDrive.append(conflict.to)
+                out.bothKept += 1
+            } else {
+                undone.insert(conflict.from)
+                out.problems.append(conflict.from)
+            }
+        }
+
+        // A downloader's record both sides added to: one record, written to both.
+        for rel in plan.recordJoins {
+            if let pair = joinRecord(here: here(rel), there: there(rel)), same(pair.local, pair.drive) {
+                out.local[rel] = pair.local
+                out.drive[rel] = pair.local
+            } else {
+                undone.insert(rel)
+            }
+        }
+
+        // 2. Moved or renamed on one side: moved the same way on the other — before anything is removed, so a
+        //    folder everything moved out of is empty by then. Nothing leaves either side; the notes go with each.
+        if !plan.driveMoves.isEmpty {
+            hooks.status("Moving \(plan.driveMoves.count) item\(plan.driveMoves.count == 1 ? "" : "s") on the drive…")
+            let done = move(plan.driveMoves, at: there)
+            await hooks.moved(plan.driveMoves.filter { done.contains($0) }.map { MovedItem(from: there($0.from), to: there($0.to)) })
+            for m in plan.driveMoves {
+                if done.contains(m) {
+                    rekey(m.from, to: m.to, in: &out.drive)
+                    out.moved += 1
+                } else {
+                    undone.insert(m.from)
+                    undone.insert(m.to)
+                    out.problems.append(m.to)
+                }
+            }
+            if !driveAnswers() { return lost() }
+        }
+        if both, !plan.localMoves.isEmpty {
+            let done = move(plan.localMoves, at: here)
+            await hooks.moved(plan.localMoves.filter { done.contains($0) }.map { MovedItem(from: here($0.from), to: here($0.to)) })
+            for m in plan.localMoves {
+                if done.contains(m) {
+                    rekey(m.from, to: m.to, in: &out.local)
+                    out.moved += 1
+                } else {
+                    undone.insert(m.from)
+                    undone.insert(m.to)
+                    out.problems.append(m.to)
+                }
+            }
+        }
+
+        // 3. What leaves the drive goes to its Recently Deleted: files deleted here, and the old versions of
+        //    files edited here — the ones agreed to, and no others.
+        let wouldLeave = plan.driveTrash + plan.driveReplaces
+        let leaving = wouldLeave.filter { approved.contains($0) }
+        for rel in wouldLeave where !approved.contains(rel) {
+            undone.insert(rel)                              // not agreed to: left exactly as it is on the drive
+            out.declined += 1
+        }
+        var replaceable: [String] = []
+        if !leaving.isEmpty {
+            hooks.status("Moving \(leaving.count) item\(leaving.count == 1 ? "" : "s") to the drive's Recently Deleted…")
+            let items: [Leaving] = leaving.compactMap { rel in
+                guard let stat = plan.drive[rel] else { return nil }
+                return Leaving(rel: rel, url: there(rel), stat: stat)
+            }
+            await hooks.trashOnDrive(items)
+            if !driveAnswers() { return lost() }
+            let replaces = Set(plan.driveReplaces)
+            for rel in leaving {
+                if fm.fileExists(atPath: there(rel).path) {
+                    undone.insert(rel)
+                    out.problems.append(rel)
+                } else {
+                    forget(rel, in: &out.drive)
+                    if replaces.contains(rel) {
+                        replaceable.append(rel)
+                        out.replacedOnDrive += 1
+                    } else {
+                        out.trashedOnDrive += 1
+                    }
+                }
+            }
+        }
+        // Copies of photos marked "not her" that sit in another of her folders: the ones agreed to go to the
+        // drive's Recently Deleted too (the rest stay where they are — only her tag comes off, afterwards).
+        let outside = plan.removals.filter { $0.outside != nil }
+        let outsideAgreed = outside.filter { approved.contains($0.rel) }
+        if !outsideAgreed.isEmpty {
+            let items: [Leaving] = outsideAgreed.compactMap { item in
+                guard let path = item.outside else { return nil }
+                return Leaving(rel: item.rel, url: URL(fileURLWithPath: path),
+                               stat: Stat(size: item.size, modified: 0, folder: false))
+            }
+            await hooks.trashOnDrive(items)
+            if !driveAnswers() { return lost() }
+            out.copiesRemoved = items.filter { !fm.fileExists(atPath: $0.url.path) }.count
+        }
+        out.copiesKept = outside.count - outsideAgreed.count
+
+        // 4. Onto the drive: new folders, new files, and the edited files whose old versions made way.
+        let sendList = toDrive + replaceable
+        for rel in makeFolders(plan.driveFolders, at: there) {
+            out.drive[rel] = Stat(size: 0, modified: 0, folder: true)
+        }
+        for rel in plan.driveFolders where out.drive[rel] == nil { undone.insert(rel) }
+        let sent = copy(sendList, from: here, to: there, sizes: out.local, total: total, startingAt: 0,
+                        signal: signal, progress: hooks.progress)
+        for (rel, stat) in sent.done { out.drive[rel] = stat }
+        out.sent = sent.done.count
+        for rel in sendList where sent.done[rel] == nil {
+            undone.insert(rel)
+            if sent.failed[rel] != nil { out.problems.append(rel) }
+        }
+        out.stopped = sent.stopped
+        if !driveAnswers() { return lost() }
+
+        // 5. Onto this side: what is new or changed on the drive comes, what the drive no longer has goes.
+        if both && !out.stopped {
+            for rel in makeFolders(plan.localFolders, at: here) {
+                out.local[rel] = Stat(size: 0, modified: 0, folder: true)
+            }
+            let fresh = copy(plan.localCopies, from: there, to: here, sizes: out.drive, total: total,
+                             startingAt: plan.bytesToDrive, signal: signal, progress: hooks.progress)
+            for (rel, stat) in fresh.done { out.local[rel] = stat }
+            var bytes = plan.bytesToDrive
+            for rel in plan.localCopies { bytes += out.drive[rel]?.size ?? 0 }
+            // Changed on the drive: this side's older version goes to this iPhone's Recently Deleted (never
+            // erased on the spot), and the drive's takes its place.
+            var replaced = Moved(stopped: fresh.stopped)
+            if !fresh.stopped, !plan.localReplaces.isEmpty {
+                let olds = toRecentlyDeleted(plan.localReplaces, at: here, into: hooks.localBin)
+                await hooks.trashedHere(olds.values.sorted { $0.originalPath < $1.originalPath })
+                for rel in olds.keys { out.local[rel] = nil }
+                let ready = plan.localReplaces.filter { olds[$0] != nil }
+                replaced = copy(ready, from: there, to: here, sizes: out.drive, total: total,
+                                startingAt: bytes, signal: signal, progress: hooks.progress)
+                for (rel, stat) in replaced.done { out.local[rel] = stat }
+            }
+            out.received = fresh.done.count + replaced.done.count
+            for rel in plan.localCopies + plan.localReplaces where fresh.done[rel] == nil && replaced.done[rel] == nil {
+                undone.insert(rel)
+                if fresh.failed[rel] != nil || replaced.failed[rel] != nil { out.problems.append(rel) }
+            }
+            out.stopped = fresh.stopped || replaced.stopped
+            if !driveAnswers() { return lost() }
+
+            // What the drive no longer has: the ones agreed to go to this iPhone's Recently Deleted (restorable
+            // for 30 days), files first; a folder the run has left empty is simply taken away.
+            if !out.stopped {
+                let husks = Set(plan.localHusks)
+                let agreed = plan.localDeletes.filter { approvedHere.contains($0) && !husks.contains($0) }
+                for rel in plan.localDeletes where !approvedHere.contains(rel) && !husks.contains(rel) {
+                    undone.insert(rel)
+                    out.declined += 1
+                }
+                let goneFiles = agreed.filter { !(plan.local[$0]?.folder ?? false) }
+                let goneFolders = agreed.filter { plan.local[$0]?.folder ?? false }
+                    .sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }
+                var removed = toRecentlyDeleted(goneFiles, at: here, into: hooks.localBin)
+                for (rel, item) in toRecentlyDeleted(goneFolders, at: here, into: hooks.localBin) { removed[rel] = item }
+                await hooks.trashedHere(removed.values.sorted { $0.originalPath < $1.originalPath })
+                for rel in removed.keys { forget(rel, in: &out.local) }
+                out.removedHere = removed.count
+                for rel in agreed where removed[rel] == nil && out.local[rel] != nil { undone.insert(rel) }
+                for rel in plan.localHusks.sorted(by: { $0.split(separator: "/").count > $1.split(separator: "/").count }) {
+                    let url = here(rel)
+                    if holdsNoFiles(url), (try? fm.removeItem(at: url)) != nil { forget(rel, in: &out.local) }
+                }
+            }
+        }
+
+        // 6. What the two sides now agree on. Anything not done keeps its old place, so the next run tries it
+        //    again instead of misreading what was left.
+        var agreed: [String: Stat] = [:]
+        if both {
+            for (rel, here) in out.local {
+                if let there = out.drive[rel], same(here, there) { agreed[rel] = here }
+            }
+        } else {
+            agreed = out.local              // what changed here has been taken; what the drive changed is still to come
+        }
+        for rel in undone {
+            if let was = plan.base[rel] { agreed[rel] = was } else { agreed[rel] = nil }
+        }
+        out.manifest = agreed
+        return out
     }
 
     // MARK: Merging
@@ -1040,6 +1770,25 @@ nonisolated enum LocalSync {
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
+
+    /// What a compare read of the room on each side, handed from its thread to the main actor's.
+    final class Room: @unchecked Sendable {
+        private let lock = NSLock()
+        private var here: Int64?, drive: Int64?
+        func set(here: Int64?, drive: Int64?) { lock.lock(); self.here = here; self.drive = drive; lock.unlock() }
+        func read() -> (here: Int64?, drive: Int64?) { lock.lock(); defer { lock.unlock() }; return (here, drive) }
+    }
+
+    /// Room left on the volume `folder` is on — nil when the volume won't say (which is not "none").
+    static func freeSpace(onVolumeOf folder: URL) -> Int64? {
+        (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    /// Room left on this iPhone for the copies — nil when it can't be read.
+    static func freeSpaceHere() -> Int64? {
+        (try? defaultRoot.deletingLastPathComponent()
+            .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+    }
 }
 
 // MARK: - The library's side
@@ -1096,9 +1845,8 @@ extension Library {
     /// Looks at both sides of `folder` (a folder of the open drive) and works out what a run would do. Nothing
     /// is changed. Nil — with a notice saying why — when it can't go ahead.
     func prepareLocalSync(of folder: URL, mode: LocalSync.Mode, quiet: Bool = false) async -> LocalSync.Plan? {
-        let title = mode == .both ? "Sync to Local Folder" : "Retrieve from Local Folder"
-        // (a run that started by itself says nothing when it can't go ahead: it will try again)
-        func say(_ message: String) { if !quiet { say(message) } }
+        let title = "Sync Now"
+        func say(_ message: String) { if !quiet { postNotice(title, message) } }
         guard let root = rootURL, !waitingForDrive else {
             say("The drive isn't connected.")
             return nil
@@ -1127,23 +1875,41 @@ extension Library {
         let localFolder = pair.localFolder
         let isNew = existing == nil
         // What this iPhone's own Recently Deleted holds from the folder: path inside it → when it was deleted.
+        // (Found by the folder's own relative path, not by how its container happens to be spelled.)
         var trashedHere: [String: Double] = [:]
-        let localPrefix = localFolder.path + "/"
-        for item in trash where item.originalPath.hasPrefix(localPrefix) {
-            trashedHere[String(item.originalPath.dropFirst(localPrefix.count))] = item.deletedAt
+        let marker = "/" + LocalSync.folderName + "/" + pair.relative + "/"
+        for item in trash {
+            guard let at = item.originalPath.range(of: marker) else { continue }
+            trashedHere[String(item.originalPath[at.upperBound...])] = item.deletedAt
         }
         let deletedHere = trashedHere
         let localRoot = LocalSync.root
+        let room = LocalSync.Room()
         let activity = beginActivity("Comparing “\(folder.lastPathComponent)”", indeterminate: true)
         let outcome = await Task.detached(priority: .userInitiated) { () -> Result<LocalSync.Plan, LocalSync.Failure> in
+            defer { room.set(here: LocalSync.freeSpaceHere(), drive: LocalSync.freeSpace(onVolumeOf: folder)) }
             do {
-                let drive = try LocalSync.scan(folder)
-                var local: [String: LocalSync.Stat] = [:]
-                if FileManager.default.fileExists(atPath: localFolder.path) { local = try LocalSync.scan(localFolder) }
+                let (drive, driveSpelled, drivePartials) = try LocalSync.scanSpelled(folder)
+                var local: [String: LocalSync.Stat] = [:], localSpelled: [String: String] = [:], localPartials: [URL] = []
+                if FileManager.default.fileExists(atPath: localFolder.path) {
+                    (local, localSpelled, localPartials) = try LocalSync.scanSpelled(localFolder)
+                }
                 // A local copy that has vanished is a new pair — not "everything was deleted here".
-                let base = (isNew || local.isEmpty) ? [:] : LocalSync.manifest(of: pair.id)
-                var plan = LocalSync.plan(pair: pair, isNew: isNew || local.isEmpty, mode: mode, localFolder: localFolder,
-                                          driveFolder: folder, base: base, local: local, drive: drive)
+                let fresh = isNew || local.isEmpty
+                let base = fresh ? [:] : LocalSync.manifest(of: pair.id)
+                let here: (String) -> URL = { localFolder.appendingPathComponent(LocalSync.actual($0, localSpelled)) }
+                let there: (String) -> URL = { folder.appendingPathComponent(LocalSync.actual($0, driveSpelled)) }
+                // Files of one name and size under different times: read, and when they are the same bytes,
+                // the same file — not a conflict.
+                let identical = LocalSync.identicalPairs(local: local, drive: drive, base: base, here: here, there: there)
+                let sensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
+                    .volumeSupportsCaseSensitiveNames ?? false
+                var plan = LocalSync.plan(pair: pair, isNew: fresh, mode: mode, localFolder: localFolder,
+                                          driveFolder: folder, base: base, local: local, drive: drive,
+                                          identical: identical, driveFoldsCase: !sensitive)
+                plan.localSpelled = localSpelled
+                plan.driveSpelled = driveSpelled
+                plan.partials = localPartials + drivePartials
                 if !(plan.driveTrash.isEmpty && plan.driveReplaces.isEmpty) {
                     plan.removals = LocalSync.explain(plan, trashedHere: deletedHere,
                                                       refused: LocalSync.refusedPhotos(root: localRoot))
@@ -1187,32 +1953,66 @@ extension Library {
             }
             if !found.isEmpty { plan = LocalSync.adding(found, to: plan, driveRoot: root) }
         }
+        plan.alarm = LocalSync.alarm(for: plan)
         endActivity(activity)
-        if plan.bytesToLocal > 0 {
-            let free = LocalSync.freeSpace()
-            if free > 0, plan.bytesToLocal + 500_000_000 > free {
-                say("This needs \(plan.bytesToLocal.sizeString) on the iPhone and only \(free.sizeString) is free. Nothing was changed.")
-                return nil
-            }
+        // Room on both sides (read with the scan, off the main actor). A volume that won't say isn't taken as full.
+        let free = room.read()
+        if plan.bytesToLocal > 0, let here = free.here, plan.bytesToLocal + 500_000_000 > here {
+            say("This needs \(plan.bytesToLocal.sizeString) on the iPhone and only \(here.sizeString) is free. Nothing was changed.")
+            return nil
+        }
+        if plan.bytesToDrive > 0, let there = free.drive, plan.bytesToDrive + 200_000_000 > there {
+            say("This needs \(plan.bytesToDrive.sizeString) on the drive and only \(there.sizeString) is free. Nothing was changed.")
+            return nil
         }
         return plan
     }
 
-    /// Carries out a plan: files first (the drive's side through Recently Deleted and `DriveWriter`), then the
-    /// metadata, then the drive's shared records; and writes down what the two sides now agree on.
+    /// Takes what a run asks for off the drive — through `trashItems`, so into the drive's Recently Deleted like
+    /// anything deleted in the app, a hundred at a time so the screen keeps answering.
+    private func trashForSync(_ items: [LocalSync.Leaving], root: URL) async {
+        // `trashItems` puts things in the Recently Deleted of whatever is open. Should the drive no longer be
+        // what's open, nothing is taken: `execute` counts what is still there as not done, and asks again next time.
+        guard rootURL == root, !isLocalRoot, !waitingForDrive else { return }
+        let entries: [Entry] = items.map { item in
+            Entry(url: item.url, name: item.url.lastPathComponent,
+                  kind: item.stat.folder ? .folder : classify(url: item.url, isDirectory: false),
+                  size: item.stat.size, modified: Date(timeIntervalSince1970: item.stat.modified))
+        }
+        var index = 0
+        while index < entries.count {
+            guard rootURL == root, !waitingForDrive else { return }
+            trashItems(Array(entries[index..<min(entries.count, index + 100)]), notify: false)
+            index += 100
+            await Task.yield()
+        }
+    }
+
+    /// Carries out a plan: the files (`LocalSync.execute` — the drive's side through Recently Deleted and
+    /// `DriveWriter`), then the notes, then the drive's shared records; and writes down what the two sides now
+    /// agree on.
     ///
-    /// **Nothing leaves the drive unless it is in `approved`** — the paths the person agreed to in the review
-    /// sheet, where every one was listed with its reason (`LocalSyncReview`). There is no default: a caller
-    /// that hasn't shown that sheet passes an empty set, and then nothing is removed or replaced on the drive.
-    /// What wasn't agreed to stays on the drive and keeps its place in the old manifest, so it is asked about
-    /// again next time rather than quietly dropped or quietly done.
-    func performLocalSync(_ plan: LocalSync.Plan, removing approved: Set<String>, quiet: Bool = false) async {
-        guard let root = rootURL, !isLocalRoot, !waitingForDrive else { return }
-        let both = plan.mode == .both
+    /// **Nothing leaves the drive unless it is in `approved`, and nothing leaves this iPhone unless it is in
+    /// `approvedHere`** — the items the person agreed to in the review sheet, where every one was listed with its
+    /// reason (`LocalSyncReview`). There is no default: a caller that hasn't shown that sheet passes empty sets,
+    /// and then nothing is removed or replaced. What wasn't agreed to stays where it is and keeps its place in
+    /// the old manifest, so it is asked about again next time rather than quietly dropped or quietly done.
+    func performLocalSync(_ plan: LocalSync.Plan, removing approved: Set<String>,
+                          removingHere approvedHere: Set<String> = [], quiet: Bool = false) async {
         let name = plan.pair.name
-        let activity = beginActivity(both ? "Syncing “\(name)”" : "Retrieving “\(name)”", cancellable: true)
+        guard let root = rootURL, !isLocalRoot, !waitingForDrive else {
+            postNotice("Sync Now", "The drive isn't connected any more, so “\(name)” wasn't synced. Nothing was changed.")
+            return
+        }
+        guard localSyncRunning == nil else { return }       // (one at a time: `localSyncBusy` keeps the buttons from it)
+        let both = plan.mode == .both
+        let activity = beginActivity("Syncing “\(name)”", cancellable: true)
+        localSyncRunning = plan.pair.id
+        localSyncFraction = 0
         let background = BackgroundTaskHolder()
         background.begin(name: "Local Folder Sync")
+        let stayedAwake = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true         // a long copy isn't cut short by the screen locking
         let signal = LocalSync.Signal()
         let watcher = Task { [weak self] in
             while !Task.isCancelled {
@@ -1223,210 +2023,60 @@ extension Library {
         defer {
             watcher.cancel()
             background.end()
+            UIApplication.shared.isIdleTimerDisabled = stayedAwake
+            localSyncRunning = nil
+            localStandingAsked &+= 1            // where this folder stands is worked out afresh
         }
         LocalSync.ensureRoot()
         let localFolder = plan.localFolder, driveFolder = plan.driveFolder
-        var local = plan.local, drive = plan.drive
-        var undone = Set<String>()                  // planned but not done: their place in the old manifest is kept
-        var localRemoved = 0                        // gone from the drive, so taken out of the local copy
-        var problems: [String] = []
-        func forget(_ rel: String, in side: inout [String: LocalSync.Stat]) {
-            side[rel] = nil
-            let prefix = rel + "/"
-            for key in Array(side.keys) where key.hasPrefix(prefix) { side[key] = nil }
-        }
-        let progress: @Sendable (Double, String) -> Void = { [weak self] fraction, file in
-            Task { @MainActor in self?.setActivity(activity, status: file, fraction: fraction) }
-        }
-        let total = max(1, plan.bytesToDrive + (both ? plan.bytesToLocal : 0))
-
-        // 1. A file changed on both sides: this side's takes a second name, and goes to the drive as a new file.
-        var toDrive = plan.driveCopies
-        for conflict in plan.conflicts {
-            let from = localFolder.appendingPathComponent(conflict.from), to = localFolder.appendingPathComponent(conflict.to)
-            if (try? FileManager.default.moveItem(at: from, to: to)) != nil {
-                local[conflict.to] = local[conflict.from]
-                local[conflict.from] = nil
-                itemMoved(from: from, to: to)               // its tags and notes go with it
-                toDrive.append(conflict.to)
-            } else {
-                undone.insert(conflict.from)
-                problems.append(conflict.from)
-            }
-        }
-
-        // A downloader's record both sides added to: one record, written to both.
-        if !plan.recordJoins.isEmpty {
-            let records = plan.recordJoins
-            let joined = await Task.detached(priority: .userInitiated) { () -> [String: LocalSync.Stat] in
-                var out: [String: LocalSync.Stat] = [:]
-                for rel in records {
-                    if let pair = LocalSync.joinRecord(rel, localFolder: localFolder, driveFolder: driveFolder),
-                       LocalSync.same(pair.local, pair.drive) {
-                        out[rel] = pair.local
-                    }
-                }
-                return out
+        if plan.isNew {
+            // Written down before the first file is copied: a first sync cut short (the cable, the app closed)
+            // then leaves a folder with its row — to finish with Sync Now, or to take off — not gigabytes nothing
+            // knows about. Its record of what was agreed is empty, so the next run only ever adds.
+            let fresh = plan.pair
+            await Task.detached(priority: .utility) {
+                LocalSync.save(fresh)
+                LocalSync.saveManifest([:], of: fresh.id)
             }.value
-            for rel in records {
-                if let stat = joined[rel] {
-                    local[rel] = stat
-                    drive[rel] = stat
-                } else {
-                    undone.insert(rel)
-                }
-            }
+            refreshLocalPairs()
         }
 
-        // 1b. Moved or renamed here: moved the same way on the drive — before anything is trashed, so a folder
-        //     everything moved out of is empty by then. Nothing leaves the drive; the tags go with each file.
-        if !plan.driveMoves.isEmpty {
-            setActivity(activity, status: "Moving \(plan.driveMoves.count) item\(plan.driveMoves.count == 1 ? "" : "s") on the drive…")
-            let moves = plan.driveMoves
-            let done = await Task.detached(priority: .userInitiated) { LocalSync.move(moves, in: driveFolder) }.value
-            for move in moves {
-                if done.contains(move) {
-                    drive[move.to] = drive[move.from]
-                    forget(move.from, in: &drive)
-                    itemMoved(from: driveFolder.appendingPathComponent(move.from), to: driveFolder.appendingPathComponent(move.to))
-                } else {
-                    undone.insert(move.from)
-                    undone.insert(move.to)
-                    problems.append(move.to)
-                }
-            }
-        }
-
-        // 2. What leaves the drive goes to its Recently Deleted: files deleted here, and the old versions of
-        //    files edited here.
-        let wouldLeave = plan.driveTrash + plan.driveReplaces
-        let leaving = wouldLeave.filter { approved.contains($0) }
-        let declined = wouldLeave.filter { !approved.contains($0) }
-        for rel in declined { undone.insert(rel) }          // not agreed to: left exactly as it is on the drive
-        var replaceable: [String] = []
-        if !leaving.isEmpty {
-            setActivity(activity, status: "Moving \(leaving.count) item\(leaving.count == 1 ? "" : "s") to Recently Deleted…")
-            let entries: [Entry] = leaving.compactMap { rel in
-                guard let stat = plan.drive[rel] else { return nil }
-                let url = driveFolder.appendingPathComponent(rel, isDirectory: stat.folder)
-                return Entry(url: url, name: url.lastPathComponent,
-                             kind: stat.folder ? .folder : classify(url: url, isDirectory: false),
-                             size: stat.size, modified: Date(timeIntervalSince1970: stat.modified))
-            }
-            var index = 0
-            while index < entries.count {
-                trashItems(Array(entries[index..<min(entries.count, index + 100)]), notify: false)
-                index += 100
-                await Task.yield()
-            }
-            let still = await Task.detached(priority: .userInitiated) { () -> Set<String> in
-                Set(leaving.filter { FileManager.default.fileExists(atPath: driveFolder.appendingPathComponent($0).path) })
-            }.value
-            let replaces = Set(plan.driveReplaces)
-            for rel in leaving {
-                if still.contains(rel) {
-                    undone.insert(rel)
-                    problems.append(rel)
-                } else {
-                    forget(rel, in: &drive)
-                    if replaces.contains(rel) { replaceable.append(rel) }
-                }
-            }
-        }
-
-        // Copies of photos marked "not her" that sit in another of her folders: the ones agreed to go to the
-        // drive's Recently Deleted too (the rest stay where they are — only her tag comes off, in step 5).
-        let outside = plan.removals.filter { $0.outside != nil }
-        let outsideAgreed = outside.filter { approved.contains($0.rel) }
-        var copiesRemoved = 0
-        if !outsideAgreed.isEmpty {
-            let entries: [Entry] = outsideAgreed.compactMap { item in
-                guard let path = item.outside else { return nil }
-                let url = URL(fileURLWithPath: path)
-                return Entry(url: url, name: url.lastPathComponent, kind: classify(url: url, isDirectory: false),
-                             size: item.size, modified: .distantPast)
-            }
-            copiesRemoved = trashItems(entries, notify: false)
-        }
-        let copiesKept = outside.count - outsideAgreed.count
-
-        // 3. Onto the drive: new folders, new files, and the edited files whose old versions made way.
-        let newDriveFolders = plan.driveFolders
-        let sendList = toDrive + replaceable
-        let sizes = local
-        let sent = await Task.detached(priority: .userInitiated) { () -> (folders: [String], files: LocalSync.Moved) in
-            let made = LocalSync.makeFolders(newDriveFolders, under: driveFolder)
-            let files = LocalSync.copy(sendList, from: localFolder, to: driveFolder, sizes: sizes, replacing: false,
-                                       total: total, startingAt: 0, signal: signal, progress: progress)
-            return (made, files)
-        }.value
-        for rel in sent.folders { drive[rel] = LocalSync.Stat(size: 0, modified: 0, folder: true) }
-        for rel in newDriveFolders where drive[rel] == nil { undone.insert(rel) }
-        for (rel, stat) in sent.files.done { drive[rel] = stat }
-        for rel in sendList where sent.files.done[rel] == nil {
-            undone.insert(rel)
-            if sent.files.failed[rel] != nil { problems.append(rel) }
-        }
-        var stopped = sent.files.stopped
-
-        // 4. Onto this side (Sync only): what is new or changed on the drive comes, what the drive deleted goes.
-        if both && !stopped && !plan.localMoves.isEmpty {
-            // moved or renamed on the drive: moved the same way here first (no copying), tags with them
-            let moves = plan.localMoves
-            let done = await Task.detached(priority: .userInitiated) { LocalSync.move(moves, in: localFolder) }.value
-            for move in moves {
-                if done.contains(move) {
-                    local[move.to] = local[move.from]
-                    forget(move.from, in: &local)
-                    itemMoved(from: localFolder.appendingPathComponent(move.from), to: localFolder.appendingPathComponent(move.to))
-                } else {
-                    undone.insert(move.from)
-                    undone.insert(move.to)
-                    problems.append(move.to)
-                }
-            }
-        }
-        if both && !stopped {
-            let folders = plan.localFolders, copies = plan.localCopies, replaces = plan.localReplaces, deletes = plan.localDeletes
-            let driveSizes = drive
-            let planLocal = plan.local
-            let startAt = plan.bytesToDrive
-            let got = await Task.detached(priority: .userInitiated) { () -> (folders: [String], fresh: LocalSync.Moved, replaced: LocalSync.Moved, removed: [String: LocalSync.Trashed]) in
-                let made = LocalSync.makeFolders(folders, under: localFolder)
-                let fresh = LocalSync.copy(copies, from: driveFolder, to: localFolder, sizes: driveSizes, replacing: false,
-                                           total: total, startingAt: startAt, signal: signal, progress: progress)
-                var bytes = startAt
-                for rel in copies { bytes += driveSizes[rel]?.size ?? 0 }
-                let replaced = fresh.stopped ? LocalSync.Moved(stopped: true)
-                    : LocalSync.copy(replaces, from: driveFolder, to: localFolder, sizes: driveSizes, replacing: true,
-                                     total: total, startingAt: bytes, signal: signal, progress: progress)
-                // What the drive no longer has: to this iPhone's Recently Deleted (restorable 30 days), files first.
-                var removed: [String: LocalSync.Trashed] = [:]
-                if !replaced.stopped {
-                    let goneFiles = deletes.filter { !(planLocal[$0]?.folder ?? false) }
-                    let goneFolders = deletes.filter { planLocal[$0]?.folder ?? false }
-                        .sorted { $0.split(separator: "/").count > $1.split(separator: "/").count }
-                    removed = LocalSync.toRecentlyDeleted(goneFiles, in: localFolder)
-                    // a folder: moved whole when its files are gone (or it was gone from the drive as one)
-                    for (rel, item) in LocalSync.toRecentlyDeleted(goneFolders, in: localFolder) { removed[rel] = item }
-                }
-                return (made, fresh, replaced, removed)
-            }.value
-            for rel in got.folders { local[rel] = LocalSync.Stat(size: 0, modified: 0, folder: true) }
-            for (rel, stat) in got.fresh.done { local[rel] = stat }
-            for (rel, stat) in got.replaced.done { local[rel] = stat }
-            for rel in got.removed.keys { forget(rel, in: &local) }
-            recordTrashed(got.removed.values.sorted { $0.originalPath < $1.originalPath }.map {
+        // 1–4. The files.
+        var hooks = LocalSync.Hooks()
+        hooks.trashOnDrive = { [weak self] items in await self?.trashForSync(items, root: root) }
+        hooks.moved = { [weak self] moves in await self?.itemsMoved(moves.map { (from: $0.from, to: $0.to) }) }
+        hooks.trashedHere = { [weak self] items in
+            await self?.recordTrashed(items.map {
                 TrashEntry(trashedPath: $0.trashedPath, originalPath: $0.originalPath, deletedAt: $0.deletedAt,
                            isFolder: $0.isFolder, name: $0.name)
             })
-            localRemoved = got.removed.count
-            for rel in copies + replaces where got.fresh.done[rel] == nil && got.replaced.done[rel] == nil {
-                undone.insert(rel)
-                if got.fresh.failed[rel] != nil || got.replaced.failed[rel] != nil { problems.append(rel) }
+        }
+        hooks.status = { [weak self] text in
+            Task { @MainActor [weak self] in self?.setActivity(activity, status: text) }
+        }
+        hooks.progress = { [weak self] fraction, file in
+            Task { @MainActor [weak self] in
+                self?.setActivity(activity, status: file, fraction: fraction)
+                self?.localSyncFraction = fraction
             }
-            for rel in deletes where got.removed[rel] == nil && local[rel] != nil { undone.insert(rel) }
-            stopped = got.fresh.stopped || got.replaced.stopped
+        }
+        let outcome = await LocalSync.execute(plan, removing: approved, removingHere: approvedHere, signal: signal, hooks: hooks)
+        if outcome.lostDrive {
+            // What was done stays done; nothing is written down as agreed, so the next Sync Now looks at the two
+            // sides as they really are and carries on from there.
+            endActivity(activity)
+            postNotice("Sync Stopped", "The drive stopped answering part-way through “\(name)”. Nothing was lost and nothing was removed by mistake — plug it back in and press Sync Now again to finish.")
+            localSyncQueue.removeAll()          // (the folders still waiting would only each say the drive is gone)
+            return
+        }
+        guard rootURL == root, !waitingForDrive else {
+            // Something else was opened while the files were going. They are where they were put; the notes and
+            // the record of what was agreed are left for the next Sync Now, which starts from the two sides as
+            // they are.
+            endActivity(activity)
+            postNotice("Sync Stopped", "Another folder was opened while “\(name)” was syncing. Its files are safe; press Sync Now again to finish.")
+            localSyncQueue.removeAll()
+            return
         }
 
         // 5. The notes: tags, Favorites, captions, birthdays, highlights, downloader records…
@@ -1459,30 +2109,27 @@ extension Library {
             LocalSync.mergeRootRecord(named: FolderLinks.fileName, localRoot: localRoot, driveRoot: root, both: both)
         }.value
 
-        // 7. What the two sides now agree on. Anything not done keeps its old place, so the next run tries it
-        //    again instead of misreading what was left.
-        var agreed: [String: LocalSync.Stat] = [:]
-        if both {
-            for (rel, here) in local {
-                if let there = drive[rel], LocalSync.same(here, there) { agreed[rel] = here }
-            }
-        } else {
-            agreed = local              // what changed here has been taken; what the drive changed is still to come
-        }
-        for rel in undone {
-            if let was = plan.base[rel] { agreed[rel] = was } else { agreed[rel] = nil }
-        }
+        // 7. What the two sides now agree on, and what the copy really takes on this iPhone — measured from the
+        //    files, never added up from what the run believes it did.
         var pair = plan.pair
         let now = Date().timeIntervalSince1970
         if both { pair.lastSync = now } else { pair.lastRetrieve = now }
-        pair.files = local.values.reduce(0) { $0 + ($1.folder ? 0 : 1) }
-        pair.bytes = local.values.reduce(0) { $0 + $1.size }
-        let manifest = agreed
-        let saved = pair
-        await Task.detached(priority: .utility) {
-            LocalSync.save(saved)
-            LocalSync.saveManifest(manifest, of: saved.id)
+        let manifest = outcome.manifest
+        let listed = outcome.local
+        let saved = await Task.detached(priority: .utility) { () -> LocalSync.Pair in
+            var p = pair
+            if let size = LocalSync.measure(localFolder) {
+                p.files = size.files
+                p.bytes = size.bytes
+            } else {
+                p.files = listed.values.reduce(0) { $0 + ($1.folder ? 0 : 1) }
+                p.bytes = listed.values.reduce(0) { $0 + $1.size }
+            }
+            LocalSync.save(p)
+            LocalSync.saveManifest(manifest, of: p.id)
+            return p
         }.value
+        pair = saved
         refreshLocalPairs()
 
         // 8. The caches that make the copy show at once, and the drive's shared files for the Mac.
@@ -1493,102 +2140,276 @@ extension Library {
         if plan.changesDrive || untagged > 0 { contentDidChange() } else if !quiet || plan.changesLocal { contentDidChange(under: driveFolder) }
         await syncDriveTags()
 
-        var line: String
-        let sentCount = sent.files.done.count, trashed = leaving.count - leaving.filter { undone.contains($0) }.count - replaceable.count
-        if both {
-            line = plan.isNew ? "“\(name)” is now on this iPhone (\(pair.files) file\(pair.files == 1 ? "" : "s"), \(pair.bytes.sizeString))."
-                              : "“\(name)” is in step with its local copy."
-        } else {
-            line = "Retrieved from the local copy of “\(name)”."
-        }
-        if sentCount > 0 { line += " \(sentCount) file\(sentCount == 1 ? "" : "s") went to the drive." }
-        if trashed > 0 { line += " \(trashed) deleted here went to the drive's Recently Deleted." }
-        if localRemoved > 0 {
-            line += " \(localRemoved) item\(localRemoved == 1 ? "" : "s") the drive no longer has went to this iPhone's Recently Deleted."
+        func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+        let whole = !outcome.stopped && outcome.problems.isEmpty && outcome.declined + outcome.copiesKept == 0
+        var line = plan.isNew ? "“\(name)” is now on this iPhone (\(count(pair.files, "file", "files")), \(pair.bytes.sizeString))."
+                              : (whole ? "“\(name)” is in step." : "“\(name)” was synced in part.")
+        var did: [String] = []
+        if outcome.sent > 0 { did.append("\(count(outcome.sent, "file", "files")) to the drive") }
+        if outcome.received > 0, !plan.isNew { did.append("\(count(outcome.received, "file", "files")) to this iPhone") }
+        if outcome.moved > 0 { did.append("\(count(outcome.moved, "item", "items")) moved") }
+        if !did.isEmpty { line += " " + did.joined(separator: ", ") + "." }
+        if outcome.bothKept > 0 { line += " \(count(outcome.bothKept, "file was", "files were")) changed on both sides — both versions kept (yours as “… (local copy)”)." }
+        if outcome.trashedOnDrive > 0 { line += " \(outcome.trashedOnDrive) deleted here went to the drive's Recently Deleted." }
+        if outcome.replacedOnDrive > 0 { line += " \(count(outcome.replacedOnDrive, "older version", "older versions")) on the drive went to its Recently Deleted." }
+        if outcome.removedHere > 0 {
+            line += " \(count(outcome.removedHere, "item", "items")) the drive no longer has went to this iPhone's Recently Deleted."
         }
         if untagged > 0 { line += " Her tag came off \(untagged) other cop\(untagged == 1 ? "y" : "ies") of photos marked not her." }
-        if copiesRemoved > 0 { line += " \(copiesRemoved) of those, in her other folders, went to Recently Deleted." }
-        let kept = declined.count + copiesKept
-        if kept > 0 { line += " \(kept) item\(kept == 1 ? " was" : "s were") left on the drive, as you chose." }
-        if stopped { line += " Stopped — the rest will go next time." }
-        if !problems.isEmpty {
-            let shown = problems.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
-            postNotice(both ? "Sync to Local Folder" : "Retrieve from Local Folder",
-                       line + " \(problems.count) item\(problems.count == 1 ? "" : "s") couldn't be done (\(shown)\(problems.count > 3 ? "…" : "")) — they'll be tried again next time.")
+        if outcome.copiesRemoved > 0 { line += " \(outcome.copiesRemoved) of those, in her other folders, went to Recently Deleted." }
+        let kept = outcome.declined + outcome.copiesKept
+        if kept > 0 { line += " \(count(kept, "item was", "items were")) left as \(kept == 1 ? "it is" : "they are"), as you chose." }
+        if !plan.caseClashes.isEmpty {
+            line += " \(count(plan.caseClashes.count, "item", "items")) stayed on this iPhone only: the drive already has \(plan.caseClashes.count == 1 ? "that name" : "those names") in other capital letters."
+        }
+        if outcome.stopped { line += " Stopped — the rest will go next time." }
+        if !outcome.problems.isEmpty {
+            let shown = outcome.problems.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+            postNotice("Sync Now",
+                       line + " \(count(outcome.problems.count, "item", "items")) couldn't be done (\(shown)\(outcome.problems.count > 3 ? "…" : "")) — \(outcome.problems.count == 1 ? "it" : "they")'ll be tried again next time.")
             endActivity(activity)
         } else if quiet && !plan.hasFileChanges && untagged == 0 {
-            endActivity(activity)               // a run by itself that found the two sides in step: nothing to say
+            endActivity(activity)               // found the two sides in step: nothing to say
         } else {
             endActivity(activity, result: line)
         }
     }
 
-    // MARK: Keeping pairs in step by themselves
+    // MARK: Where each kept folder stands
 
-    /// Whether folders kept on the iPhone are brought into step without being asked (off unless switched on in
-    /// Local Folders — the owner's choice, Dec 10: a sync is started with the Sync button).
-    var localAutoSyncOn: Bool {
-        get { UserDefaults.standard.object(forKey: LocalSync.autoKey) as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: LocalSync.autoKey) }
+    /// Something changed that may bear on a kept folder — the app came to the front (the drive may just have been
+    /// plugged in), files changed under one, a tag was edited. **Nothing is synced by this**: a sync only ever
+    /// starts from the Sync Now button (the owner's choice, said twice). It only has what the rows and the bar
+    /// *say* about each folder worked out afresh the next time they are on screen. `now`: at once (the app came
+    /// forward); otherwise a few seconds after the last of a burst of changes — a download writing file after
+    /// file is one looking-again, since working a folder's standing out reads both sides of it.
+    func keptFoldersMayHaveChanged(now: Bool = false) {
+        guard !localPairs.isEmpty else { return }
+        localStandingTask?.cancel()
+        localStandingTask = nil
+        if now {
+            releaseLocalSyncIfIdle()
+            localStandingAsked &+= 1
+            return
+        }
+        localStandingTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.localStandingTask = nil
+            self.localStandingAsked &+= 1
+        }
     }
 
-    /// Something changed under these folders: when one is — or holds, or is inside — a folder kept on the
-    /// iPhone too, its local copy follows in a moment.
+    /// Files changed under these folders: when one is — or holds, or is inside — a folder kept on the iPhone,
+    /// what its row says is worked out again (`keptFoldersMayHaveChanged`). Nothing is synced.
     func noteLocalPairsTouched(_ folders: [URL]) {
-        guard !localPairs.isEmpty, !localAutoSyncRunning, !isLocalRoot, let root = rootURL else { return }
-        let kept = localPairs.map { root.appendingPathComponent($0.relative, isDirectory: true).path }
+        guard !localPairs.isEmpty, localSyncRunning == nil, let root = rootURL else { return }
+        let roots = isLocalRoot ? localPairs.map { $0.localFolder.path }
+                                : localPairs.map { root.appendingPathComponent($0.relative, isDirectory: true).path }
         let touched = folders.contains { folder in
             let path = folder.path
-            return kept.contains { path == $0 || path.hasPrefix($0 + "/") || $0.hasPrefix(path + "/") }
+            return roots.contains { path == $0 || path.hasPrefix($0 + "/") || $0.hasPrefix(path + "/") }
         }
-        if touched { scheduleLocalAutoSync() }
+        if touched { keptFoldersMayHaveChanged() }
     }
 
-    /// Asks for a run of `autoSyncLocalPairs` shortly (a later ask puts it off again, so a burst of changes is
-    /// one run). Runs by themselves keep half a minute apart unless `evenIfRecent` — the app coming to the
-    /// front, when the drive may just have been plugged in. Asks made *during* a run are dropped: a run's own
-    /// writes must not start the next one.
-    func scheduleLocalAutoSync(after delay: Double = 10, evenIfRecent: Bool = false) {
-        guard localAutoSyncOn, !localPairs.isEmpty, !isLocalRoot, !localAutoSyncRunning, !pureTransferMode else { return }
-        let sinceLast = Date().timeIntervalSince1970 - localAutoSyncEnded
-        let wait = evenIfRecent ? delay : max(delay, 30 - sinceLast)
-        localAutoSyncTask?.cancel()
-        localAutoSyncTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(max(0.5, wait) * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            self.localAutoSyncTask = nil
-            await self.autoSyncLocalPairs()
+    /// Whether the drive the kept folders belong to can be reached right now — the open drive, or (looking at
+    /// the iPhone's own copies) the drive that was open before, found again through its bookmark. A drive that
+    /// can't be reached is "not connected", never "empty".
+    func refreshKeptDriveConnected() async {
+        var connected = false
+        if !isLocalRoot {
+            connected = rootURL != nil && !waitingForDrive
+        } else if let data = UserDefaults.standard.data(forKey: LocalSync.driveBookmarkKey) {
+            connected = await Task.detached(priority: .utility) { () -> Bool in
+                var stale = false
+                guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return false }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                var isDir: ObjCBool = false
+                return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+            }.value
+        }
+        if keptDriveConnected != connected { keptDriveConnected = connected }
+    }
+
+    /// While a kept folder's bar or the Local Folders list is on screen: looks every few seconds for the drive
+    /// (iOS says nothing when one is plugged in or pulled), so the Sync Now button appears when it can be used
+    /// and goes when it can't. A look is a bookmark resolved and one `stat`, off the main actor; nothing is read.
+    func watchKeptDrive() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled else { return }
+            if localSyncRunning == nil { await refreshKeptDriveConnected() }
         }
     }
 
-    /// Every folder of this drive that is kept on the iPhone, brought into step both ways — what changed
-    /// locally goes onto the drive, what changed on the drive comes to the local copy — without being asked.
-    /// **With one exception that is never automatic: taking something off the drive.** A pair whose run would
-    /// do that is not run here at all; its plan waits in `localSyncPending` for the review sheet, which lists
-    /// every item and its reason (`LocalSyncReview`). Once the person has seen a pair's removals in this
-    /// session they aren't put up again by themselves: the rest of that pair is done (`removing: []`) and the
-    /// removals stay for the next Sync / Retrieve they start.
-    func autoSyncLocalPairs() async {
-        guard localAutoSyncOn, let root = rootURL, !isLocalRoot, !waitingForDrive, !pureTransferMode, !localPairs.isEmpty,
-              !localAutoSyncRunning else { return }
-        localAutoSyncRunning = true
-        defer {
-            localAutoSyncRunning = false
-            localAutoSyncEnded = Date().timeIntervalSince1970
+    /// Works out where these kept folders stand — what each takes on this iPhone (measured), and what Sync Now
+    /// would do: with the drive open, by comparing the two sides (nothing is changed); without it, from the
+    /// iPhone's copy alone (what's waiting to go). Each row fills in as its answer comes, and keeps what it said
+    /// until the new answer is in.
+    ///
+    /// One folder at a time, whoever asks: the requests queue behind one another (`localStandingWork`), so two
+    /// screens asking at once — or a change arriving mid-way — never set two readings of the drive going.
+    func refreshLocalStanding(_ pairs: [LocalSync.Pair]) async {
+        await refreshKeptDriveConnected()
+        let before = localStandingWork
+        let work = Task { [weak self] in
+            await before?.value
+            await self?.workOutStanding(pairs)
         }
-        let driveName = root.lastPathComponent
-        for pair in localPairs where pair.driveName == driveName {
-            guard rootURL?.path == root.path, !waitingForDrive else { return }
-            let folder = root.appendingPathComponent(pair.relative, isDirectory: true)
-            guard let plan = await prepareLocalSync(of: folder, mode: .both, quiet: true) else { continue }
-            let removals = Set(plan.removals.map(\.rel))
-            if removals.isEmpty || removals.isSubset(of: localAutoAsked[pair.id] ?? []) {
-                await performLocalSync(plan, removing: [], quiet: true)
-            } else if localSyncPending == nil {
-                localAutoAsked[pair.id, default: []].formUnion(removals)
-                localSyncPending = plan
+        localStandingWork = work
+        await work.value
+    }
+
+    private func workOutStanding(_ pairs: [LocalSync.Pair]) async {
+        for pair in pairs {
+            let driveRoot: URL? = (!isLocalRoot && !waitingForDrive) ? rootURL : nil
+            // What an answer is good for: this asking, with this drive open (or none).
+            let stamp = "\(localStandingAsked)|\(driveRoot?.path ?? "")"
+            guard localStandingStamp[pair.id] != stamp, localSyncRunning != pair.id,
+                  localPairs.contains(where: { $0.id == pair.id }) else { continue }
+            let folder = pair.driveName == driveRoot?.lastPathComponent
+                ? driveRoot?.appendingPathComponent(pair.relative, isDirectory: true) : nil
+            let found = await Task.detached(priority: .utility) { LocalSync.standing(of: pair, driveFolder: folder) }.value
+            guard localSyncRunning != pair.id, localPairs.contains(where: { $0.id == pair.id }) else { continue }
+            if localStanding[pair.id] != found { localStanding[pair.id] = found }
+            localStandingStamp[pair.id] = stamp     // (an asking that came meanwhile finds this out of date, and looks again)
+        }
+    }
+
+    // MARK: The Sync Now button
+
+    /// **Sync Now**: the folders in `pairs` brought into step with the drive, both ways, one after another. It
+    /// runs because the button was pressed and for no other reason.
+    ///
+    /// One at a time (`localSyncBusy`, from the press until the last folder is done and every review answered).
+    /// From the iPhone's own copies the drive is reopened first (it must be plugged in) — and the iPhone's copies
+    /// are shown again, where they were, when everything is done. A folder whose sync removes nothing is done
+    /// straight away, with no question. One that would take anything off the drive or off this iPhone waits for
+    /// its review — every item listed with its reason — and the next folder follows when that is answered
+    /// (`localSyncAnswered`).
+    func syncLocalNow(_ pairs: [LocalSync.Pair]) {
+        releaseLocalSyncIfIdle()
+        guard !localSyncBusy else {
+            if localSyncPending != nil { localSyncNudge &+= 1 }     // a review is waiting to be shown: have it shown
+            showToast("A sync is already under way.")
+            return
+        }
+        guard !pairs.isEmpty else { return }
+        localSyncBusy = true
+        Task {
+            let cameFromLocal = isLocalRoot
+            if cameFromLocal {
+                let wasAt = path
+                guard reopenDrive() else {
+                    localSyncBusy = false
+                    return
+                }
+                // The local root's screens — and any sheet over them — go with it; the review is the drive's screen's.
+                localFoldersSheetOpen = false
+                localSyncReturnPath = wasAt
+                for _ in 0..<40 where rootURL == nil || isLocalRoot || waitingForDrive {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+            }
+            guard let root = rootURL, !isLocalRoot, !waitingForDrive else {
+                postNotice("Sync Now", "The drive isn't connected. Plug it in, then press Sync Now again.")
+                if cameFromLocal { returnToLocalFolders() }
+                localSyncBusy = false
+                return
+            }
+            let driveName = root.lastPathComponent
+            let mine = pairs.filter { $0.driveName == driveName }
+            guard !mine.isEmpty else {
+                postNotice("Sync Now", "None of these folders is kept from “\(driveName)”. Open that drive, then press Sync Now again.")
+                if cameFromLocal { returnToLocalFolders() }
+                localSyncBusy = false
+                return
+            }
+            localSyncReturnsToLocal = cameFromLocal
+            localSyncQueue = mine
+            await advanceLocalSyncQueue()
+        }
+    }
+
+    /// **Sync to Local Folder**, for a folder of the drive that isn't kept here yet: compared, then put to the
+    /// person — what it will take on this iPhone — and copied when they agree. (A folder already kept goes
+    /// through `syncLocalNow`.)
+    func startLocalSync(of folder: URL, mode: LocalSync.Mode) {
+        releaseLocalSyncIfIdle()
+        guard !localSyncBusy else {
+            if localSyncPending != nil { localSyncNudge &+= 1 }
+            showToast("A sync is already under way.")
+            return
+        }
+        localSyncBusy = true
+        Task {
+            localSyncComparing = true
+            let compared = await prepareLocalSync(of: folder, mode: mode)
+            localSyncComparing = false
+            guard let plan = compared else {
+                localSyncBusy = false
+                return
+            }
+            if plan.needsReview || (plan.isNew && plan.hasFileChanges) {
+                localSyncPending = plan                 // asked by the screen in front; answered → `localSyncAnswered`
+            } else {
+                await performLocalSync(plan, removing: [], removingHere: [])
+                localSyncBusy = false
             }
         }
+    }
+
+    /// The next folder waiting for Sync Now: compared, and either done at once (nothing would be removed) or
+    /// put up for its review (`localSyncPending`), in which case the queue waits for `localSyncAnswered`.
+    func advanceLocalSyncQueue() async {
+        while !localSyncQueue.isEmpty {
+            guard let root = rootURL, !isLocalRoot, !waitingForDrive else {
+                localSyncQueue.removeAll()
+                break
+            }
+            let pair = localSyncQueue.removeFirst()
+            let folder = root.appendingPathComponent(pair.relative, isDirectory: true)
+            localSyncComparing = true
+            let compared = await prepareLocalSync(of: folder, mode: .both)
+            localSyncComparing = false
+            guard let plan = compared else { continue }
+            if plan.needsReview {
+                localSyncPending = plan             // shown by the screen in front; the queue waits (still busy)
+                return
+            }
+            await performLocalSync(plan, removing: [], removingHere: [])
+        }
+        if localSyncReturnsToLocal { returnToLocalFolders() }
+        localSyncBusy = false
+    }
+
+    /// A waiting plan was answered (its sync done, or cancelled): on to the next folder, or the end.
+    func localSyncAnswered() {
+        guard localSyncPending == nil, localSyncRunning == nil, !localSyncComparing else { return }
+        Task { await advanceLocalSyncQueue() }
+    }
+
+    /// "Busy" with nothing behind it — nothing comparing, running, queued, waiting to be asked or being asked
+    /// (a question that went away unanswered with its screen): let go, so the Sync Now buttons aren't held back
+    /// until the app is next opened afresh. Looked at when the app comes forward and when Sync Now is asked for.
+    func releaseLocalSyncIfIdle() {
+        guard localSyncBusy, !localSyncComparing, localSyncRunning == nil, localSyncPending == nil,
+              localSyncQueue.isEmpty, localSyncAsking == nil else { return }
+        localSyncBusy = false
+    }
+
+    /// Back to the iPhone's copies after a Sync Now pressed among them — to the folder it was pressed in, as far
+    /// as that still exists.
+    private func returnToLocalFolders() {
+        localSyncReturnsToLocal = false
+        let back = localSyncReturnPath
+        localSyncReturnPath = []
+        openLocalFolders()
+        let fm = FileManager.default
+        let still = Array(back.prefix { fm.fileExists(atPath: $0.path) })   // (this iPhone's own storage: a few quick looks)
+        if !still.isEmpty { path = still }
     }
 
     /// Takes a folder off the iPhone: the local copy, the app's notes about the local copy, and the pair's
@@ -1605,6 +2426,10 @@ extension Library {
     /// copies at the time steps back out of it.
     func desync(_ pairs: [LocalSync.Pair]) async {
         guard !pairs.isEmpty else { return }
+        guard !localSyncBusy else {             // (a copy deleted under a sync would be written back half-made)
+            showToast("A sync is under way — de-sync when it has finished.")
+            return
+        }
         let gone = pairs
         await Task.detached(priority: .userInitiated) {
             for pair in gone { LocalSync.remove(pair, withFiles: true) }
@@ -1614,7 +2439,9 @@ extension Library {
             let base = pair.localFolder.path, prefix = base + "/"
             forgetMetadata { $0 == base || $0.hasPrefix(prefix) }
             path.removeAll { $0.path == base || $0.path.hasPrefix(prefix) }
-            bytes += pair.bytes
+            bytes += localStanding[pair.id]?.bytes ?? pair.bytes
+            localStanding[pair.id] = nil
+            localStandingStamp[pair.id] = nil
         }
         refreshLocalPairs()
         if isLocalRoot { contentDidChange() }
