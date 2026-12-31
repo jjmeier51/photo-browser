@@ -1,0 +1,491 @@
+import SwiftUI
+
+/// Videoza's tool panels for a clip. Each opens in the editor's tool sheet (`VEToolSheet`), which gives it the
+/// ✕ / ✓ row: everything done inside one panel is one undo step, and ✕ takes all of it back. So every control
+/// here changes the document with `commit: false` and leaves the ending to the sheet.
+enum VZTool: Equatable {
+    case adjust, face, body, makeup, skin, contort, lens, backdrop, fade, overlay
+
+    var title: String {
+        switch self {
+        case .adjust: return "Adjust"
+        case .face: return "Face"
+        case .body: return "Body"
+        case .makeup: return "Makeup"
+        case .skin: return "Skin & Hair"
+        case .contort: return "Contort"
+        case .lens: return "Lens Correction"
+        case .backdrop: return "Background"
+        case .fade: return "Fade"
+        case .overlay: return "Text & Sticker"
+        }
+    }
+}
+
+struct VZToolPanel: View {
+    let session: VEEditorSession
+    let tool: VZTool
+
+    var body: some View {
+        Group {
+            switch tool {
+            case .adjust: VZAdjustPanel(session: session)
+            case .face: VZShapePanel(session: session, knobs: VZShape.face, first: "eyes",
+                                     note: "Follows the face found in each frame. Play the clip to check it holds.")
+            case .body: VZShapePanel(session: session, knobs: VZShape.body, first: "slim",
+                                     note: "Follows the body found in each frame; the background stays still.")
+            case .makeup: VZMakeupPanel(session: session)
+            case .skin: VZSkinPanel(session: session)
+            case .contort: VZContortPanel(session: session)
+            case .lens: VZLensPanel(session: session)
+            case .backdrop: VZBackdropPanel(session: session)
+            case .fade: VZFadePanel(session: session)
+            case .overlay: VZOverlayPanel(session: session)
+            }
+        }
+        .foregroundStyle(.white)
+        .tint(VZTheme.accent)
+    }
+}
+
+// MARK: - Building blocks
+
+/// A row of named sliders, CapCut's way: chips to choose one, a single slider underneath for the one chosen.
+/// A chip whose value isn't at rest carries a dot.
+struct VZKnobs<Root>: View {
+    let knobs: [VZKnob<Root>]
+    let value: Root
+    @Binding var picked: String
+    let set: (WritableKeyPath<Root, Double>, Double) -> Void
+
+    private var current: VZKnob<Root>? { knobs.first { $0.id == picked } ?? knobs.first }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(knobs) { k in
+                        let on = k.id == current?.id
+                        let moved = abs(value[keyPath: k.keyPath]) > 0.0001
+                        Button { picked = k.id } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: k.symbol).font(.system(size: 17))
+                                    .frame(width: 42, height: 42)
+                                    .background(on ? VZTheme.accent : VZTheme.raised, in: Circle())
+                                    .overlay(alignment: .topTrailing) {
+                                        if moved { Circle().fill(VZTheme.accent2).frame(width: 8, height: 8) }
+                                    }
+                                Text(k.title).font(.caption2).lineLimit(1)
+                            }
+                            .frame(width: 64)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            if let k = current {
+                VZSlider(value: value[keyPath: k.keyPath], range: k.range) { set(k.keyPath, $0) }
+                    .padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+/// One slider with its number (shown ×100, as CapCut does); a two-way slider settles on its middle.
+struct VZSlider: View {
+    let value: Double
+    var range: ClosedRange<Double> = -1...1
+    var label: String? = nil
+    let onChange: (Double) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let label { Text(label).font(.caption).frame(width: 74, alignment: .leading) }
+            Text("\(Int((value * 100).rounded()))").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
+            Slider(value: Binding(get: { min(range.upperBound, max(range.lowerBound, value)) },
+                                  set: { v in
+                                      // A two-way slider settles on its middle.
+                                      onChange(range.lowerBound < 0 && abs(v) < 0.02 ? 0 : v)
+                                  }), in: range)
+        }
+    }
+}
+
+struct VZChip: View {
+    let title: String
+    let on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.caption.bold()).lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(on ? VZTheme.accent : VZTheme.raised, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private func vzColor(_ c: VZColor) -> Color { Color(red: c.r, green: c.g, blue: c.b) }
+
+private func vzColor(_ c: Color) -> VZColor {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+    return VZColor(Double(min(1, max(0, r))), Double(min(1, max(0, g))), Double(min(1, max(0, b))))
+}
+
+/// The foot of a panel: what it can do to everything at once.
+private struct VZPanelFoot: View {
+    var reset: (() -> Void)?
+    var applyAll: (() -> Void)?
+    var extra: (title: String, action: () -> Void)?
+    var body: some View {
+        HStack(spacing: 14) {
+            if let extra { Button(extra.title, action: extra.action).font(.caption.bold()) }
+            if let reset { Button("Reset", action: reset).font(.caption) }
+            Spacer()
+            if let applyAll { Button("Apply to all clips", action: applyAll).font(.caption) }
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+// MARK: - Adjust
+
+struct VZAdjustPanel: View {
+    let session: VEEditorSession
+    @State private var picked = "brightness"
+
+    var body: some View {
+        VStack(spacing: 8) {
+            VZKnobs(knobs: VZAdjust.sliders, value: session.selectedFX.adjust, picked: $picked) { path, v in
+                session.setFX("Adjust") { $0.adjust[keyPath: path] = v }
+            }
+            VZPanelFoot(reset: { session.setFX("Adjust") { $0.adjust = VZAdjust() } },
+                        applyAll: { session.applyFXToAll("Adjust all clips") { from, to in to.adjust = from.adjust } },
+                        extra: ("Enhance", { session.setFX("Enhance") { $0.adjust = VZAdjustRender.enhanced } }))
+        }
+    }
+}
+
+// MARK: - Face and body
+
+struct VZShapePanel: View {
+    let session: VEEditorSession
+    let knobs: [VZKnob<VZShape>]
+    let first: String
+    let note: String
+    @State private var picked = ""
+
+    var body: some View {
+        VStack(spacing: 8) {
+            VZKnobs(knobs: knobs, value: session.selectedFX.shape,
+                    picked: Binding(get: { picked.isEmpty ? first : picked }, set: { picked = $0 })) { path, v in
+                session.setFX("Reshape") { $0.shape[keyPath: path] = v }
+            }
+            Text(note).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 16)
+            VZPanelFoot(reset: {
+                session.setFX("Reshape") { fx in for k in knobs { fx.shape[keyPath: k.keyPath] = 0 } }
+            }, applyAll: {
+                let paths = knobs.map(\.keyPath)
+                session.applyFXToAll("Reshape all clips") { from, to in
+                    for p in paths { to.shape[keyPath: p] = from.shape[keyPath: p] }
+                }
+            })
+        }
+    }
+}
+
+// MARK: - Makeup
+
+struct VZMakeupPanel: View {
+    let session: VEEditorSession
+    @State private var part = "lips"
+
+    private var makeup: VZMakeup { session.selectedFX.makeup }
+    private func set(_ change: @escaping (inout VZMakeup) -> Void) { session.setFX("Makeup") { change(&$0.makeup) } }
+
+    private let parts: [(id: String, title: String, symbol: String)] = [
+        ("lips", "Lipstick", "mouth"), ("blush", "Blush", "circle.circle"), ("eyeshadow", "Eye shadow", "eye"),
+        ("eyeliner", "Eyeliner", "pencil.tip"), ("lashes", "Lashes", "eyebrow"), ("brows", "Brows", "line.diagonal"),
+        ("freckles", "Freckles", "circle.grid.3x3"), ("strength", "Overall", "dial.medium"),
+    ]
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(VZMakeup.looks) { look in
+                        VZChip(title: look.title, on: makeup == look.makeup) { set { $0 = look.makeup } }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(parts, id: \.id) { p in
+                        Button { part = p.id } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: p.symbol).font(.system(size: 15)).frame(width: 36, height: 36)
+                                    .background(part == p.id ? VZTheme.accent : VZTheme.raised, in: Circle())
+                                Text(p.title).font(.caption2).lineLimit(1)
+                            }
+                            .frame(width: 62)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            HStack(spacing: 10) {
+                switch part {
+                case "lips":
+                    VZSlider(value: makeup.lips, range: 0...1) { v in set { $0.lips = v } }
+                    ColorPicker("", selection: Binding(get: { vzColor(makeup.lipsColor) }, set: { c in set { $0.lipsColor = vzColor(c) } }), supportsOpacity: false).labelsHidden()
+                case "blush":
+                    VZSlider(value: makeup.blush, range: 0...1) { v in set { $0.blush = v } }
+                    ColorPicker("", selection: Binding(get: { vzColor(makeup.blushColor) }, set: { c in set { $0.blushColor = vzColor(c) } }), supportsOpacity: false).labelsHidden()
+                case "eyeshadow":
+                    VZSlider(value: makeup.eyeshadow, range: 0...1) { v in set { $0.eyeshadow = v } }
+                    ColorPicker("", selection: Binding(get: { vzColor(makeup.eyeshadowColor) }, set: { c in set { $0.eyeshadowColor = vzColor(c) } }), supportsOpacity: false).labelsHidden()
+                case "eyeliner": VZSlider(value: makeup.eyeliner, range: 0...1) { v in set { $0.eyeliner = v } }
+                case "lashes": VZSlider(value: makeup.lashes, range: 0...1) { v in set { $0.lashes = v } }
+                case "brows": VZSlider(value: makeup.brows, range: 0...1) { v in set { $0.brows = v } }
+                case "freckles":
+                    Stepper("Freckles: \(makeup.freckles)", value: Binding(get: { makeup.freckles }, set: { n in set { $0.freckles = n } }), in: 0...5)
+                        .font(.caption)
+                default: VZSlider(value: makeup.strength, range: 0...1) { v in set { $0.strength = v } }
+                }
+            }
+            .padding(.horizontal, 16)
+            VZPanelFoot(reset: { set { $0 = VZMakeup() } },
+                        applyAll: { session.applyFXToAll("Makeup on all clips") { from, to in to.makeup = from.makeup } })
+        }
+    }
+}
+
+// MARK: - Skin and hair
+
+struct VZSkinPanel: View {
+    let session: VEEditorSession
+    @State private var part = "smooth"
+
+    private var skin: VZSkin { session.selectedFX.skin }
+    private func set(_ change: @escaping (inout VZSkin) -> Void) { session.setFX("Skin & hair") { change(&$0.skin) } }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                VZChip(title: "Smooth", on: part == "smooth") { part = "smooth" }
+                VZChip(title: "Skin tone", on: part == "tone") { part = "tone" }
+                VZChip(title: "Teeth", on: part == "teeth") { part = "teeth" }
+                VZChip(title: "Hair colour", on: part == "hair") { part = "hair" }
+            }
+            switch part {
+            case "tone":
+                VZSlider(value: skin.tone, range: -1...1) { v in set { $0.tone = v } }.padding(.horizontal, 16)
+                Text("Left is paler, right more tanned.").font(.caption2).foregroundStyle(.secondary)
+            case "teeth":
+                VZSlider(value: skin.teeth, range: 0...1) { v in set { $0.teeth = v } }.padding(.horizontal, 16)
+            case "hair":
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(VZSkin.hairColors, id: \.name) { c in
+                            Button {
+                                set { s in s.hairColor = c.color; if s.hair == 0 { s.hair = 0.7 } }
+                            } label: {
+                                VStack(spacing: 3) {
+                                    Circle().fill(vzColor(c.color)).frame(width: 34, height: 34)
+                                        .overlay(Circle().stroke(skin.hairColor == c.color && skin.hair > 0 ? Color.white : Color.white.opacity(0.2),
+                                                                 lineWidth: skin.hairColor == c.color && skin.hair > 0 ? 2.5 : 1))
+                                    Text(c.name).font(.caption2).lineLimit(1)
+                                }
+                                .frame(width: 60)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        ColorPicker("", selection: Binding(get: { vzColor(skin.hairColor) },
+                                                           set: { c in set { s in s.hairColor = vzColor(c); if s.hair == 0 { s.hair = 0.7 } } }),
+                                    supportsOpacity: false).labelsHidden()
+                    }
+                    .padding(.horizontal, 12)
+                }
+                VZSlider(value: skin.hair, range: 0...1) { v in set { $0.hair = v } }.padding(.horizontal, 16)
+                Text("Colours what surrounds the face within the person's outline. Clothes at the shoulders can take some of it.")
+                    .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16)
+            default:
+                VZSlider(value: skin.smooth, range: 0...1) { v in set { $0.smooth = v } }.padding(.horizontal, 16)
+            }
+            VZPanelFoot(reset: { set { $0 = VZSkin() } },
+                        applyAll: { session.applyFXToAll("Skin & hair on all clips") { from, to in to.skin = from.skin } })
+        }
+    }
+}
+
+// MARK: - Contort
+
+struct VZContortPanel: View {
+    let session: VEEditorSession
+    @State private var picked: String?
+
+    private var points: [VZWarpPoint] { session.selectedFX.warps }
+    private var current: VZWarpPoint? { points.first { $0.id == picked } ?? points.last }
+
+    private func add(_ kind: String) {
+        var p = VZWarpPoint()
+        p.kind = kind
+        session.setFX("Contort") { $0.warps.append(p) }
+        picked = p.id
+    }
+    private func change(_ id: String, _ edit: @escaping (inout VZWarpPoint) -> Void) {
+        session.setFX("Contort") { fx in
+            if let i = fx.warps.firstIndex(where: { $0.id == id }) { edit(&fx.warps[i]) }
+        }
+    }
+    private func name(_ kind: String) -> String {
+        switch kind {
+        case "pinch": return "Pinch"
+        case "twirl": return "Twirl"
+        case "twirlBack": return "Twirl back"
+        default: return "Bulge"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Menu {
+                        Button("Bulge") { add("bulge") }
+                        Button("Pinch") { add("pinch") }
+                        Button("Twirl") { add("twirl") }
+                        Button("Twirl back") { add("twirlBack") }
+                    } label: {
+                        Label("Add", systemImage: "plus").font(.caption.bold())
+                            .padding(.horizontal, 12).padding(.vertical, 8).background(VZTheme.accent, in: Capsule())
+                    }
+                    ForEach(Array(points.enumerated()), id: \.element.id) { i, p in
+                        VZChip(title: "\(i + 1) · \(name(p.kind))", on: p.id == current?.id) { picked = p.id }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            if let p = current {
+                VStack(spacing: 2) {
+                    VZSlider(value: p.x, range: 0...1, label: "Across") { v in change(p.id) { $0.x = v } }
+                    VZSlider(value: p.y, range: 0...1, label: "Down") { v in change(p.id) { $0.y = v } }
+                    VZSlider(value: p.radius, range: 0.03...0.8, label: "Size") { v in change(p.id) { $0.radius = v } }
+                    VZSlider(value: p.strength, range: 0...1, label: "Strength") { v in change(p.id) { $0.strength = v } }
+                }
+                .padding(.horizontal, 16)
+                HStack {
+                    Button(role: .destructive) {
+                        let id = p.id
+                        session.setFX("Contort") { $0.warps.removeAll { $0.id == id } }
+                        picked = nil
+                    } label: { Label("Remove this point", systemImage: "trash").font(.caption) }
+                    Spacer()
+                    Button("Remove all") { session.setFX("Contort") { $0.warps = [] }; picked = nil }.font(.caption)
+                }
+                .padding(.horizontal, 16)
+            } else {
+                Text("Add a point, then place it and set how far it reaches. A point stays where it is on the picture for the whole clip.")
+                    .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+// MARK: - Lens
+
+struct VZLensPanel: View {
+    let session: VEEditorSession
+    private var lens: VZLens { session.selectedFX.lens }
+    private func set(_ change: @escaping (inout VZLens) -> Void) { session.setFX("Lens correction") { change(&$0.lens) } }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(VZLens.presets, id: \.name) { p in
+                        VZChip(title: p.name, on: abs(lens.amount - p.amount) < 0.005) { set { $0.amount = p.amount } }
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            VStack(spacing: 2) {
+                VZSlider(value: lens.amount, range: 0...1, label: "Straighten") { v in set { $0.amount = v } }
+                VZSlider(value: lens.zoom, range: -0.5...1, label: "Zoom") { v in set { $0.zoom = v } }
+            }
+            .padding(.horizontal, 16)
+            Text("Straightens the curve of an action camera or ultra-wide lens. Raise Straighten until lines that should be straight are; zoom out to see more of the edges.")
+                .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16)
+            VZPanelFoot(reset: { set { $0 = VZLens() } },
+                        applyAll: { session.applyFXToAll("Lens correction on all clips") { from, to in to.lens = from.lens } })
+        }
+    }
+}
+
+// MARK: - Background
+
+struct VZBackdropPanel: View {
+    let session: VEEditorSession
+    private var backdrop: VZBackdrop { session.selectedFX.backdrop }
+    private func set(_ change: @escaping (inout VZBackdrop) -> Void) { session.setFX("Background") { change(&$0.backdrop) } }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                VZChip(title: "As it is", on: backdrop.kind == "none") { set { $0.kind = "none" } }
+                VZChip(title: "Blur", on: backdrop.kind == "blur") { set { $0.kind = "blur" } }
+                VZChip(title: "Colour", on: backdrop.kind == "color") { set { $0.kind = "color" } }
+            }
+            if backdrop.kind == "blur" {
+                VZSlider(value: backdrop.blur, range: 0.05...1) { v in set { $0.blur = v } }.padding(.horizontal, 16)
+            } else if backdrop.kind == "color" {
+                HStack(spacing: 10) {
+                    ForEach([VZColor(0, 0.7, 0.25), VZColor(0.1, 0.3, 0.95), VZColor(1, 1, 1), VZColor(0, 0, 0), VZColor(0.98, 0.3, 0.62)], id: \.self) { c in
+                        Button { set { $0.color = c } } label: {
+                            Circle().fill(vzColor(c)).frame(width: 32, height: 32)
+                                .overlay(Circle().stroke(Color.white.opacity(backdrop.color == c ? 1 : 0.25), lineWidth: backdrop.color == c ? 2.5 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    ColorPicker("", selection: Binding(get: { vzColor(backdrop.color) }, set: { c in set { $0.color = vzColor(c) } }),
+                                supportsOpacity: false).labelsHidden()
+                }
+            }
+            Text("Keeps the people in the clip and changes what's behind them.")
+                .font(.caption2).foregroundStyle(.secondary)
+            VZPanelFoot(reset: { set { $0 = VZBackdrop() } },
+                        applyAll: { session.applyFXToAll("Background on all clips") { from, to in to.backdrop = from.backdrop } })
+        }
+    }
+}
+
+// MARK: - Fades
+
+struct VZFadePanel: View {
+    let session: VEEditorSession
+    private var clip: VEClip? { session.selectedClip }
+    private var fadeIn: Double { VETimeUtil.seconds(clip?.fadeIn ?? 0) }
+    private var fadeOut: Double { VETimeUtil.seconds(clip?.fadeOut ?? 0) }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            row("Fade in", fadeIn) { session.setFades(fadeIn: $0, fadeOut: fadeOut, commit: false) }
+            row("Fade out", fadeOut) { session.setFades(fadeIn: fadeIn, fadeOut: $0, commit: false) }
+            Text("The clip's own sound comes up from, and goes down to, silence.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func row(_ title: String, _ value: Double, _ set: @escaping (Double) -> Void) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.caption).frame(width: 74, alignment: .leading)
+            Text(String(format: "%.1f s", value)).font(.caption.monospacedDigit()).frame(width: 44, alignment: .trailing)
+            Slider(value: Binding(get: { value }, set: { set($0) }), in: 0...5, step: 0.1)
+        }
+    }
+}

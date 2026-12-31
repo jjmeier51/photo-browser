@@ -379,6 +379,13 @@ struct ViewerView: View {
                             } label: {
                                 Label("Clip Video…", systemImage: "film.stack")
                             }
+                            // The whole editor, in its own app; this video is read there, never changed.
+                            Button {
+                                let url = current.url
+                                DispatchQueue.main.async { library.sendToVideoza([url]) }
+                            } label: {
+                                Label("Send to Videoza", systemImage: "wand.and.stars.inverse")
+                            }
                         }
                         if let current, current.kind == .video, !isWebVideo(current.url) {
                             // A few seconds from where the video is now, as a folder's moving cover.

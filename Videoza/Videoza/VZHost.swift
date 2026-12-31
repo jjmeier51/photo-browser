@@ -1,0 +1,248 @@
+import SwiftUI
+
+/// How the editor is opened.
+enum VZLaunch: Identifiable {
+    case open(URL)                  // a project
+    case new(items: [URL])          // a new project, with these files (none: the picker opens)
+    case handoff(String)            // videos sent over by Photo Browser (`VideozaLink.Handoff`)
+
+    var id: String {
+        switch self {
+        case .open(let u): return "open:" + u.path
+        case .new(let items): return "new:" + items.map(\.path).joined(separator: "|")
+        case .handoff(let id): return "handoff:" + id
+        }
+    }
+}
+
+/// Turns a launch into an open editor: makes or reads the project, brings the media in behind a progress
+/// screen (so the editor never opens on a black canvas), and — for videos from Photo Browser — writes down
+/// each one's tags and place before anything else happens to them.
+struct VZEditorHost: View {
+    let launch: VZLaunch
+    @Environment(\.dismiss) private var dismiss
+    @State private var session: VEEditorSession?
+    @State private var error: VEError?
+    @State private var problem: String?
+    @State private var corruptPackage: URL?
+    @State private var progress = VEOpenProgress(fraction: 0.02, label: "Getting ready…")
+    private let workspace = VZWorkspace.shared
+
+    var body: some View {
+        Group {
+            if let session {
+                VEEditorView(session: session, onClose: { dismiss() }, onShowInBrowser: nil)
+            } else {
+                ZStack {
+                    VZTheme.background.ignoresSafeArea()
+                    if let error {
+                        failure(error.title, error.message)
+                    } else if let problem {
+                        failure("Couldn't open these videos", problem)
+                    } else {
+                        VEOpenProgressView(progress: progress)
+                    }
+                }
+                .preferredColorScheme(.dark)
+            }
+        }
+        .task { await resolve() }
+    }
+
+    private func failure(_ title: String, _ message: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 36)).foregroundStyle(.yellow)
+            Text(title).font(.title3.bold()).multilineTextAlignment(.center)
+            Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if let pkg = corruptPackage {
+                Button("Rebuild from Media") { Task { await rebuild(pkg) } }.buttonStyle(.borderedProminent)
+            }
+            Button("Close") { dismiss() }.buttonStyle(.bordered)
+        }
+        .padding(32)
+    }
+
+    private func report(_ fraction: Double, _ label: String, _ detail: String? = nil) {
+        progress = VEOpenProgress(fraction: max(progress.fraction, fraction), label: label, detail: detail)
+    }
+
+    private func resolve() async {
+        guard session == nil, error == nil, problem == nil else { return }
+        let store = workspace.store
+        do { try await Task.detached { try store.ensureLayout() }.value } catch {
+            self.error = store.isReadOnly ? .readOnlyVolume : .driveUnavailable
+            return
+        }
+        switch launch {
+        case .open(let pkg): await open(pkg)
+        case .new(let items): await create(named: VENames.defaultProjectName(), items: items, store: store)
+        case .handoff(let id): await receive(id, store: store)
+        }
+    }
+
+    // MARK: From Photo Browser
+
+    private func receive(_ id: String, store: VEDriveStore) async {
+        report(0.06, "Reading what Photo Browser sent…")
+        let root = workspace.root
+        let onDrive = workspace.kind == .drive
+        let found: VZFoundHandoff? = await Task.detached(priority: .userInitiated) { () -> VZFoundHandoff? in
+            guard let h = VideozaLink.handoff(id) else { return nil }
+            var urls: [URL] = [], items: [VideozaLink.Item] = []
+            for item in h.items {
+                var url: URL?
+                if h.mode == "reference", onDrive, let rel = item.rel { url = root.appendingPathComponent(rel) }
+                else if let file = item.file, let dir = VideozaLink.inbox(id) { url = dir.appendingPathComponent(file) }
+                if let url, FileManager.default.fileExists(atPath: url.path) { urls.append(url); items.append(item) }
+            }
+            return VZFoundHandoff(handoff: h, urls: urls, items: items)
+        }.value
+        guard let found else {
+            problem = "What Photo Browser sent is no longer there. Send the videos again from Photo Browser."
+            return
+        }
+        guard !found.urls.isEmpty else {
+            problem = found.handoff.mode == "reference"
+                ? "Photo Browser sent these as files on the drive, and Videoza can't see them there. Check that Videoza is using the same drive folder (Home ▸ the folder button), then send them again."
+                : "The copies Photo Browser made are no longer there. Send the videos again from Photo Browser."
+            return
+        }
+        let first = (found.items.first?.name as NSString?)?.deletingPathExtension ?? "Project"
+        let name = found.items.count == 1 ? first : "\(first) + \(found.items.count - 1)"
+        guard let s = await create(named: VENames.sanitize(name, fallback: "Project"), items: found.urls, store: store, present: false) else { return }
+
+        // Each video's tags and place, written down beside the edit.
+        var notes: [String: VZNotes.Source] = [:]
+        let media = s.project.media
+        for (item, url) in zip(found.items, found.urls) {
+            let wanted = store.reference(for: url, package: s.document.packageURL)
+            let source = media.first { $0.path == wanted } ?? media.first { $0.originalName == url.lastPathComponent && notes[$0.id] == nil }
+            guard let source else { continue }
+            notes[source.id] = VZNotes.Source(tags: item.tags, origin: item.rel)
+        }
+        let handoff = found.handoff
+        s.document.updateExtra { VZNotes.note(notes, folderRel: handoff.folderRel, marker: handoff.marker, in: &$0) }
+        await s.document.saveNow()
+        // The hand-off has been taken in: its note (and, when the videos were copied across, those copies —
+        // the project has its own now) goes. A video that didn't come in keeps the hand-off for another try.
+        if s.importSkipped.isEmpty {
+            await Task.detached(priority: .utility) { VideozaLink.finish(inbox: id) }.value
+        }
+        report(0.97, "Building the preview…")
+        session = s
+    }
+
+    // MARK: Projects
+
+    @discardableResult
+    private func create(named name: String, items: [URL], store: VEDriveStore, present: Bool = true) async -> VEEditorSession? {
+        let settings = store.loadSettings()
+        var ps = VEProjectSettings()
+        ps.defaultPhotoDuration = settings.defaultPhotoDuration
+        ps.proxyPlayback = settings.proxyPlayback
+        ps.canvas.ratio = .original
+        report(0.15, "Creating the project…")
+        do {
+            let doc = try await VEDocument.create(name: name, settings: ps, store: store)
+            let s = VEEditorSession(document: doc, store: store, settings: settings)
+            if !items.isEmpty {
+                report(0.3, "Bringing the videos in…")
+                await s.importAndWait(items, insertAtPlayhead: false) { f, name in
+                    report(0.3 + 0.62 * f, "Bringing the videos in…", name.isEmpty ? nil : name)
+                }
+            } else {
+                s.showImport = VEImportRequest(insertAtPlayhead: false)
+            }
+            if present { report(0.97, "Building the preview…"); session = s }
+            return s
+        } catch let e as VEError {
+            error = e
+        } catch {
+            self.error = store.isReachable() ? .exportFailed("The project couldn't be created.") : .driveUnavailable
+        }
+        return nil
+    }
+
+    private func open(_ pkg: URL) async {
+        let store = workspace.store
+        report(0.15, "Reading the project…")
+        do {
+            let doc = try await VEDocument.open(packageURL: pkg, store: store)
+            let s = VEEditorSession(document: doc, store: store, settings: store.loadSettings())
+            await warm(doc, store: store)
+            report(0.97, "Building the preview…")
+            session = s
+        } catch let e as VEError {
+            error = e
+            if case .documentCorrupt = e { corruptPackage = pkg }
+        } catch {
+            self.error = store.isReachable() ? .documentCorrupt(recovered: false) : .driveUnavailable
+            corruptPackage = pkg
+        }
+    }
+
+    private func rebuild(_ pkg: URL) async {
+        let store = workspace.store
+        error = nil
+        corruptPackage = nil
+        report(0.15, "Rebuilding from media…")
+        do {
+            let doc = try await VEDocument.rebuild(packageURL: pkg, store: store)
+            let s = VEEditorSession(document: doc, store: store, settings: store.loadSettings())
+            await warm(doc, store: store)
+            session = s
+        } catch {
+            self.error = .exportFailed("The project couldn't be rebuilt from its media.")
+        }
+    }
+
+    /// Reads the project's video files now, with the bar moving per file, so the first preview is instant.
+    private func warm(_ doc: VEDocument, store: VEDriveStore) async {
+        let p = doc.project
+        let used = p.usedMediaIDs
+        let videos = p.media.filter { used.contains($0.id) && $0.kind == .video }
+        guard !videos.isEmpty else { return }
+        let package = doc.packageURL
+        for (i, s) in videos.enumerated() {
+            report(0.3 + 0.6 * Double(i) / Double(videos.count), "Loading media…", s.displayName)
+            let url = store.resolve(s.path, package: package)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            _ = try? await VEAssetCache.shared.asset(for: url)
+        }
+    }
+}
+
+/// A hand-off with the files that could be reached.
+nonisolated struct VZFoundHandoff: Sendable {
+    var handoff: VideozaLink.Handoff
+    var urls: [URL]
+    var items: [VideozaLink.Item]
+}
+
+/// What the opening screen shows while the editor is being prepared.
+struct VEOpenProgress: Equatable {
+    var fraction: Double
+    var label: String
+    var detail: String? = nil
+}
+
+struct VEOpenProgressView: View {
+    let progress: VEOpenProgress
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "film.stack").font(.system(size: 40)).foregroundStyle(VZTheme.accent)
+            Text(progress.label).font(.headline)
+            ProgressView(value: min(1, max(0, progress.fraction)))
+                .tint(VZTheme.accent)
+                .frame(maxWidth: 320)
+            Text(progress.detail ?? " ")
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                .frame(maxWidth: 320)
+            Text("\(Int((min(1, max(0, progress.fraction)) * 100).rounded()))%")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(32)
+        .animation(.easeInOut(duration: 0.2), value: progress.fraction)
+    }
+}

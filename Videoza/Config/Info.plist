@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Base Info.plist for Videoza. GENERATE_INFOPLIST_FILE stays YES, so the build merges the
+	     INFOPLIST_KEY_* settings (name, usage string, scene manifest, orientations) on top of this.
+	     Only keys with no INFOPLIST_KEY_* equivalent live here. Kept in Config/ (not Videoza/) so the
+	     target's synchronized file group doesn't try to copy it into the bundle. -->
+	<!-- videoza://handoff?id=… — how Photo Browser hands videos over (PhotoBrowser/VideozaLink.swift). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>jayymei.Videoza</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>videoza</string>
+			</array>
+		</dict>
+	</array>
+	<!-- With no drive chosen, projects and exports live in Documents/Videoza: these two make that
+	     folder show in the Files app ("On My iPhone ▸ Videoza"). -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+</dict>
+</plist>

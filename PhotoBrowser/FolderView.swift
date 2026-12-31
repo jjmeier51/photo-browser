@@ -1305,6 +1305,13 @@ struct FolderView: View {
                     } label: {
                         Label("Clip Video…", systemImage: "film.stack")
                     }
+                    // The whole editor, in its own app: the video is read there, never changed (VideozaBridge.swift).
+                    Button {
+                        let e = entry
+                        DispatchQueue.main.async { library.sendToVideoza([e.url]) }
+                    } label: {
+                        Label("Send to Videoza", systemImage: "wand.and.stars.inverse")
+                    }
                 }
                 if !isWebVideo(entry.url) {
                     Button {
@@ -3604,6 +3611,10 @@ struct FolderView: View {
                     Button {
                         DispatchQueue.main.async { videoEditorLaunch = .addTo(items: items); selecting = false; selection.removeAll() }
                     } label: { Label("Add to Video Project…", systemImage: "rectangle.stack.badge.plus") }
+                    // The same items to Videoza (the separate editing app), in selection order; their tags go along.
+                    Button {
+                        DispatchQueue.main.async { library.sendToVideoza(items); selecting = false; selection.removeAll() }
+                    } label: { Label(items.count == 1 ? "Send to Videoza" : "Send \(items.count) to Videoza", systemImage: "wand.and.stars.inverse") }
                 }
                 }   // !pureTransferMode
                 if selected.contains(where: { extraVideoExtensions.contains($0.url.pathExtension.lowercased()) }) {

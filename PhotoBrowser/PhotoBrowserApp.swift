@@ -33,6 +33,9 @@ struct PhotoBrowserApp: App {
                 // arrives as a file URL (iOS has copied it into Documents/Inbox); the Received sheet asks
                 // where on the drive it goes.
                 .onOpenURL { url in
+                    // (A finished video handed over by Videoza — `photobrowser://videoza/receive?id=…` — first:
+                    // it shares the scheme with the Share Extension's wake-up.)
+                    if library.handleVideozaURL(url) { return }
                     if url.scheme == StorySharing.urlScheme { library.refreshPendingShares() }
                     else if url.isFileURL { library.receiveArchive(url) }
                 }
@@ -52,6 +55,7 @@ struct PhotoBrowserApp: App {
                         library.scheduleTagSync(after: 1)   // the drive may have been on the Mac meanwhile
                         library.keptFoldersMayHaveChanged(now: true)   // the drive may just have been plugged in: the kept folders' rows are worked out again (nothing syncs by itself)
                         library.refreshPendingArchives()
+                        library.videozaCameForward()        // tell Videoza which drive folder is open; offer a video it finished
                         if !library.pureTransferMode {
                             library.processPendingTikTok()
                             library.refreshPendingShares()

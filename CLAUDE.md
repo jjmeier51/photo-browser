@@ -45,6 +45,25 @@ Guidance for AI assistants working in this repository.
 > changing it. Entry points live in `FolderView` ("Edit in Video Editor", "New Video
 > Project", "Add to Video Project…", Library ▸ Video Projects).
 
+> **Videoza** (Dec 31, 2026): a **separate iOS app** — a CapCut-style video editor — in `Videoza/`, with its own
+> project (`Videoza/Videoza.xcodeproj`; `PhotoBrowser.xcodeproj` is not touched by it). Read
+> [`docs/videoza.md`](docs/videoza.md) before changing anything under `Videoza/`, or `VideozaLink.swift` /
+> `VideozaBridge.swift` here. What matters from this side: **(1)** its engine (`Videoza/Videoza/Engine/VE*.swift`) is
+> a *fork* of `PhotoBrowser/VideoEditor/` — a fix in one is not in the other; **(2)** Videoza builds these Photo
+> Browser files *by reference*: `ChristmasArt`, `StickerMaker`, `PhotoEditorText`, `PhotoEditorModel`,
+> `PhotoEditorBrush`, `PhotoEditorBody`, `PhotoEditorMakeup`, `PhotoEditorReshape`, `PhotoEditorSkin`, `DriveWriter`,
+> `SpareFolders`, `Haptics`, `VideozaLink` (+ the `Stickers` and `Fonts` folders) — **a change to one of them
+> reaches Videoza, and making one depend on another Photo Browser type breaks Videoza's build** (add that file to its
+> "From Photo Browser" group or a stand-in to `VZShims.swift`); **(3)** the two apps talk through the app group's
+> folder and by opening each other (`VideozaLink`: `Handoff` one way, `Result` the other) — `Library.sendToVideoza`
+> (viewer ⋯, a video's long-press, selection bar ▸ More) and `handleVideozaURL` / `videozaCameForward` /
+> `VideozaReceiveSheet`; **sending only ever reads the videos**, and the finished video comes back with every source's
+> tags joined, its source's metadata and dates, and its cover as its thumbnail, filed through `DriveWriter` into the
+> folder chosen in Photo Browser. Change `VideozaLink.swift` only so that the other app's older build survives (new
+> fields optional). `sh Videoza/tests/model/run.sh` and `sh Videoza/tests/handoff/run.sh` (with `SWIFTC`) check the model, the tags, the
+> hand-off format and this app's file work for it.
+> **The app has never been built in Xcode or run on an iPhone.**
+
 ## What this is
 
 **Photo Browser** is a native iOS/iPadOS app (SwiftUI) for browsing and managing

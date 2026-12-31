@@ -1,0 +1,86 @@
+import Foundation
+
+/// What a project remembers about where its videos came from — kept in the document's `extra` (key `vz`),
+/// beside the edit rather than in it, so no edit, undo or redo can lose it.
+///
+/// Per source: the tags it carried in Photo Browser and where it was on the drive. Per project: the folder the
+/// videos were sent from (where the finished video is offered first) and the drive folder's marker.
+/// The finished video's tags are **every used source's tags, joined** (`tags(of:)`), plus what the person adds
+/// in the export sheet.
+nonisolated enum VZNotes {
+    nonisolated struct Source: Sendable, Equatable {
+        var tags: [String] = []
+        var origin: String?
+    }
+
+    static func sources(of project: VEProject) -> [String: Source] {
+        guard case .object(let vz)? = project.extra["vz"], case .object(let map)? = vz["sources"] else { return [:] }
+        var out: [String: Source] = [:]
+        for (id, value) in map {
+            guard case .object(let o) = value else { continue }
+            var s = Source()
+            if case .array(let list)? = o["tags"] {
+                s.tags = list.compactMap { if case .string(let t) = $0 { return t } else { return nil } }
+            }
+            if case .string(let origin)? = o["origin"] { s.origin = origin }
+            out[id] = s
+        }
+        return out
+    }
+
+    static func string(_ key: String, of project: VEProject) -> String? {
+        guard case .object(let vz)? = project.extra["vz"], case .string(let s)? = vz[key] else { return nil }
+        return s
+    }
+    static func folderRel(of project: VEProject) -> String? { string("folderRel", of: project) }
+    static func extraTags(of project: VEProject) -> [String] {
+        guard case .object(let vz)? = project.extra["vz"], case .array(let list)? = vz["extraTags"] else { return [] }
+        return list.compactMap { if case .string(let t) = $0 { return t } else { return nil } }
+    }
+
+    /// The media the timeline uses, in the order it first appears.
+    static func usedMedia(of project: VEProject) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for id in project.tracks.main.map(\.mediaId) + project.tracks.audio.flatMap({ $0 }).map(\.mediaId)
+        where seen.insert(id).inserted { out.append(id) }
+        return out
+    }
+
+    /// Every used source's tags, each once.
+    static func tags(of project: VEProject) -> [String] {
+        let notes = sources(of: project)
+        return VideozaLink.union(usedMedia(of: project).map { notes[$0]?.tags ?? [] })
+    }
+
+    /// Where the used sources were on the drive (those that came from Photo Browser).
+    static func origins(of project: VEProject) -> [String] {
+        let notes = sources(of: project)
+        return usedMedia(of: project).compactMap { notes[$0]?.origin }
+    }
+
+    // MARK: Writing (into a document's `extra`)
+
+    static func note(_ sources: [String: Source], folderRel: String?, marker: String?, in extra: inout [String: JSONValue]) {
+        var vz: [String: JSONValue] = [:]
+        if case .object(let had)? = extra["vz"] { vz = had }
+        var map: [String: JSONValue] = [:]
+        if case .object(let had)? = vz["sources"] { map = had }
+        for (id, s) in sources {
+            var o: [String: JSONValue] = ["tags": .array(s.tags.map { .string($0) })]
+            if let origin = s.origin { o["origin"] = .string(origin) }
+            map[id] = .object(o)
+        }
+        vz["sources"] = .object(map)
+        if let folderRel, vz["folderRel"] == nil { vz["folderRel"] = .string(folderRel) }
+        if let marker { vz["marker"] = .string(marker) }
+        extra["vz"] = .object(vz)
+    }
+
+    static func setExtraTags(_ tags: [String], in extra: inout [String: JSONValue]) {
+        var vz: [String: JSONValue] = [:]
+        if case .object(let had)? = extra["vz"] { vz = had }
+        vz["extraTags"] = .array(tags.map { .string($0) })
+        extra["vz"] = .object(vz)
+    }
+}

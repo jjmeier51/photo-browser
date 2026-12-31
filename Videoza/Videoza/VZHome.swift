@@ -1,0 +1,302 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Videoza's first screen: start a project, pick up what Photo Browser sent, or open one of the projects in
+/// the workspace (`VZWorkspace`: the drive, or this iPhone).
+struct VZHome: View {
+    private let workspace = VZWorkspace.shared
+
+    @State private var projects: [VEProjectSummary] = []
+    @State private var waiting: [VideozaLink.Handoff] = []
+    @State private var loaded = false
+    @State private var launch: VZLaunch?
+    @State private var search = ""
+    @State private var pickDrive = false
+    @State private var showSettings = false
+    @State private var renameTarget: VEProjectSummary?
+    @State private var renameDraft = ""
+    @State private var deleteTarget: VEProjectSummary?
+    @State private var message: String?
+
+    private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
+
+    private var visible: [VEProjectSummary] {
+        let list = projects.sorted { $0.modifiedAt > $1.modifiedAt }
+        return search.isEmpty ? list : list.filter { $0.name.localizedCaseInsensitiveContains(search) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    hero
+                    if workspace.driveMissing { missingDrive }
+                    if !waiting.isEmpty { inbox }
+                    projectsSection
+                }
+                .padding(16)
+            }
+            .background(VZTheme.background.ignoresSafeArea())
+            .navigationTitle("Videoza")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { workspaceMenu }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                }
+            }
+            .searchable(text: $search, prompt: "Search projects")
+            .refreshable { await reload() }
+        }
+        .task(id: workspace.revision) { await reload() }
+        .onChange(of: workspace.pendingHandoff) { _, id in openPending(id) }
+        .onAppear { openPending(workspace.pendingHandoff) }
+        .fullScreenCover(item: $launch, onDismiss: { Task { await reload() } }) { l in
+            VZEditorHost(launch: l)
+        }
+        .sheet(isPresented: $showSettings) { VZSettingsView() }
+        // One importer for the whole screen (a second one on the same view would never show).
+        .fileImporter(isPresented: $pickDrive, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { workspace.useDrive(url) }
+        }
+        .alert("Rename Project", isPresented: Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })) {
+            TextField("Name", text: $renameDraft)
+            Button("Rename") { if let t = renameTarget { rename(t, to: renameDraft) } }
+            Button("Cancel", role: .cancel) { renameTarget = nil }
+        }
+        .confirmationDialog("Delete “\(deleteTarget?.name ?? "")”?",
+                            isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete Project", role: .destructive) { if let t = deleteTarget { delete(t) } }
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: {
+            Text("The project and the copies it made of imported files are removed. Videos you exported, and the original videos on the drive, are not touched.")
+        }
+        .alert("Videoza", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK") { message = nil }
+        } message: { Text(message ?? "") }
+    }
+
+    // MARK: Parts
+
+    private var hero: some View {
+        Button { launch = .new(items: []) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "plus").font(.system(size: 24, weight: .bold))
+                    .frame(width: 52, height: 52).background(.white.opacity(0.18), in: Circle())
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("New Project").font(.title3.bold())
+                    Text("Pick videos and photos, or send them over from Photo Browser")
+                        .font(.footnote).opacity(0.85).multilineTextAlignment(.leading)
+                }
+                Spacer()
+            }
+            .foregroundStyle(.white)
+            .padding(18)
+            .frame(maxWidth: .infinity)
+            .background(VZTheme.gradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var missingDrive: some View {
+        Label("The drive isn't connected, so its projects aren't shown. Projects made now are kept on this iPhone.",
+              systemImage: "externaldrive.badge.xmark")
+            .font(.footnote).foregroundStyle(.secondary)
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var inbox: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("From Photo Browser").font(.headline)
+            ForEach(waiting, id: \.id) { h in
+                Button { launch = .handoff(h.id) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "tray.and.arrow.down.fill").font(.title3).foregroundStyle(VZTheme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(h.items.count == 1 ? (h.items.first?.name ?? "1 video") : "\(h.items.count) videos")
+                                .font(.subheadline.bold()).lineLimit(1)
+                            Text("Sent \(h.sent.formatted(.relative(presentation: .named)))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text("Edit").font(.subheadline.bold()).padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(VZTheme.accent, in: Capsule()).foregroundStyle(.white)
+                    }
+                    .padding(12)
+                    .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button(role: .destructive) { dismissHandoff(h) } label: { Label("Remove", systemImage: "trash") }
+                }
+            }
+        }
+    }
+
+    private var projectsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Projects").font(.headline)
+                Spacer()
+                Text(workspace.title).font(.caption).foregroundStyle(.secondary)
+            }
+            if loaded && projects.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "film.stack").font(.system(size: 34)).foregroundStyle(.secondary)
+                    Text("No projects yet").font(.subheadline.bold())
+                    Text("In Photo Browser, open or select videos and choose Send to Videoza.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 36)
+            }
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(visible) { p in
+                    Button { launch = .open(p.packageURL) } label: { card(p) }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button { launch = .open(p.packageURL) } label: { Label("Open", systemImage: "play.rectangle") }
+                            Button { renameTarget = p; renameDraft = p.name } label: { Label("Rename", systemImage: "pencil") }
+                            Button { duplicate(p) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                            Button(role: .destructive) { deleteTarget = p } label: { Label("Delete", systemImage: "trash") }
+                        }
+                }
+            }
+        }
+    }
+
+    private func card(_ p: VEProjectSummary) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VECoverThumb(url: p.coverURL, aspect: p.canvas?.aspect ?? (16.0 / 9.0))
+                .frame(height: 150).frame(maxWidth: .infinity)
+                .overlay(alignment: .bottomTrailing) {
+                    Text(VETimeUtil.format(p.duration, fps: 30)).font(.caption2.monospacedDigit().bold())
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(.black.opacity(0.6), in: Capsule()).padding(6)
+                }
+            Text(p.name).font(.subheadline.bold()).lineLimit(1)
+            Text("\(p.clipCount) clip\(p.clipCount == 1 ? "" : "s") · \(p.modifiedAt.formatted(.relative(presentation: .named)))")
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            if p.unreadable {
+                Label("Needs recovery", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.yellow)
+            }
+        }
+        .padding(8)
+        .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var workspaceMenu: some View {
+        Menu {
+            Section("Projects are kept") {
+                if workspace.kind == .drive {
+                    Label("On \(workspace.title)", systemImage: "checkmark")
+                } else {
+                    Label("On This iPhone", systemImage: "checkmark")
+                }
+            }
+            // Deferred a tick: a sheet presented straight from a menu's button can be swallowed.
+            Button { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { pickDrive = true } } label: {
+                Label(workspace.kind == .drive ? "Choose Another Drive Folder…" : "Use the Drive…", systemImage: "externaldrive")
+            }
+            if workspace.kind == .drive || workspace.hasDriveBookmark {
+                Button { workspace.usePhone() } label: { Label("Use This iPhone", systemImage: "iphone") }
+            }
+        } label: {
+            Image(systemName: workspace.kind == .drive ? "externaldrive.fill" : "iphone")
+        }
+    }
+
+    // MARK: Work
+
+    private func openPending(_ id: String?) {
+        guard let id else { return }
+        workspace.pendingHandoff = nil
+        // A project already open is closed by its own screen; the hand-off waits in the list until then.
+        if launch == nil { launch = .handoff(id) } else { Task { await reload() } }
+    }
+
+    private func reload() async {
+        let store = workspace.store
+        let list = await Task.detached(priority: .userInitiated) { () -> ([VEProjectSummary], [VideozaLink.Handoff]) in
+            try? store.ensureLayout()
+            return (VEProjectCatalog.list(store: store), VideozaLink.waitingHandoffs())
+        }.value
+        projects = list.0
+        waiting = list.1
+        loaded = true
+    }
+
+    private func dismissHandoff(_ h: VideozaLink.Handoff) {
+        Task {
+            await Task.detached { VideozaLink.finish(inbox: h.id) }.value
+            await reload()
+        }
+    }
+
+    private func rename(_ p: VEProjectSummary, to name: String) {
+        renameTarget = nil
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        let store = workspace.store
+        Task {
+            do { _ = try await Task.detached { try VEProjectCatalog.rename(p.packageURL, to: n, store: store) }.value }
+            catch { message = "The project couldn't be renamed." }
+            await reload()
+        }
+    }
+
+    private func duplicate(_ p: VEProjectSummary) {
+        let store = workspace.store
+        Task {
+            do { _ = try await Task.detached { try VEProjectCatalog.duplicate(p.packageURL, store: store) }.value }
+            catch { message = "The project couldn't be duplicated." }
+            await reload()
+        }
+    }
+
+    private func delete(_ p: VEProjectSummary) {
+        deleteTarget = nil
+        let store = workspace.store
+        Task {
+            do { try await Task.detached { try VEProjectCatalog.delete(p.packageURL, store: store) }.value }
+            catch { message = "The project couldn't be deleted." }
+            await reload()
+        }
+    }
+}
+
+/// Settings: where projects are kept, and the two switches that trade speed against the tried path.
+struct VZSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    private let workspace = VZWorkspace.shared
+    @AppStorage("videoza.fastWarp") private var fastWarp = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Projects and exports", value: workspace.title)
+                    LabeledContent("Folder", value: "Videoza")
+                    LabeledContent("Photo Browser", value: workspace.sharedWithPhotoBrowser ? "Same drive folder" : "Not the same folder")
+                } header: { Text("Workspace") } footer: {
+                    Text("When Videoza and Photo Browser use the same drive folder, videos sent over are edited where they are — nothing is copied — and a finished video is moved, not copied, into the folder you choose in Photo Browser. Otherwise the videos are copied across. The originals are never changed either way.")
+                }
+                Section {
+                    Toggle("Faster body and face shaping", isOn: $fastWarp)
+                        .onChange(of: fastWarp) { _, on in VZRetouchRender.fastWarp = on }
+                } header: { Text("Retouch") } footer: {
+                    Text("Shapes bodies and faces on the graphics chip instead of the photo editor's own method. Much faster in the preview and the export; new and not yet proven on a device — if a shape looks wrong (mirrored, or pulling the wrong way), turn this off.")
+                }
+                Section("About") {
+                    LabeledContent("Stickers and fonts", value: "Photo Browser's")
+                    Text("Videoza's stickers, sayings, text effects and fonts are the photo editor's own, built from Photo Browser's files. Stickers you make here are kept in Videoza; the ones made in Photo Browser stay there.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .preferredColorScheme(.dark)
+    }
+}

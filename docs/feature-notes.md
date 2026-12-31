@@ -9753,3 +9753,37 @@ Sources: Apple — Understanding and improving SwiftUI performance; WWDC25 sessi
 `preparingForDisplay()` / `preparingThumbnail(of:)`; HIG Toolbars, Tab bars, Feedback, Loading, Accessibility;
 Adopting Liquid Glass; SwiftUI Accessible appearance.
 
+---
+
+## 15. Videoza — a separate video-editing app that works with Photo Browser (Dec 31, 2026)
+
+**Asked for:** "build a completely separate iOS app, that seamlessly integrates with the iOS Photo Browser … called
+Videoza … similar to CapCut" — split, delete, slow motion, speed-up, body editing and contorting, makeup, hair
+colour, the photo editor's stickers, text, sound, colour adjustments, upscaling, several clips into one,
+de-fisheye, filters, export options (resolution, file name, tags, FPS), a cover; *Send to Videoza* from the viewer,
+a video, or a selection; nothing about the sources altered; the result carrying every source's tags and its
+source's metadata and dates; Save to Photos / Files / Photo Browser (choosing the folder there).
+
+**Everything about the app is in [`docs/videoza.md`](videoza.md)** — what is forked, what is shared, the hand-over,
+how a frame is drawn, the rules for changing it, what was run and what never has been. CapCut's features are in
+[`docs/videoza-capcut-research.md`](videoza-capcut-research.md). The short of it:
+
+- **Its own project** (`Videoza/Videoza.xcodeproj`); `PhotoBrowser.xcodeproj` is untouched. The editor engine is a
+  **fork** of `PhotoBrowser/VideoEditor/` (`Videoza/Videoza/Engine/`) — a fix in one is not in the other. A dozen
+  Photo Browser files are built into Videoza **by reference** (stickers, text, body / face / makeup / skin,
+  `DriveWriter`, `VideozaLink`), with `PhotoBrowser/Stickers` and `Fonts` as resources: a change to any of them
+  reaches Videoza, and one that pulls in another Photo Browser type breaks Videoza's build until that file is added
+  to its "From Photo Browser" group or stood in for in `VZShims.swift`.
+- **Photo Browser's side** is `VideozaLink.swift` (the format, built into both apps) and `VideozaBridge.swift`:
+  `Library.sendToVideoza(_:)` (viewer ⋯, a video's long-press, selection bar ▸ More), `handleVideozaURL` (first in
+  `onOpenURL` — it shares the `photobrowser` scheme with the Share Extension), `videozaCameForward()` (on every
+  foreground: tells Videoza which drive folder is open here, offers a finished video still waiting),
+  `VideozaReceiveSheet` → `fileVideozaResult` (`DriveWriter.moveItem`, `addTag`, dates put back,
+  `setItemThumbnail`). Both sheets go up through `ModalPresenter`, so they show over the viewer too.
+- **Sending is reading**: no code path on either side writes to a video that is sent. Same drive folder in both apps
+  (a marker file proves it) → the videos are named, not copied; otherwise Photo Browser asks before copying into
+  the app group's folder.
+- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 54 checks) and this
+  app's file work for the hand-over against real folders (`sh Videoza/tests/handoff/run.sh`, 31 checks — sources
+  checked untouched). **Never run:** the app itself, in Xcode or on an iPhone.
+

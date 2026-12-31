@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The folder Videoza and Photo Browser share (the same group Photo Browser and its Share
+	     Extension already use): hand-offs of videos one way, finished videos the other. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.jayymei.PhotoBrowser</string>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,160 @@
+import Foundation
+
+nonisolated(unsafe) var passed = 0, failed = 0
+nonisolated func check(_ ok: Bool, _ what: String) {
+    if ok { passed += 1 } else { failed += 1; print("FAIL: \(what)") }
+}
+
+@main struct Tests {
+    static func main() throws {
+        // --- a project with Videoza's additions survives a save and a load ---
+        var p = VEProject(name: "Test")
+        var clip = VEClip(mediaId: "m1", kind: .video, sourceRange: VERange(start: 0, duration: 5 * VETimeUtil.second))
+        var fx = VZClipFX()
+        fx.adjust.brightness = 0.3; fx.adjust.vignette = 0.5
+        fx.shape.waist = -0.4; fx.shape.eyes = 0.2
+        fx.makeup = VZMakeup.looks[3].makeup
+        fx.skin.hair = 0.7; fx.skin.hairColor = VZColor(0.2, 0.4, 0.9)
+        fx.lens.amount = 0.42
+        fx.warps = [VZWarpPoint()]
+        fx.backdrop.kind = "blur"
+        clip.fx = fx
+        let plain = VEClip(mediaId: "m2", kind: .video, sourceRange: VERange(start: 0, duration: 2 * VETimeUtil.second))
+        p.tracks.main = [clip, plain]
+        var text = VZOverlay(kind: .text); text.text = "Hello"; text.start = VETimeUtil.second; text.duration = 2 * VETimeUtil.second
+        var sticker = VZOverlay(kind: .sticker); sticker.stickerKey = "santa"; sticker.animIn = "pop"
+        p.tracks.vzOverlays = [text, sticker]
+        VZNotes.note(["m1": VZNotes.Source(tags: ["beach", "Ana"], origin: "People/Ana/a.mov"),
+                      "m2": VZNotes.Source(tags: ["ana", "2026"], origin: "People/Ana/b.mov"),
+                      "m3": VZNotes.Source(tags: ["unused"], origin: "x.mov")],
+                     folderRel: "People/Ana", marker: "MARK", in: &p.extra)
+        VZNotes.setExtraTags(["edited"], in: &p.extra)
+
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601; enc.outputFormatting = [.sortedKeys]
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let data = try enc.encode(p)
+        let q = try dec.decode(VEProject.self, from: data)
+        check(q.tracks.main.count == 2, "clips kept")
+        check(q.tracks.main[0].fx == fx, "a clip's effects round-trip")
+        check(q.tracks.main[1].fx == nil, "a clip without effects has none")
+        check(q.tracks.vzOverlays == p.tracks.vzOverlays, "overlays round-trip")
+        check(q.extra == p.extra, "notes round-trip")
+        let json = String(data: data, encoding: .utf8) ?? ""
+        check(json.contains("\"vz\":{\"adjust\""), "effects are stored under the clip's \"vz\" key")
+        check(!json.contains("\"vz\":null"), "no empty effects key written")
+        // twice the same bytes
+        check(try enc.encode(q) == data, "saving what was loaded gives the same bytes")
+
+        // an identity fx is not written at all
+        var r = p; r.tracks.main[0].fx = VZClipFX()
+        let rj = String(data: try enc.encode(r), encoding: .utf8) ?? ""
+        check(!rj.contains("\"vz\":{\"adjust\""), "untouched effects are left out of the file")
+
+        // a document from an older build (no vz, no overlays) opens
+        var old = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        var tracks = old["tracks"] as! [String: Any]
+        tracks.removeValue(forKey: "vzOverlays")
+        var main = tracks["main"] as! [[String: Any]]
+        main[0].removeValue(forKey: "vz")
+        tracks["main"] = main; old["tracks"] = tracks
+        let o = try dec.decode(VEProject.self, from: JSONSerialization.data(withJSONObject: old))
+        check(o.tracks.vzOverlays.isEmpty && o.tracks.main[0].fx == nil, "a document without Videoza's keys opens")
+
+        // a later build's unknown fields don't stop a load; missing ones take defaults
+        let partial = #"{"adjust":{"brightness":0.5,"somethingNew":3},"lens":{"amount":0.2},"future":true}"#
+        if let f = try? dec.decode(VZClipFX.self, from: Data(partial.utf8)) {
+            check(f.lens.amount == 0.2 && f.shape.isZero && f.makeup.isZero, "partial effects decode with defaults")
+            check(f.adjust.brightness == 0.5, "known values kept beside unknown ones")
+        } else { check(false, "partial effects decode") }
+        let partialOverlay = #"{"kind":"text","text":"Hi"}"#
+        if let ov = try? dec.decode(VZOverlay.self, from: Data(partialOverlay.utf8)) {
+            check(ov.text == "Hi" && ov.duration == 3 * VETimeUtil.second && ov.effect == "plain", "a sparse overlay decodes with defaults")
+        } else { check(false, "sparse overlay decodes") }
+
+        // every sparse piece opens (one missing key must never reset a whole tool)
+        for (name, json) in [("adjust", #"{"brightness":0.5}"#), ("shape", #"{"waist":-0.4,"new":1}"#), ("makeup", #"{"lips":0.6}"#),
+                             ("skin", #"{"hair":0.7}"#), ("lens", #"{"amount":0.4}"#), ("backdrop", #"{"kind":"blur"}"#)] {
+            let whole = "{\"\(name)\":\(json)}"
+            let f = try? dec.decode(VZClipFX.self, from: Data(whole.utf8))
+            check(f != nil && f?.isIdentity == false, "a sparse \(name) keeps its value")
+        }
+        if let f = try? dec.decode(VZClipFX.self, from: Data(#"{"warps":[{"kind":"twirl"}],"makeup":{"lips":0.6}}"#.utf8)) {
+            check(f.warps.count == 1 && f.warps[0].kind == "twirl" && f.warps[0].radius == 0.25, "a sparse contort point takes defaults")
+            check(f.makeup.lips == 0.6 && f.makeup.lipsColor == VZMakeup().lipsColor && f.makeup.strength == 1, "sparse makeup takes default colours")
+        } else { check(false, "sparse contort decodes") }
+        // the save names are the properties' own (encoding is the synthesized one)
+        var named = VZAdjust(); for (i, f) in VZAdjust.fields.enumerated() { named[keyPath: f.1] = Double(i + 1) / 100 }
+        let nd = try JSONSerialization.jsonObject(with: enc.encode(named)) as! [String: Double]
+        check(nd.count == VZAdjust.fields.count && VZAdjust.fields.enumerated().allSatisfy { abs((nd[$0.element.0] ?? -1) - Double($0.offset + 1) / 100) < 1e-9 }, "every Adjust value is saved under its listed name")
+        check(try dec.decode(VZAdjust.self, from: enc.encode(named)) == named, "Adjust round-trips")
+        var shaped = VZShape(); for (i, f) in VZShape.fields.enumerated() { shaped[keyPath: f.1] = Double(i + 1) / 100 }
+        let sd = try JSONSerialization.jsonObject(with: enc.encode(shaped)) as! [String: Double]
+        check(sd.count == VZShape.fields.count && VZShape.fields.enumerated().allSatisfy { abs((sd[$0.element.0] ?? -1) - Double($0.offset + 1) / 100) < 1e-9 }, "every shape value is saved under its listed name")
+        check(try dec.decode(VZShape.self, from: enc.encode(shaped)) == shaped, "shape round-trips")
+
+        // --- tags: every used source's, joined, case-blind, in order ---
+        check(VZNotes.tags(of: q) == ["beach", "Ana", "2026"], "tags are the used sources' union: \(VZNotes.tags(of: q))")
+        check(VZNotes.origins(of: q) == ["People/Ana/a.mov", "People/Ana/b.mov"], "origins in timeline order")
+        check(VZNotes.folderRel(of: q) == "People/Ana", "the folder the videos came from")
+        check(VZNotes.extraTags(of: q) == ["edited"], "tags added by hand")
+        var one = q; one.tracks.main.removeFirst()
+        check(VZNotes.tags(of: one) == ["ana", "2026"], "a clip taken off the timeline takes its tags with it")
+        check(VideozaLink.union([["a", "B"], ["b", " c ", ""], ["A"]]) == ["a", "B", "c"], "union trims, drops empties, ignores case")
+        // undo/redo never touches the notes: they are outside the editable state
+        var edited = q; edited.editableState = p.editableState
+        check(edited.extra == q.extra, "restoring an edit state leaves the notes alone")
+
+        // --- overlay timing ---
+        var ov = VZOverlay(kind: .text); ov.start = 1_000_000; ov.duration = 3_000_000; ov.opacity = 0.8
+        check(ov.opacity(at: 999_999) == 0 && ov.opacity(at: 4_000_000) == 0, "nothing outside its time")
+        check(abs(ov.opacity(at: 2_500_000) - 0.8) < 1e-9, "its own opacity in the middle")
+        check(ov.opacity(at: 1_000_000) == 0 && ov.opacity(at: 1_175_000) > 0.39 && ov.opacity(at: 1_175_000) < 0.41, "fades in")
+        check(ov.opacity(at: 3_825_000) > 0.39 && ov.opacity(at: 3_825_000) < 0.41, "fades out")
+        ov.animIn = "none"; ov.animOut = "none"
+        check(abs(ov.opacity(at: 1_000_000) - 0.8) < 1e-9, "no fade when turned off")
+        ov.animIn = "pop"
+        check(ov.motion(at: 1_000_000).scale < 0.61 && ov.motion(at: 2_000_000).scale == 1, "pop grows to full size")
+        ov.animOut = "slide"
+        check(ov.motion(at: 3_999_000).dy < -0.11, "slide leaves downward")
+        var short = VZOverlay(kind: .text); short.start = 0; short.duration = 300_000
+        check(short.opacity(at: 150_000) > 0.99, "a short overlay still reaches full strength")
+
+        // --- the hand-off, as files ---
+        let item = VideozaLink.Item(name: "a.mov", rel: "People/Ana/a.mov", file: nil, size: 123, created: Date(timeIntervalSince1970: 1_700_000_000),
+                                    modified: Date(timeIntervalSince1970: 1_700_000_100), tags: ["beach", "Ana"])
+        let h = VideozaLink.Handoff(id: VideozaLink.newID(), sent: Date(timeIntervalSince1970: 1_800_000_000), mode: "reference", marker: "MARK",
+                                    folderRel: "People/Ana", items: [item])
+        try VideozaLink.send(h)
+        check(VideozaLink.handoff(h.id) == h, "a hand-off reads back as written")
+        check(VideozaLink.waitingHandoffs().map(\.id) == [h.id], "a hand-off waits in the shared folder")
+        VideozaLink.finish(inbox: h.id)
+        check(VideozaLink.handoff(h.id) == nil && VideozaLink.waitingHandoffs().isEmpty, "a hand-off taken in is gone")
+        let res = VideozaLink.Result(id: VideozaLink.newID(), made: Date(timeIntervalSince1970: 1_800_000_500), name: "Out.mp4",
+                                     drivePath: "Videoza/Exports/Out.mp4", marker: "MARK", file: nil, cover: "cover.jpg",
+                                     tags: ["beach", "Ana", "edited"], sources: ["People/Ana/a.mov"], folderRel: "People/Ana")
+        try VideozaLink.send(res)
+        check(VideozaLink.result(res.id) == res, "a result reads back as written")
+        check(VideozaLink.waitingResults().count == 1, "a result waits for Photo Browser")
+        VideozaLink.finish(outbox: res.id)
+        check(VideozaLink.waitingResults().isEmpty, "a filed result is gone")
+        check(VideozaLink.inbox("../etc") == nil && VideozaLink.outbox("a/b") == nil && VideozaLink.inbox("") == nil, "an id can't step out of the folder")
+        // addresses
+        let u = VideozaLink.handoffURL(h.id)!
+        check(VideozaLink.id(in: u, scheme: "videoza", host: "handoff") == h.id, "the hand-off address carries its id")
+        let b = VideozaLink.receiveURL(res.id)!
+        check(VideozaLink.id(in: b, scheme: "photobrowser", host: "videoza", path: "/receive") == res.id, "the receive address carries its id")
+        check(VideozaLink.id(in: URL(string: "photobrowser://share")!, scheme: "photobrowser", host: "videoza", path: "/receive") == nil, "the Share Extension's address isn't taken for it")
+        check(VideozaLink.id(in: b, scheme: "videoza", host: "handoff") == nil, "one app's address isn't the other's")
+        // the marker and state
+        let root = testContainer.appendingPathComponent("drive")
+        check(VideozaLink.marker(atRoot: root) == nil, "no marker in a folder Videoza hasn't used")
+        try VideozaLink.write(VideozaLink.Marker(id: "MARK"), to: root.appendingPathComponent(VideozaLink.markerRel))
+        check(VideozaLink.marker(atRoot: root) == "MARK", "the marker reads back")
+        VideozaLink.noteState(VideozaLink.State(marker: "MARK", rootName: "drive", at: Date(timeIntervalSince1970: 1_800_000_000)), of: "videoza")
+        check(VideozaLink.state(of: "videoza")?.marker == "MARK" && VideozaLink.state(of: "photobrowser") == nil, "each app's state is its own")
+
+        try? FileManager.default.removeItem(at: testContainer)
+        print("\(passed) passed, \(failed) failed")
+        if failed > 0 { exit(1) }
+    }
+}
