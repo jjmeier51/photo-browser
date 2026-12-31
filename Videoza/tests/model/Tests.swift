@@ -92,6 +92,34 @@ nonisolated func check(_ ok: Bool, _ what: String) {
         check(sd.count == VZShape.fields.count && VZShape.fields.enumerated().allSatisfy { abs((sd[$0.element.0] ?? -1) - Double($0.offset + 1) / 100) < 1e-9 }, "every shape value is saved under its listed name")
         check(try dec.decode(VZShape.self, from: enc.encode(shaped)) == shaped, "shape round-trips")
 
+        // --- a filter on the background only ---
+        var bg = VZClipFX(); bg.backdrop.kind = "filter"; bg.backdrop.filter = "noir"; bg.backdrop.filterAmount = 0.6
+        check(!bg.isIdentity && bg.needsAnalysis && bg.needsPerson && !bg.needsFace && !bg.needsBody, "a background filter needs the people found, nothing else")
+        check(try dec.decode(VZClipFX.self, from: enc.encode(bg)) == bg, "a background filter round-trips")
+        if let old = try? dec.decode(VZClipFX.self, from: Data(#"{"backdrop":{"kind":"blur","blur":0.3}}"#.utf8)) {
+            check(old.backdrop.kind == "blur" && old.backdrop.filter == "mono" && old.backdrop.filterAmount == 1, "a backdrop saved before filters existed opens")
+        } else { check(false, "older backdrop decodes") }
+
+        // --- the face and body sliders that were asked for ---
+        let face = Dictionary(uniqueKeysWithValues: VZShape.face.map { ($0.id, $0) })
+        let body = Dictionary(uniqueKeysWithValues: VZShape.body.map { ($0.id, $0) })
+        check(face.count == VZShape.face.count && body.count == VZShape.body.count, "no slider is listed twice")
+        for id in ["eyes", "nose", "lips"] {
+            let k = face[id]
+            check(k?.range == -1...1 && k?.low == "smaller" && k?.high == "bigger", "\(id): one slider, smaller to the left and bigger to the right")
+        }
+        for id in ["arms", "neck", "ankles"] {
+            let k = body[id]
+            check(k != nil && k?.high == "slimmer" && (k?.range.upperBound ?? 0) == 1, "\(id) can be made slimmer")
+        }
+        var slimmed = VZShape(); slimmed[keyPath: body["ankles"]!.keyPath] = 0.5
+        check(slimmed.ankles == 0.5 && slimmed.hasBody && !slimmed.hasFace, "the ankles slider moves the ankles value")
+        var necked = VZClipFX(); necked.shape.neck = 0.4
+        check(necked.needsBody && necked.needsFace, "a slimmer neck asks for the body and the chin")
+        var nosed = VZClipFX(); nosed.shape.nose = -0.5
+        check(nosed.needsFace && !nosed.needsBody, "a nose change asks for the face, not the body")
+        check((VZShape.face + VZShape.body).allSatisfy { !$0.high.isEmpty }, "every shape slider says which way is which")
+
         // --- tags: every used source's, joined, case-blind, in order ---
         check(VZNotes.tags(of: q) == ["beach", "Ana", "2026"], "tags are the used sources' union: \(VZNotes.tags(of: q))")
         check(VZNotes.origins(of: q) == ["People/Ana/a.mov", "People/Ana/b.mov"], "origins in timeline order")

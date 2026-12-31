@@ -31,9 +31,9 @@ struct VZToolPanel: View {
             switch tool {
             case .adjust: VZAdjustPanel(session: session)
             case .face: VZShapePanel(session: session, knobs: VZShape.face, first: "eyes",
-                                     note: "Follows the face found in each frame. Play the clip to check it holds.")
+                                     note: "Eyes, nose and lips can each be made bigger or smaller. Follows the face found in each frame.")
             case .body: VZShapePanel(session: session, knobs: VZShape.body, first: "slim",
-                                     note: "Follows the body found in each frame; the background stays still.")
+                                     note: "Arms, neck, ankles, legs and waist can each be slimmed. Follows the body found in each frame; the background stays still.")
             case .makeup: VZMakeupPanel(session: session)
             case .skin: VZSkinPanel(session: session)
             case .contort: VZContortPanel(session: session)
@@ -87,6 +87,16 @@ struct VZKnobs<Root>: View {
             if let k = current {
                 VZSlider(value: value[keyPath: k.keyPath], range: k.range) { set(k.keyPath, $0) }
                     .padding(.horizontal, 16)
+                // Which way is which, under the slider's two ends.
+                if !k.low.isEmpty || !k.high.isEmpty {
+                    HStack {
+                        Text(k.low)
+                        Spacer()
+                        Text(k.high)
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .padding(.leading, 64).padding(.trailing, 18)
+                }
             }
         }
     }
@@ -439,8 +449,20 @@ struct VZBackdropPanel: View {
                 VZChip(title: "As it is", on: backdrop.kind == "none") { set { $0.kind = "none" } }
                 VZChip(title: "Blur", on: backdrop.kind == "blur") { set { $0.kind = "blur" } }
                 VZChip(title: "Colour", on: backdrop.kind == "color") { set { $0.kind = "color" } }
+                VZChip(title: "Filter", on: backdrop.kind == "filter") { set { $0.kind = "filter" } }
             }
-            if backdrop.kind == "blur" {
+            if backdrop.kind == "filter" {
+                // The clip's looks, on the background only.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(VEFilterCatalog.all) { look in
+                            VZChip(title: look.name, on: backdrop.filter == look.id) { set { $0.filter = look.id } }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                VZSlider(value: backdrop.filterAmount, range: 0...1) { v in set { $0.filterAmount = v } }.padding(.horizontal, 16)
+            } else if backdrop.kind == "blur" {
                 VZSlider(value: backdrop.blur, range: 0.05...1) { v in set { $0.blur = v } }.padding(.horizontal, 16)
             } else if backdrop.kind == "color" {
                 HStack(spacing: 10) {
@@ -455,8 +477,10 @@ struct VZBackdropPanel: View {
                                 supportsOpacity: false).labelsHidden()
                 }
             }
-            Text("Keeps the people in the clip and changes what's behind them.")
-                .font(.caption2).foregroundStyle(.secondary)
+            Text(backdrop.kind == "filter"
+                 ? "The people stay as shot; the look goes on everything behind them. The clip's own Filter still covers the whole picture."
+                 : "Keeps the people in the clip and changes what's behind them.")
+                .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 16)
             VZPanelFoot(reset: { set { $0 = VZBackdrop() } },
                         applyAll: { session.applyFXToAll("Background on all clips") { from, to in to.backdrop = from.backdrop } })
         }

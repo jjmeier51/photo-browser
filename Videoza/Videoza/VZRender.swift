@@ -374,6 +374,11 @@ nonisolated enum VZRetouchRender {
         let behind: CIImage
         if b.kind == "color" {
             behind = CIImage(color: CIColor(red: b.color.r, green: b.color.g, blue: b.color.b)).cropped(to: e)
+        } else if b.kind == "filter" {
+            // A look on the background only: the whole frame is given it, and the people are laid back over
+            // it as shot. (The clip's own Filter and Adjust come later and still cover everything.)
+            let look = VEFilter(id: b.filter, intensity: max(0, min(1, b.filterAmount)))
+            behind = (look.isActive ? VEFilterCatalog.apply(look, to: image) : image).cropped(to: e)
         } else {
             let radius = 2 + b.blur * 0.045 * Double(max(e.width, e.height))
             behind = image.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: e)
@@ -458,7 +463,8 @@ nonisolated enum VZRetouchRender {
         s.slim = shape.slim; s.waist = shape.waist; s.hips = shape.hips; s.butt = shape.butt; s.legs = shape.legs
         s.height = shape.height; s.arms = shape.arms; s.breasts = shape.breasts; s.ankles = shape.ankles
         s.feet = shape.feet; s.neck = shape.neck; s.torso = shape.torso
-        s.head = shape.head; s.forehead = shape.forehead; s.eyes = shape.eyes; s.nose = shape.nose
+        // (The photo editor's `nose` runs the other way — up is smaller; Videoza's is a size like eyes and lips.)
+        s.head = shape.head; s.forehead = shape.forehead; s.eyes = shape.eyes; s.nose = -shape.nose
         s.ears = shape.ears; s.chin = shape.chin; s.lips = shape.lips; s.smile = shape.smile
         let marks = EditLandmarks(body: look.body, face: look.face)
         guard var field = BodyWarp.field(for: s, landmarks: marks, imageAspect: e.width / e.height) else { return image }

@@ -21,6 +21,10 @@ nonisolated struct VZKnob<Root>: Identifiable, @unchecked Sendable {
     let symbol: String
     let keyPath: WritableKeyPath<Root, Double>
     var range: ClosedRange<Double> = -1...1
+    /// What each end of the slider does, in a word ("smaller" / "bigger") — shown under it, so nobody has to
+    /// try a slider to learn which way is which. Empty: nothing shown.
+    var low = ""
+    var high = ""
 }
 
 // MARK: - Colour
@@ -86,6 +90,12 @@ nonisolated struct VZAdjust: Codable, Equatable, Sendable {
 /// Face and body shaping — the photo editor's `BodyShape`, field for field (each −1…1; 0 = untouched), kept as
 /// Videoza's own value so the document's coding never leans on a main-actor type. `VZRetouchRender` hands it to
 /// the photo editor's own warp (`BodyWarp.field`), frame by frame.
+///
+/// Which way is which (the sliders say so under themselves, `VZKnob.low` / `.high`): for the **sizes** — eyes,
+/// nose, lips, ears, head, chest, butt — up is bigger and down is smaller; for the **slimming** ones — slim,
+/// waist, hips, legs, arms, neck, ankles — up is slimmer. One value differs from the photo editor's: there a
+/// positive `nose` makes the nose *smaller*; here `nose` is its size like the others, and `VZRetouchRender`
+/// turns it round when it hands the shape over.
 nonisolated struct VZShape: Codable, Equatable, Sendable {
     // Body
     var slim = 0.0, waist = 0.0, hips = 0.0, butt = 0.0, legs = 0.0, height = 0.0, arms = 0.0
@@ -114,27 +124,28 @@ nonisolated struct VZShape: Codable, Equatable, Sendable {
     var hasFace: Bool { [head, forehead, eyes, nose, ears, chin, lips, smile].contains { $0 != 0 } }
 
     static let body: [VZKnob<VZShape>] = [
-        VZKnob(id: "slim", title: "Slim", symbol: "figure.stand", keyPath: \.slim),
-        VZKnob(id: "waist", title: "Waist", symbol: "arrow.right.and.line.vertical.and.arrow.left", keyPath: \.waist),
-        VZKnob(id: "legs", title: "Long legs", symbol: "arrow.up.and.down", keyPath: \.height),
-        VZKnob(id: "slimlegs", title: "Slim legs", symbol: "figure.walk", keyPath: \.legs),
-        VZKnob(id: "hips", title: "Hips", symbol: "oval", keyPath: \.hips),
-        VZKnob(id: "butt", title: "Butt", symbol: "circle.bottomhalf.filled", keyPath: \.butt),
-        VZKnob(id: "breasts", title: "Chest", symbol: "circle.grid.2x1", keyPath: \.breasts),
-        VZKnob(id: "arms", title: "Arms", symbol: "figure.arms.open", keyPath: \.arms),
-        VZKnob(id: "neck", title: "Neck", symbol: "arrow.up.to.line", keyPath: \.neck),
-        VZKnob(id: "torso", title: "Torso", symbol: "rectangle.portrait", keyPath: \.torso, range: 0...1),
-        VZKnob(id: "head", title: "Head", symbol: "face.smiling", keyPath: \.head),
+        VZKnob(id: "slim", title: "Slim", symbol: "figure.stand", keyPath: \.slim, low: "wider", high: "slimmer"),
+        VZKnob(id: "waist", title: "Waist", symbol: "arrow.right.and.line.vertical.and.arrow.left", keyPath: \.waist, low: "wider", high: "narrower"),
+        VZKnob(id: "legs", title: "Long legs", symbol: "arrow.up.and.down", keyPath: \.height, low: "shorter", high: "longer"),
+        VZKnob(id: "slimlegs", title: "Slim legs", symbol: "figure.walk", keyPath: \.legs, low: "thicker", high: "slimmer"),
+        VZKnob(id: "arms", title: "Slim arms", symbol: "figure.arms.open", keyPath: \.arms, low: "thicker", high: "slimmer"),
+        VZKnob(id: "neck", title: "Slim neck", symbol: "person.bust", keyPath: \.neck, range: 0...1, high: "slimmer"),
+        VZKnob(id: "ankles", title: "Slim ankles", symbol: "shoe", keyPath: \.ankles, range: 0...1, high: "slimmer"),
+        VZKnob(id: "hips", title: "Hips", symbol: "oval", keyPath: \.hips, low: "wider", high: "narrower"),
+        VZKnob(id: "butt", title: "Butt", symbol: "circle.bottomhalf.filled", keyPath: \.butt, low: "smaller", high: "bigger"),
+        VZKnob(id: "breasts", title: "Chest", symbol: "circle.grid.2x1", keyPath: \.breasts, low: "smaller", high: "bigger"),
+        VZKnob(id: "torso", title: "Torso", symbol: "rectangle.portrait", keyPath: \.torso, range: 0...1, high: "shorter"),
+        VZKnob(id: "head", title: "Head", symbol: "face.smiling", keyPath: \.head, low: "smaller", high: "bigger"),
     ]
 
     static let face: [VZKnob<VZShape>] = [
-        VZKnob(id: "eyes", title: "Eyes", symbol: "eye", keyPath: \.eyes),
-        VZKnob(id: "nose", title: "Nose", symbol: "nose", keyPath: \.nose),
-        VZKnob(id: "lips", title: "Lips", symbol: "mouth", keyPath: \.lips),
-        VZKnob(id: "smile", title: "Smile", symbol: "face.smiling", keyPath: \.smile),
-        VZKnob(id: "chin", title: "Chin", symbol: "arrow.down.to.line", keyPath: \.chin),
-        VZKnob(id: "forehead", title: "Forehead", symbol: "arrow.up.to.line", keyPath: \.forehead),
-        VZKnob(id: "ears", title: "Ears", symbol: "ear", keyPath: \.ears),
+        VZKnob(id: "eyes", title: "Eye size", symbol: "eye", keyPath: \.eyes, low: "smaller", high: "bigger"),
+        VZKnob(id: "nose", title: "Nose size", symbol: "nose", keyPath: \.nose, low: "smaller", high: "bigger"),
+        VZKnob(id: "lips", title: "Lip size", symbol: "mouth", keyPath: \.lips, low: "smaller", high: "bigger"),
+        VZKnob(id: "smile", title: "Smile", symbol: "face.smiling", keyPath: \.smile, low: "less", high: "more"),
+        VZKnob(id: "chin", title: "Chin", symbol: "arrow.down.to.line", keyPath: \.chin, low: "shorter", high: "longer"),
+        VZKnob(id: "forehead", title: "Forehead", symbol: "arrow.up.to.line", keyPath: \.forehead, low: "lower", high: "higher"),
+        VZKnob(id: "ears", title: "Ears", symbol: "ear", keyPath: \.ears, low: "smaller", high: "bigger"),
     ]
 }
 
@@ -279,12 +290,17 @@ nonisolated struct VZLens: Codable, Equatable, Sendable {
     ]
 }
 
-/// What stands behind the person in a clip: untouched, blurred, or replaced by a colour.
+/// What stands behind the people in a clip: untouched, blurred, replaced by a colour, or given a look of its
+/// own (a filter on the background only). The people are found in every frame (Vision's person segmentation).
 nonisolated struct VZBackdrop: Codable, Equatable, Sendable {
-    /// "none" | "blur" | "color"
+    /// "none" | "blur" | "color" | "filter"
     var kind = "none"
     var blur = 0.5
     var color = VZColor(0, 0.7, 0.25)
+    /// With `kind == "filter"`: the look (a `VEFilterCatalog` id) put on what is behind the people — they stay
+    /// as shot — and how much of it (0…1).
+    var filter = "mono"
+    var filterAmount = 1.0
     var isOff: Bool { kind == "none" }
 
     init() {}
@@ -293,6 +309,7 @@ nonisolated struct VZBackdrop: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: VEDynamicKey.self)
         kind = VECoding.get(c, "kind", "none"); blur = VECoding.get(c, "blur", 0.5)
         color = VECoding.get(c, "color", VZColor(0, 0.7, 0.25))
+        filter = VECoding.get(c, "filter", "mono"); filterAmount = VECoding.get(c, "filterAmount", 1.0)
     }
 }
 
@@ -324,7 +341,8 @@ nonisolated struct VZClipFX: Codable, Equatable, Sendable {
     var isIdentity: Bool { self == VZClipFX() }
     /// Whether a frame has to be looked at (faces, bodies, the person's outline) before it can be drawn.
     var needsAnalysis: Bool { !shape.isZero || !makeup.isZero || !skin.isZero || !backdrop.isOff }
-    var needsFace: Bool { shape.hasFace || !makeup.isZero || skin.smooth > 0 || skin.teeth > 0 || skin.hair > 0 }
+    /// (A slimmer neck is measured from the chin, which the face gives.)
+    var needsFace: Bool { shape.hasFace || shape.neck != 0 || !makeup.isZero || skin.smooth > 0 || skin.teeth > 0 || skin.hair > 0 }
     var needsBody: Bool { shape.hasBody }
     var needsPerson: Bool { !backdrop.isOff || skin.hair > 0 || skin.tone != 0 }
 }

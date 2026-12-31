@@ -129,13 +129,13 @@ bitrates or a number, a file name, an estimated size.
 | Tool | What it is |
 |---|---|
 | **Adjust** | Brightness, contrast, saturation, exposure, sharpen, highlights, shadows, temperature, tint, vibrance, hue, fade, vignette, denoise — the photo editor's arithmetic, so a number means on a video what it means on a photo. *Enhance* is a fixed mild lift (it does not read the picture). |
-| **Face** | Eyes, nose, lips, smile, chin, forehead, ears — the photo editor's face shaping, from the face Vision finds in each frame. |
-| **Body** | Slim, waist, long legs, slim legs, hips, butt, chest, arms, neck, torso, head — the photo editor's body shaping from the pose found in each frame; only the person moves, the background stays still. |
+| **Face** | **Eye size, nose size and lip size — each bigger or smaller on one slider** — then smile, chin, forehead, ears: the photo editor's face shaping, from the face Vision finds in each frame. |
+| **Body** | Slim, waist, long legs, slim legs, **slim arms, slim neck, slim ankles**, hips, butt, chest, torso, head — the photo editor's body shaping from the pose found in each frame; only the person moves, the background stays still. |
 | **Makeup** | Eight looks; lipstick, blush and eye shadow with colours; eyeliner, lashes, brows, freckles; overall strength. The photo editor's renderer on every frame. |
 | **Skin & Hair** | Smoothing (eyes, brows and lips keep their edges), skin tone (the photo editor's), teeth whitening, **hair colour** — 15 colours or any. |
 | **Contort** | Bulge, pinch and twirl points, each with place, size and strength. |
 | **Lens Correction** | De-fisheye: Straighten and Zoom, with presets (Phone 0.5×, Action wide, Action superview, Fisheye). *CapCut has no such tool.* |
-| **Background** | Blur or replace what is behind the people. |
+| **Background** | The people are found in every frame and kept as shot; what is behind them is blurred, replaced by a colour, or **given a filter of its own** (any of the clip looks, with an amount — e.g. the person in colour on a black-and-white background). |
 | **Fade** | A clip's own sound up from, and down to, silence. |
 | **Freeze** | The frame under the playhead as a still clip (the project's own file; the video is only read). |
 | **Text** | Any of the photo editor's fonts (22 festive ones bundled + the system's), 20 effects, colour, bold / italic; timed; fade / pop / slide in and out; opacity; drag, pinch, twist on the video. |
@@ -143,6 +143,12 @@ bitrates or a number, a file name, an estimated size.
 | **Stickers** | The photo editor's packs (stickers, sayings, logos, the Cheeky pack) with its search and its sticker maker; with or without their hearts and sparkles. |
 | **Sound** | Mute every clip's own sound; music and sounds from the drive or Files under the video, each with volume, start, fades, mute. |
 | **Export** | As above, plus **tags** (shown, removable, addable), sharpening for what an upscale enlarges, the cover inside the file, and the three ways out. |
+
+**Every shape slider says which way is which** under its two ends ("smaller … bigger", "thicker … slimmer"), so
+nobody has to try one to find out. One value is turned round from the photo editor's: there a positive `nose` is a
+*smaller* nose; in Videoza `nose` is a size like eyes and lips (`VZRetouchRender` flips it on the way in — keep
+that if the photo editor's convention ever changes). A background filter is applied before the clip's own Filter
+and Adjust, which still cover the whole picture.
 
 A strip under the timeline shows when each text and sticker is on screen; a tap selects one.
 
@@ -208,7 +214,7 @@ Photo Browser; calling their synchronous functions from a nonisolated context is
 On Linux, with the Swift 6.2 toolchain and the app's own compiler flags (Swift 5 mode, default main-actor
 isolation, member import visibility):
 
-- **`Videoza/tests/model/run.sh` — 58 checks, all passing.** The engine's model with Videoza's additions, the
+- **`Videoza/tests/model/run.sh` — 72 checks, all passing.** The engine's model with Videoza's additions, the
   notes and the hand-off format are compiled from the app's own source files and run: a project with every effect
   and overlays survives save → load byte for byte; a document without Videoza's keys opens; sparse and
   future-shaped effects keep their values; the result's tags are the used sources' union; a clip removed takes its
