@@ -1957,6 +1957,15 @@ login; only the public handle goes out.
   starting number) is changed; two files that would get the same name are told apart with " 2". A file with
   no capture date inside uses its file date (the list marks it). Names can swap ("2.jpg" becoming "1.jpg"
   while "1.jpg" becomes "2.jpg") — nothing is overwritten on the way.
+- **Rename as IMG_ and MOV_ by Date…** (right-click a folder, or the empty area for the folder you're in; also in
+  the File menu): every photo in the folder becomes `IMG_0001`, `IMG_0002`… and every video `MOV_0001`…, **the oldest
+  first** — by the date each was taken (read from inside the file), or the file's own date when it has none. The
+  window lists every new name beside the old one, with its date, before anything is renamed. **Only the names
+  change**: what's inside each file (EXIF, location, captions), its created and modified dates, its tags, Favorites
+  and covers all stay. A Live Photo's movie keeps its photo's number, a RAW and its JPEG share one, and `.aae` /
+  `.xmp` sidecars and a video's `-Cover` picture follow what they belong to. Tick "Folders inside too" to do each
+  subfolder, numbered by itself. Undo puts every name back. (In a download folder it warns first: a downloader
+  knows its files by name and may fetch a renamed one again.)
 - **Remove Leading Spaces from Names…** (right-click a folder, or the empty area for the folder you're in):
   every file *and folder* inside whose name starts with a space (or a tab, or an invisible space) gets the
   name without it. The window lists every `old → new` first; untick **Include subfolders** to do just the

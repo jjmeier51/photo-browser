@@ -37,7 +37,7 @@ import sys
 import time
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -341,6 +341,199 @@ def bulk_plan(items: list[Facts], pattern: str, order: str = "capture", descendi
         problems.append(f"{bad - clashes:,} of the new names can't be used (empty, hidden or too long).")
     return BulkPlan(renames, rows, problems,
                     sum(1 for f in items if not f.has_capture and not f.is_dir) if uses_date else 0)
+
+
+# ----------------------------------------------------------------------------- camera names: IMG_0001, MOV_0001
+
+CAMERA_PHOTO, CAMERA_VIDEO = "IMG_", "MOV_"
+CAMERA_DIGITS = 4
+CAMERA_PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".hif", ".webp", ".gif", ".tif", ".tiff", ".bmp", ".avif",
+                     ".jxl", ".dng", ".raw", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".rw2", ".orf", ".srw", ".pef",
+                     ".sr2", ".3fr", ".erf", ".nrw"}
+CAMERA_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".3gp", ".3g2", ".mts", ".m2ts", ".wmv", ".flv", ".qt"}
+SIDECAR_EXTS = {".aae", ".xmp"}             # an edit's instructions, a description: they go by their photo's name
+RECORD_NAMES = (".simpcity.json", ".instagram.json", ".facebook.json", ".tiktok.json", ".threads.json", ".fanfix.json",
+                ".depop.json", ".wearehairy.json", ".hotwiferio.json", ".link-downloads.json", ".taylorpictures.json",
+                ".nebraska-volleyball.json", "gallery.json")
+
+
+@dataclass
+class CameraRow:
+    path: str
+    new: str                  # the name it gets
+    kind: str                 # "photo" | "video" | "live" (a Live Photo's movie) | "cover" | "sidecar"
+    when: float               # what it was ordered by (a follower: its photo's or video's)
+    has_capture: bool         # False: the file's own date stood in for a capture date
+
+
+@dataclass
+class CameraPlan:
+    folder: str
+    renames: list[Rename]                     # what changes, in order
+    rows: list[CameraRow]                     # every photo, video and file that follows one, in order
+    photos: int = 0
+    videos: int = 0
+    no_capture: int = 0
+    problems: list[str] = field(default_factory=list)     # any of them means nothing should be renamed
+    records: list[str] = field(default_factory=list)      # downloaders' records found here (a caution, see below)
+
+
+def camera_plan(folder: str, read=None, live=None, stop=lambda: False, progress=lambda done, total: None) -> CameraPlan:
+    """Camera names for a folder's own files: every photo `IMG_0001`, `IMG_0002`… and every video `MOV_0001`…,
+    **the oldest first** — by the capture date inside each file (a photo's EXIF, a video's own creation date), else
+    the file's date; two taken in the same second go by the names they have. Extensions are kept as they are.
+
+    Only names change: a rename leaves a file's bytes — its EXIF and every other tag inside — its created and
+    modified dates and its extended attributes exactly as they were (`apply_bulk` re-keys the app's own tags,
+    labels, covers and the note for the iPhone).
+
+    What belongs together stays together:
+    - **a Live Photo's movie** takes its photo's new name (`IMG_0007.HEIC` + `IMG_0007.MOV`) and is not counted
+      among the videos (`live(photo, names)` → its movie's path or ""; live_photo.motion_for by default — matching
+      identifiers, never names alone);
+    - **photos of one name** — a RAW and its JPEG — share a number, and so do videos of one name;
+    - **an edit's sidecar** (`.aae`, `.xmp`, also `name.jpg.xmp`) and **a video's cover picture** (`clip-Cover.jpg`,
+      item_covers.sidecars) go by the new name of the photo or video they belong to.
+    Anything else in the folder — documents, records, hidden files, folders — is left alone.
+
+    `records`: the folder holds a downloader's record. Those name or recognise their files by name, so a later
+    "Get New" may fetch a renamed file again — said in the window, never a reason to refuse."""
+    read = read or facts
+    folder = os.path.abspath(folder)
+    plan = CameraPlan(folder, [], [])
+    try:
+        with os.scandir(folder) as it:
+            entries = [e for e in it]
+    except OSError as e:
+        plan.problems.append(f"The folder couldn't be read: {e.strerror or e}")
+        return plan
+    names = sorted((e.name for e in entries if e.is_file(follow_symlinks=False) and not e.name.startswith(".")),
+                   key=natural_key)
+    every = {e.name for e in entries}
+    plan.records = sorted(n for n in every if n in RECORD_NAMES)
+    ext_of = lambda n: os.path.splitext(n)[1].lower()                    # noqa: E731
+    photos = [n for n in names if ext_of(n) in CAMERA_PHOTO_EXTS]
+    videos = [n for n in names if ext_of(n) in CAMERA_VIDEO_EXTS]
+    follows: dict[str, list[tuple[str, str, str]]] = {}     # leader's name → [(follower's name, what follows the new stem, kind)]
+    taken: set[str] = set()                                 # followers: not numbered themselves
+
+    # A video's cover picture ("clip-Cover.jpg" beside "clip.mp4") goes by the video's new name.
+    try:
+        import item_covers
+        covers = item_covers.sidecars(names)
+    except Exception:  # noqa: BLE001 — without it a cover is a photo like any other
+        covers = {}
+    for video, picture in covers.items():
+        if video in videos and picture in photos:
+            stem = os.path.splitext(video)[0]
+            follows.setdefault(video, []).append((picture, picture[len(stem):], "cover"))
+            taken.add(picture)
+    # A Live Photo's movie goes by its photo's new name (matching identifiers — two small reads, and only for a
+    # photo that has a same-named movie beside it).
+    if live is None:
+        def live(image: str, listing: list[str]) -> str:
+            import live_photo
+            return live_photo.motion_for(image, listing)
+    by_stem: dict[str, list[str]] = {}
+    for n in videos:
+        by_stem.setdefault(os.path.splitext(n)[0].casefold(), []).append(n)
+    for n in photos:
+        if stop():
+            return plan
+        if n in taken or os.path.splitext(n)[0].casefold() not in by_stem:
+            continue
+        try:
+            movie = os.path.basename(live(os.path.join(folder, n), names) or "")
+        except Exception:  # noqa: BLE001 — a photo that can't be read isn't a Live Photo
+            movie = ""
+        if movie and movie in videos and movie not in taken:
+            follows.setdefault(n, []).append((movie, os.path.splitext(movie)[1], "live"))
+            taken.add(movie)
+    # Sidecars: "IMG_1.AAE" / "IMG_1.xmp" by stem, "IMG_1.jpg.xmp" by whole name. A stem shared by a photo and a
+    # video goes with the photo.
+    leaders = {}
+    for n in videos + photos:
+        if n not in taken:
+            leaders[os.path.splitext(n)[0].casefold()] = n
+            leaders[n.casefold()] = n
+    for n in names:
+        if ext_of(n) in SIDECAR_EXTS:
+            stem = os.path.splitext(n)[0]
+            leader = leaders.get(stem.casefold())
+            if leader is not None:
+                whole = leader.casefold() == stem.casefold()            # "name.jpg.xmp": the photo's whole name + .xmp
+                follows.setdefault(leader, []).append(
+                    (n, (os.path.splitext(leader)[1] if whole else "") + n[len(stem):], "sidecar"))
+                taken.add(n)
+
+    numbered = [n for n in photos + videos if n not in taken]
+    info: dict[str, Facts] = {}
+    for i, n in enumerate(numbered):
+        if stop():
+            return plan
+        try:
+            info[n] = read(os.path.join(folder, n))
+        except OSError:
+            continue                                        # gone since the folder was listed
+        progress(i + 1, len(numbered))
+
+    exfat = spare_folders.on_exfat(folder)
+    targets: dict[str, str] = {}                            # old name → new name
+
+    def number(kind_names: list[str], prefix: str, kind: str) -> int:
+        groups: dict[str, list[str]] = {}
+        for n in kind_names:
+            if n in taken or n not in info:
+                continue
+            stem, ext = os.path.splitext(n)
+            key, k = stem.casefold(), 2
+            # Two of one name and one extension (capitals apart, on a drive that tells them apart) can't share a number.
+            while any(os.path.splitext(m)[1].casefold() == ext.casefold() for m in groups.get(key, [])):
+                key, k = f"{stem.casefold()}\0{k}", k + 1
+            groups.setdefault(key, []).append(n)
+        def taken_at(group: list[str]) -> float:
+            # The date inside any of them (a JPEG's, when its RAW can't be read) before a file's own date.
+            dated = [info[m].when for m in group if info[m].has_capture]
+            return min(dated) if dated else min(info[m].when for m in group)
+        order = sorted(groups.values(), key=lambda g: (taken_at(g), natural_key(os.path.splitext(g[0])[0]), g[0].casefold()))
+        digits = max(CAMERA_DIGITS, len(str(len(order))))
+        for i, group in enumerate(order, 1):
+            stem = f"{prefix}{str(i).zfill(digits)}"
+            when = taken_at(group)
+            for n in sorted(group, key=lambda m: (os.path.splitext(m)[1].casefold(), m)):
+                targets[n] = stem + os.path.splitext(n)[1]
+                plan.rows.append(CameraRow(os.path.join(folder, n), targets[n], kind, info[n].when, info[n].has_capture))
+                for follower, rest, what in follows.get(n, []):
+                    targets[follower] = clean_name(stem + rest, exfat)
+                    plan.rows.append(CameraRow(os.path.join(folder, follower), targets[follower], what, when,
+                                               info[n].has_capture))
+        return len(order)
+
+    plan.photos = number(photos, CAMERA_PHOTO, "photo")
+    plan.videos = number(videos, CAMERA_VIDEO, "video")
+    plan.no_capture = sum(1 for r in plan.rows if r.kind in ("photo", "video") and not r.has_capture)
+
+    # Nothing may land on a name held by something that isn't being renamed, or on another new name.
+    sources = {_key(n) for n in targets}
+    listing = {_key(n) for n in every}
+    seen: dict[str, str] = {}
+    clashes = 0
+    for old, new in targets.items():
+        k = _key(new)
+        if k in seen and seen[k] != old:
+            clashes += 1
+        seen[k] = old
+        if k not in sources and k in listing:
+            clashes += 1
+    if clashes:
+        plan.problems.append(f"{clashes:,} of the new names {'is' if clashes == 1 else 'are'} taken by other files in "
+                             "the folder that aren't photos or videos — move or rename those first.")
+        return plan
+    for row in plan.rows:
+        target = os.path.join(folder, row.new)
+        if unicodedata.normalize("NFC", target) != unicodedata.normalize("NFC", row.path):
+            plan.renames.append(Rename(row.path, target, False, target))
+    return plan
 
 
 def _units(plan: list[Rename]) -> list[tuple[str, list[Rename]]]:

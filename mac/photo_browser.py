@@ -10710,6 +10710,41 @@ class Pane(QWidget):
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dlg.open()
 
+    def rename_camera_style(self, folder: str) -> None:
+        """Right-click a folder ▸ Rename as IMG_ and MOV_ by Date…: its photos become IMG_0001, IMG_0002… and its
+        videos MOV_0001…, the oldest first by the capture date inside each file (rename_tools.camera_plan — every
+        new name listed first, rename_window.CameraRenameDialog). Only names change: the files' own bytes, dates
+        and attributes are untouched; tags, labels, covers and the iPhone's metadata follow; one Undo."""
+        import rename_window
+        if not folder or not os.path.isdir(folder):
+            return
+
+        def live(image: str, names: list[str]) -> str:
+            return live_motion_of(image) or live_photo.motion_for(image, names)
+
+        def done(res) -> None:
+            # Live Photo movies were renamed with their photos: known under their new names at once.
+            ix = live_index()
+            new_of = {r.old: r.new for r in res.done}
+            for r in res.done:
+                movie = ix.motion(r.old)
+                if movie and movie in new_of:
+                    ix.moved(r.old, r.new, new_of[movie])
+                    live_photo.movie_renamed(movie, new_of[movie])
+            self._names_changed(res)
+            n = len(res.done)
+            line = f"Renamed {n:,} file{'s' if n != 1 else ''} as IMG_ and MOV_, the oldest first."
+            if res.failed:
+                line += f" {len(res.failed):,} couldn't be renamed."
+                QMessageBox.warning(self.window(), "Rename as IMG_ and MOV_",
+                                    line + "\n\n" + "\n".join(f"{os.path.basename(r.old)}: {why}"
+                                                                 for r, why in res.failed[:12]))
+            self._renamed(res, line, "Rename as IMG_ and MOV_")
+
+        dlg = rename_window.CameraRenameDialog(self.window(), folder, tag_store(), done, live)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.open()
+
     def remove_leading_spaces(self, folder: str) -> None:
         """Right-click a folder ▸ Remove Leading Spaces from Names…: every file and folder inside whose name
         starts with a space gets the name without it (rename_window.py lists them first)."""
@@ -10953,6 +10988,7 @@ class Pane(QWidget):
         menu.addAction("Identify Players…", lambda: self.find_players(folder))
         menu.addAction("Identify Outfits…", lambda: self.identify_outfits(folder))
         menu.addAction("Rename Files Here…" if here else "Rename Files Inside…", lambda: self.rename_many([folder]))
+        menu.addAction("Rename as IMG_ and MOV_ by Date…", lambda: self.rename_camera_style(folder))
         menu.addAction("Remove Leading Spaces from Names Here…" if here else "Remove Leading Spaces from Names…",
                        lambda: self.remove_leading_spaces(folder))
         dl = menu.addMenu("Download")

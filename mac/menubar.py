@@ -157,6 +157,10 @@ def install(win, sf) -> None:
         lambda: len(sel()) > 1 or folder_target() is not None,
         "The selected items — or every file in the selected folder, or this one — renamed by a pattern: 1, 2, 3… in "
         "the order they were taken, the capture date, text and a number…")
+    act(f, "Rename as IMG_ and MOV_ by Date…", lambda: pane().rename_camera_style(folder_target()), None, folder_target,
+        "Every photo in the selected folder (or this one) renamed IMG_0001, IMG_0002… and every video MOV_0001…, the "
+        "oldest first by the date each was taken. Only the names change — what's inside each file, its dates, tags "
+        "and Favorites stay as they are")
     act(f, "Duplicate", lambda: pane().duplicate_items(sel()), "Ctrl+D", lambda: any(os.path.isfile(p) for p in sel()),
         "A copy of each selected file beside it, with its tags and Favorites")
     act(f, "Remove Leading Spaces from Names…", lambda: pane().remove_leading_spaces(folder_target()), None,

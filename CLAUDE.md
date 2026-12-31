@@ -701,7 +701,11 @@ no posts / tagged / reels, and the record's `last_updated` left as it was (`Reco
   Rename… (F2); **Rename N Items… / Rename Files Inside…** — many at once by a pattern (`{n}` `{name}` `{date}`
   `{time}` `{folder}` `{camera}`…) numbered in an order (**capture date**, name, file dates, size), Find → Replace,
   every new name previewed, blocked when a name is taken outside the batch; names may trade places (`bulk_plan`,
-  `apply_bulk` — two steps through passing names, with a consistent roll-back; §6ae); right-click a folder ▸
+  `apply_bulk` — two steps through passing names, with a consistent roll-back; §6ae); **Rename as IMG_ and MOV_ by
+  Date…** (a folder's menu / File; §6cl) — `camera_plan` + `CameraRenameDialog`: photos `IMG_0001`…, videos
+  `MOV_0001`…, the oldest first by the date inside each file, only names changed (bytes, dates, attributes kept;
+  tags etc. via `apply_bulk`), a Live Photo's movie / a RAW+JPEG / `.aae` `.xmp` sidecars / a video's `-Cover`
+  picture keeping the number of what they belong to — **don't number those separately**; right-click a folder ▸
   Remove Leading Spaces from Names… (files and folders, listed first, never onto a taken name); Duplicate (⌘D); Rotate ▸ Left/Right/180° (photos via `batch_crop`, videos by display
   rotation with `ffmpeg -c copy` — no re-encode). **Any rename Photo Browser for Mac makes must go through
   `rename_tools.apply` / `apply_bulk`**: it re-keys the shared tags/labels (`TagStore.renamed`) and appends to the drive's

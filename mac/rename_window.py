@@ -9,6 +9,10 @@ isn't being renamed) is said in red and Rename stays off. The capture dates are 
 **Remove Leading Spaces from Names…** (`LeadingSpacesDialog`): the names that would change, listed before
 anything is touched — with whether to go into subfolders.
 
+**Rename as IMG_ and MOV_ by Date…** (`CameraRenameDialog`): a folder's photos become `IMG_0001`, `IMG_0002`… and
+its videos `MOV_0001`…, the oldest first by the capture date inside each file — every new name listed, with its date,
+before anything is renamed. Only names change.
+
 Either way tags, Favorites and the iPhone app's own metadata follow each rename.
 """
 from __future__ import annotations
@@ -151,6 +155,197 @@ class LeadingSpacesDialog(QDialog):
             try:
                 res = rt.apply(plan, self.tags, progress=lambda d, t: self.bridge.progress.emit(d, t),
                                stop=lambda: self.stopping, skipped=skipped)
+            except Exception as e:  # noqa: BLE001 — the sheet must hear the end, or it can never be closed
+                res = _broke(self.folder, e)
+            self.bridge.finished.emit(res)
+        threading.Thread(target=work, daemon=True, name="rename").start()
+
+    def _progress(self, done: int, total: int) -> None:
+        self.bar.setRange(0, total)
+        self.bar.setValue(done)
+
+    def _finished(self, res: rt.Result) -> None:
+        self.working = False
+        self.done_cb(res)
+        self.accept()
+
+    def _cancel(self) -> None:
+        if self.working:
+            self.stopping = True
+            self.cancel.setEnabled(False)
+        else:
+            self.generation += 1
+            self.reject()
+
+    def reject(self) -> None:
+        if self.working:
+            self.stopping = True
+            return
+        super().reject()
+
+
+class CameraRenameDialog(QDialog):
+    """Rename as IMG_ and MOV_ by Date… (`rt.camera_plan`): the folder's photos and videos numbered oldest first.
+    `done(result)` is called with the rename_tools.Result once the renames are made; `live(photo, names)` says
+    which movie is a photo's Live Photo movie (it takes the photo's name)."""
+
+    def __init__(self, parent, folder: str, tags, done: Callable[[rt.Result], None], live=None) -> None:
+        super().__init__(parent)
+        self.folder, self.tags, self.done_cb, self.live = folder, tags, done, live
+        self.plans: list[rt.CameraPlan] = []
+        self.generation = 0
+        self.stopping = False
+        self.working = False
+        self.bridge = _Bridge()
+        self.bridge.planned.connect(self._planned)
+        self.bridge.progress.connect(self._progress)
+        self.bridge.finished.connect(self._finished)
+        self.setWindowTitle("Rename as IMG_ and MOV_ by Date")
+        self.resize(780, 560)
+        self.name = os.path.basename(folder.rstrip("/")) or folder
+        self.head = QLabel(f"Reading the dates in “{self.name}”…")
+        self.head.setWordWrap(True)
+        self.sub = QCheckBox("Folders inside too (each numbered by itself)")
+        self.sub.toggled.connect(lambda _on: self._scan())
+        self.list = QPlainTextEdit()
+        self.list.setReadOnly(True)
+        self.list.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.caution = QLabel()
+        self.caution.setWordWrap(True)
+        self.caution.setStyleSheet("color: #c0392b;")
+        self.caution.setVisible(False)
+        self.note = QLabel("Only the names change. Each file's EXIF and other details inside it, its created and "
+                           "modified dates and its attributes stay exactly as they are; tags, Favorites, To AI and "
+                           "covers go with each name, and the iPhone app picks the new names up the next time it "
+                           "opens the drive. A Live Photo's movie, a RAW and its JPEG, an edit's sidecar and a video's "
+                           "cover picture keep the number of the photo or video they belong to. Undo puts every name "
+                           "back.")
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet("color: gray;")
+        self.bar = QProgressBar()
+        self.bar.setVisible(False)
+        self.go = QPushButton("Rename")
+        self.go.setDefault(True)
+        self.go.setEnabled(False)
+        self.go.clicked.connect(self._apply)
+        self.cancel = QPushButton("Cancel")
+        self.cancel.clicked.connect(self._cancel)
+        row = QHBoxLayout()
+        row.addWidget(self.sub)
+        row.addStretch(1)
+        row.addWidget(self.bar)
+        row.addWidget(self.cancel)
+        row.addWidget(self.go)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.head)
+        lay.addWidget(self.list, 1)
+        lay.addWidget(self.caution)
+        lay.addWidget(self.note)
+        lay.addLayout(row)
+        self._scan()
+
+    def _folders(self, deep: bool, stop) -> list[str]:
+        out = [self.folder]
+        if deep:
+            for top, dirs, _files in os.walk(self.folder):
+                if stop():
+                    break
+                dirs[:] = sorted((d for d in dirs if not d.startswith(".")), key=str.casefold)
+                out += [os.path.join(top, d) for d in dirs]
+        return out
+
+    def _scan(self) -> None:
+        self.generation += 1
+        gen = self.generation
+        self.go.setEnabled(False)
+        self.caution.setVisible(False)
+        self.list.setPlainText("Reading each photo's and video's date…")
+        self.bar.setVisible(True)
+        self.bar.setRange(0, 0)
+        deep = self.sub.isChecked()
+
+        def work() -> None:
+            stop = lambda: gen != self.generation               # noqa: E731
+            plans = []
+            for folder in self._folders(deep, stop):
+                if stop():
+                    return
+                plan = rt.camera_plan(folder, live=self.live, stop=stop,
+                                      progress=lambda d, t: self.bridge.progress.emit(d, t))
+                if plan.rows or plan.problems:
+                    plans.append(plan)
+            self.bridge.planned.emit(plans, None, gen)
+        threading.Thread(target=work, daemon=True, name="camera-names").start()
+
+    def _planned(self, plans, _skipped, gen: int) -> None:
+        if gen != self.generation or self.working:
+            return
+        self.plans = plans
+        self.bar.setVisible(False)
+        photos = sum(p.photos for p in plans)
+        videos = sum(p.videos for p in plans)
+        changes = sum(len(p.renames) for p in plans)
+        problems = [f"{os.path.relpath(p.folder, self.folder) if p.folder != self.folder else self.name}: {w}"
+                    for p in plans for w in p.problems]
+
+        def n(count: int, word: str) -> str:
+            return f"{count:,} {word}{'' if count == 1 else 's'}"
+        if not photos and not videos:
+            self.head.setText(f"There are no photos or videos in “{self.name}”.")
+        else:
+            where = f" in {n(len(plans), 'folder')}" if len(plans) > 1 else ""
+            self.head.setText(f"{n(photos, 'photo')} and {n(videos, 'video')} in “{self.name}”{where}, the oldest "
+                              f"first — {n(changes, 'name')} would change"
+                              + (":" if changes else " (they are named this way already)."))
+        lines: list[str] = []
+        shown = 0
+        for p in plans:
+            if len(plans) > 1:
+                lines.append(("" if not lines else "\n") + (os.path.relpath(p.folder, self.folder) if p.folder != self.folder
+                                                          else self.name) + "/")
+            for r in p.rows:
+                if shown >= SHOWN:
+                    break
+                shown += 1
+                day = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r.when))
+                what = {"live": "   (its Live Photo movie)", "cover": "   (the video's cover)",
+                        "sidecar": "   (goes with it)"}.get(r.kind, "" if r.has_capture else "   (the file's date: none inside)")
+                same = os.path.basename(r.path) == r.new
+                lines.append(f"{r.new:<22}  ←  “{os.path.basename(r.path)}”   {day}{what}" + ("   (no change)" if same else ""))
+        total = sum(len(p.rows) for p in plans)
+        if total > shown:
+            lines.append(f"… and {total - shown:,} more")
+        self.list.setPlainText("\n".join(lines))
+        notes: list[str] = list(problems)
+        undated = sum(p.no_capture for p in plans)
+        if undated:
+            notes.append(f"{n(undated, 'file')} {'has' if undated == 1 else 'have'} no capture date inside: the "
+                         "file's own date decides where it comes.")
+        records = sorted({r for p in plans for r in p.records})
+        if records:
+            notes.append("This is a download folder (" + ", ".join(records) + "): its downloader knows these files by "
+                         "name, so a later Get New may download a renamed one again.")
+        self.caution.setText("\n".join(notes))
+        self.caution.setVisible(bool(notes))
+        self.go.setText(f"Rename {changes:,} File{'' if changes == 1 else 's'}" if changes else "Rename")
+        self.go.setEnabled(bool(changes) and not problems)
+
+    def _apply(self) -> None:
+        plan = [r for p in self.plans for r in p.renames]
+        if not plan or self.working:
+            return
+        self.working = True
+        self.generation += 1                      # a reading still under way is dropped
+        self.go.setEnabled(False)
+        self.sub.setEnabled(False)
+        self.cancel.setText("Stop")
+        self.bar.setVisible(True)
+        self.bar.setRange(0, len(plan))
+
+        def work() -> None:
+            try:
+                res = rt.apply_bulk(plan, self.tags, progress=lambda d, t: self.bridge.progress.emit(d, t),
+                                    stop=lambda: self.stopping)
             except Exception as e:  # noqa: BLE001 — the sheet must hear the end, or it can never be closed
                 res = _broke(self.folder, e)
             self.bridge.finished.emit(res)

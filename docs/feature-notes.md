@@ -9011,6 +9011,46 @@ exactly; `THEME.glass`, the rules appended in `apply_theme`):
 above it see-through; the listing scrolling *under* a see-through header (Apple's scroll edge effect) rather than
 stopping at it.
 
+### 6cl. Rename as IMG_ and MOV_ by Date — a folder's files given camera names, oldest first (Mac, Dec 31)
+
+**What was asked.** "Create a function in the Mac app that renames all files in a folder. All videos are renamed to
+MOV_*, starting with MOV_0001 for the oldest videos, and IMG_* for images, with the oldest ones starting at IMG_0001.
+All EXIF data, tags, and original dates and metadata are retained."
+
+**Where.** Right-click a folder (or the empty area inside one) ▸ **Rename as IMG_ and MOV_ by Date…**, and File ▸ the
+same. `rename_tools.camera_plan(folder)` makes the plan, `rename_window.CameraRenameDialog` shows it — every new
+name beside the name it replaces, with the date it was ordered by — and `Pane.rename_camera_style` applies it
+through `apply_bulk`, as every other rename.
+
+**The order** is the capture date inside each file (`facts`: a photo's EXIF, a video's own creation date), else the
+file's modification date; two of one second go by the names they have. The window says how many had no date inside.
+Photos and videos are numbered separately, four digits (more when a folder holds over 9,999). Extensions stay as
+they are, capitals included.
+
+**Nothing but names changes** — which is what keeps everything: a rename leaves a file's bytes (its EXIF, GPS,
+captions, everything inside), its created and modified dates and its extended attributes exactly as they were, and
+`apply_bulk` re-keys what the app keeps by path (tags, Favorites / To AI, a video's cover, hidden marks, People) and
+writes the drive's `renames.json` for the iPhone. The test checks it by SHA-256, both dates and the EXIF read back.
+
+**What belongs together stays together** (the part a plain "number everything" gets wrong):
+- a **Live Photo's movie** takes its photo's name (`IMG_0005.HEIC` + `IMG_0005.MOV`) and isn't counted as a video —
+  by matching identifiers (`live_photo.motion_for`), never by name alone; the live index learns the new names at once;
+- a **RAW and its JPEG** (photos of one name) share a number, placed by the date inside whichever can be read;
+- an edit's **sidecar** (`.aae`, `.xmp`, `name.jpg.xmp`) and a **video's cover picture** (`clip-Cover.jpg`,
+  `item_covers.sidecars`) go by the new name of what they belong to.
+Documents, hidden files, records and folders are left alone; "Folders inside too" numbers each folder by itself.
+
+**Safe to run again, and in the wrong order**: a file already rightly named isn't touched; names that trade places
+(old camera names out of date order) are traded by `apply_bulk`'s passing names; a new name held by something that
+isn't a photo or video stops the plan before anything is renamed. One Undo puts every name back.
+
+**A caution it says, not a refusal**: a folder holding a downloader's record (`RECORD_NAMES`) is a download folder —
+those know their files by name, so a later Get New may fetch a renamed one again.
+
+Run here: `python3 mac/tests/rename/test_camera_names.py` (20 checks on real files) and `test_camera_window.py`
+(9, headless). Not run on a Mac: creation dates (Linux has none to compare — macOS keeps them across a rename),
+real HEIC Live Photos, and the menus.
+
 ### 6ck. Find Screenshots — every screenshot in folders and the folders inside them (Mac, Dec 29)
 
 **What was asked.** "Also create the ability to find all Screenshots in folders + subfolders."
