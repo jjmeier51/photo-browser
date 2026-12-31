@@ -189,6 +189,8 @@ struct VZOverlayLane: View {
                         let len = max(14, w * CGFloat(Double(min(o.duration, session.project.duration - o.start)) / total))
                         let on = o.id == session.selectedOverlayID
                         Button {
+                            // (Not while a tool panel is open: its controls belong to what was selected.)
+                            guard !session.document.inTransaction else { return }
                             session.selectedClipID = nil
                             session.selectedOverlayID = on ? nil : o.id
                         } label: {

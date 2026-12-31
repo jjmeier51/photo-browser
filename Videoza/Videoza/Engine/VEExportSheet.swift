@@ -320,13 +320,15 @@ struct VEExportProgressView: View {
             }
             VStack(spacing: 8) {
                 Button { saver.toPhotoBrowser(url, session: session, tags: tags) } label: {
-                    Label("Save to Photo Browser", systemImage: "folder.badge.plus").frame(maxWidth: .infinity)
+                    Label(saver.sentToPhotoBrowser ? "Handed to Photo Browser" : "Save to Photo Browser", systemImage: saver.sentToPhotoBrowser ? "checkmark" : "folder.badge.plus").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(saver.sentToPhotoBrowser)
                 Button { saver.toPhotos(url) } label: {
-                    Label("Save to Photos", systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity)
+                    Label(saver.savedToPhotos ? "Saved to Photos" : "Save to Photos", systemImage: saver.savedToPhotos ? "checkmark" : "photo.on.rectangle.angled").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .disabled(saver.savedToPhotos)
                 Button { showFiles = true } label: {
                     Label("Save to Files", systemImage: "folder").frame(maxWidth: .infinity)
                 }

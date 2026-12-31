@@ -280,6 +280,8 @@ import AVFoundation
         guard let id = selectedClipID else { return }
         switch phase {
         case .began:
+            // Videoza: with the Edit panel open the move joins the panel's undo step rather than ending it.
+            vzGestureOwnsStep = !document.inTransaction
             document.beginTransaction("Move")
         case .changed:
             document.updateTransaction { p in
@@ -290,8 +292,8 @@ import AVFoundation
             document.updateTransaction { p in
                 if let i = p.mainIndex(of: id) { p.tracks.main[i].transform = t }
             }
-            document.commitTransaction()
-            coverDirty = true
+            if vzGestureOwnsStep { document.commitTransaction(); coverDirty = true }
+            vzGestureOwnsStep = false
             rebuildPreview()
         }
     }
@@ -301,9 +303,10 @@ import AVFoundation
         guard let id = selectedClipID else { return }
         if commit {
             if document.inTransaction {
+                // Videoza: a one-tap action inside an open panel (Rotate, Mirror, Fit, a crop, Mute) joins the
+                // panel's undo step. It used to end the step there and then, so the panel's ✕ no longer
+                // took it — or anything done before it — back.
                 document.updateTransaction { p in if let i = p.mainIndex(of: id) { mutate(&p.tracks.main[i]) } }
-                document.commitTransaction()
-                coverDirty = true
                 rebuildPreview()
             } else {
                 edit(label) { p in if let i = p.mainIndex(of: id) { mutate(&p.tracks.main[i]) } }
@@ -369,6 +372,10 @@ import AVFoundation
     }
 
     func timelineDidSelect(_ clipID: String?) {
+        // Videoza: with a tool panel open (its undo step is the open transaction) a tap on the timeline
+        // leaves the selection alone — the panel's sliders would otherwise go on working on nothing, or on
+        // another clip with the first one's numbers showing.
+        guard !document.inTransaction else { return }
         selectedClipID = clipID
         if clipID != nil { selectedOverlayID = nil }
         if settings.haptics { Haptics.light() }

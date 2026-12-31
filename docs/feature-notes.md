@@ -9826,3 +9826,24 @@ how a frame is drawn, the rules for changing it, what was run and what never has
   app's file work for the hand-over against real folders (`sh Videoza/tests/handoff/run.sh`, 31 checks — sources
   checked untouched). **Never run:** the app itself, in Xcode or on an iPhone.
 
+### 15.1 Background-only filter, face sizes, slimmer arms / neck / ankles; interface research (Dec 31, 2026)
+
+**Asked for:** research into a slicker, more intuitive Videoza; "isolate a body and apply a filter to just the
+background"; noses, lips and eyes bigger or smaller; ankles, arms and necks skinnier.
+
+- **Background ▸ Filter** (`VZBackdrop.kind == "filter"`, `filter`, `filterAmount`): the frame is given one of
+  `VEFilterCatalog`'s looks and the people — Vision's person segmentation, per frame — are laid back over it as
+  shot. Applied before the clip's own Filter and Adjust, which still cover everything.
+- **Eye size / Nose size / Lip size**: one slider each, smaller left, bigger right. The warp is the photo editor's
+  (`BodyWarp.field`); its `nose` runs the other way (up = smaller), so `VZRetouchRender` hands it `-shape.nose`.
+- **Slim arms / Slim neck / Slim ankles**: the photo editor already had all three warps; Videoza's Body panel
+  lacked the ankles slider and labelled the other two only "Arms" and "Neck". A slimmer neck needs the chin, so
+  `needsFace` now counts it.
+- **Every shape slider says which way is which** under its two ends (`VZKnob.low` / `.high`).
+- **Research** → [`docs/videoza-ux-research.md`](videoza-ux-research.md): four steps — clear the functional slips,
+  thirteen small jobs (44-pt touch areas, a rename table for colliding names, spoken labels…), four rebuilds
+  (group the clip row's twenty tools to about nine; let the preview take the spare height and panels scroll; one
+  way to end every panel with a per-slider reset and a before/after; music, text and effects drawn on the timeline),
+  then glass, motion, tips and accessibility. Five of its fifteen functional slips were fixed straight away
+  (`docs/videoza.md` §8); nothing else in it has been built.
+

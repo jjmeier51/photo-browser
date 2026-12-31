@@ -17,6 +17,9 @@ import Photos
 @MainActor @Observable final class VZSaver {
     var busy = false
     var note: String?
+    /// Destinations that have taken the video: not offered a second time (a second press made a second copy).
+    var sentToPhotoBrowser = false
+    var savedToPhotos = false
 
     // MARK: Photo Browser
 
@@ -40,6 +43,7 @@ import Photos
             case .success(let id):
                 guard let open = VideozaLink.receiveURL(id) else { return }
                 let opened = await UIApplication.shared.open(open)
+                sentToPhotoBrowser = true        // (handed over either way: it waits there if the app didn't open)
                 note = opened
                     ? "Handed to Photo Browser — choose the folder there."
                     : "Photo Browser didn't open. The video is waiting for it: open Photo Browser and it will offer to save it."
@@ -100,6 +104,7 @@ import Photos
                     options.shouldMoveFile = false
                     PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: options)
                 }
+                savedToPhotos = true
                 note = "Saved to Photos. (Photos keeps the video's date and place, not its tags.)"
             } catch {
                 note = "Photos didn't take the video: \(error.localizedDescription)"
@@ -140,7 +145,7 @@ nonisolated enum VZSaveProblem: Error, Sendable {
         switch self {
         case .gone: return "The exported video is no longer in Videoza/Exports."
         case .noSharedFolder: return "Videoza and Photo Browser have no shared folder on this iPhone. Both apps must be built with the same App Group (group.jayymei.PhotoBrowser). Use Save to Files meanwhile."
-        case .noRoom: return "There isn't room on this iPhone to hand the video over. Put Videoza on the same drive folder as Photo Browser (Home ▸ the folder button) — then nothing is copied."
+        case .noRoom: return "There isn't room on this iPhone to hand the video over. Put Videoza on the same drive folder as Photo Browser (the drive button at the top left of Videoza's first screen) — then nothing is copied."
         case .other(let why): return "The video couldn't be handed to Photo Browser: \(why)"
         }
     }

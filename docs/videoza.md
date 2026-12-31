@@ -1,7 +1,9 @@
 # Videoza — the video-editing app beside Photo Browser
 
 *Written Dec 31, 2026, with the first version. What CapCut does, feature by feature, is in
-[`videoza-capcut-research.md`](videoza-capcut-research.md); this file is what Videoza is, how it is put together,
+[`videoza-capcut-research.md`](videoza-capcut-research.md); how the interface should be improved, in order, with
+the open bugs, is in [`videoza-ux-research.md`](videoza-ux-research.md) (notes behind it in
+`videoza-ux-research-notes/`); this file is what Videoza is, how it is put together,
 how it talks to Photo Browser, and — plainly — what has and hasn't been tried.*
 
 **Nothing in Videoza has been compiled by Xcode or run on an iPhone.** It was written on a machine with no Xcode.
@@ -202,8 +204,11 @@ Photo Browser; calling their synchronous functions from a nonisolated context is
 - New clip effects go in `VZClipFX` with a field-by-field decoder; new overlay fields likewise. Don't rely on a
   synthesized decoder — one missing key would reset the whole tool for every older project (the model test checks
   this).
-- Everything a tool panel does uses `commit: false`; the sheet's ✓ / ✕ ends the step. A canvas gesture inside an
-  open panel joins the panel's step (`vzGestureOwnsStep`).
+- **A tool panel is one undo step, ended only by its ✓ or ✕.** Everything inside it joins that step: sliders
+  (`commit: false`), one-tap actions (`applyToSelected(commit: true)` no longer commits while a step is open), a
+  canvas gesture (`vzGestureOwnsStep`), a text added by the button that opens the panel (`beginTool` first).
+  And nothing may change the selection while it is open (`timelineDidSelect`, the strip's pills) — check
+  `document.inTransaction` in any new way of selecting.
 - A value that changes the *picture* of a text or sticker must be in `VZOverlay.imageKey`.
 - Change `VideozaLink.swift` only in ways the other app's older build survives (new fields optional).
 - `sh Videoza/tests/model/run.sh` and `sh Videoza/tests/handoff/run.sh` (with `SWIFTC` set) before changing the
@@ -244,6 +249,14 @@ isolation, member import visibility):
   reference" wasn't checked against this workspace's marker; Photo Browser repeated a notice on every return with
   no folder open; a sound slider's undo step could stay open if its sheet closed mid-drag. The workspace now also
   looks for the remembered drive off the main actor (`VZWorkspace.ready`).
+
+- **A usability audit of every screen, from the code** (Dec 31; part of the interface research,
+  [`videoza-ux-research.md`](videoza-ux-research.md)) listed fifteen likely functional slips. Five were put right
+  the same day: with a panel open a tap on the timeline or the text strip no longer changes what is selected
+  (the panel went on working on nothing, or on another clip); one-tap actions inside a panel — Rotate, Mirror, Fit,
+  Fill, a crop, Mute, a move on the canvas — join the panel's undo step instead of ending it, so ✕ takes them back;
+  Text / Caption followed by ✕ leaves no text behind; a Save button that has done its job can't be pressed again.
+  The other ten are open and listed there.
 
 ## 9. What has never been run — and where trouble is likeliest
 

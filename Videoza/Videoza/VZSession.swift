@@ -141,9 +141,16 @@ extension VEEditorSession {
         return add(o, label: "Add sticker")
     }
 
+    /// Inside an open panel (Text and Caption open theirs first) the new overlay is part of the panel's step,
+    /// so ✕ takes the text away again rather than leaving "Your text" on the video.
     private func add(_ overlay: VZOverlay, label: String) -> String {
         let o = place(overlay)
-        edit(label) { p in p.tracks.vzOverlays.append(o) }
+        if document.inTransaction {
+            document.updateTransaction { p in p.tracks.vzOverlays.append(o) }
+            rebuildPreview()
+        } else {
+            edit(label) { p in p.tracks.vzOverlays.append(o) }
+        }
         selectedClipID = nil
         selectedOverlayID = o.id
         return o.id

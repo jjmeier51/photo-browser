@@ -275,8 +275,9 @@ struct VEEditorView: View {
                     if let hit = project.mainClip(at: session.playback.currentTime) { session.selectedClipID = hit.clip.id }
                 }
                 toolButton("Sound", "music.note") { showAudio = true }
-                toolButton("Text", "textformat") { session.addText(); tool = .vz(.overlay) }
-                toolButton("Caption", "captions.bubble") { session.addText("Caption", snap: true); tool = .vz(.overlay) }
+                // (The panel's undo step is opened first, so the new text is part of it: ✕ takes it away again.)
+                toolButton("Text", "textformat") { session.beginTool("Add text"); session.addText(); tool = .vz(.overlay) }
+                toolButton("Caption", "captions.bubble") { session.beginTool("Add caption"); session.addText("Caption", snap: true); tool = .vz(.overlay) }
                 Menu {
                     // (Each a tick later: a sheet presented straight from a menu's button can be swallowed.)
                     Button { DispatchQueue.main.async { stickerSheet = .pack } } label: { Label("Stickers, Sayings and Logos", systemImage: "face.smiling") }
@@ -743,7 +744,7 @@ struct VECoverSheet: View {
                 } else {
                     RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.15)).frame(height: 200).overlay(Text("No cover yet").foregroundStyle(.secondary))
                 }
-                Text("The cover is the thumbnail on the Projects screen. It doesn't add a frame to the exported video.")
+                Text("The cover is the project's thumbnail, and goes into the exported file as its artwork — what Photo Browser shows for the video. It doesn't add a frame to the video itself.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button("Use the frame at \(VETimeUtil.format(session.playback.currentTime, fps: session.project.settings.frameRate))") {
                     session.setCoverToPlayhead()

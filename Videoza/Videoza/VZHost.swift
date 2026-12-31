@@ -108,7 +108,7 @@ struct VZEditorHost: View {
         }
         guard !found.urls.isEmpty else {
             problem = found.handoff.mode == "reference"
-                ? "Photo Browser sent these as files on the drive, and Videoza can't see them there. Check that Videoza is using the same drive folder (Home ▸ the folder button), then send them again."
+                ? "Photo Browser sent these as files on the drive, and Videoza can't see them there. Check that Videoza is using the same drive folder (the drive button at the top left of Videoza's first screen), then send them again."
                 : "The copies Photo Browser made are no longer there. Send the videos again from Photo Browser."
             return
         }

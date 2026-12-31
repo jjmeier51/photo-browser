@@ -62,7 +62,11 @@ Guidance for AI assistants working in this repository.
 > folder chosen in Photo Browser. Change `VideozaLink.swift` only so that the other app's older build survives (new
 > fields optional). `sh Videoza/tests/model/run.sh` and `sh Videoza/tests/handoff/run.sh` (with `SWIFTC`) check the model, the tags, the
 > hand-off format and this app's file work for it.
-> **The app has never been built in Xcode or run on an iPhone.**
+> **The app has never been built in Xcode or run on an iPhone.** How its interface should be improved — a ranked
+> plan from other editors, Apple's guidance and an audit of its own screens, with the ten functional slips still
+> open — is [`docs/videoza-ux-research.md`](docs/videoza-ux-research.md); read it before reworking Videoza's
+> toolbars, panels or timeline. In the editor **a tool panel is one undo step, ended only by its ✓ / ✕**, and nothing
+> may change the selection while one is open (`document.inTransaction`).
 
 ## What this is
 
