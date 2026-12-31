@@ -1300,6 +1300,10 @@ final class SimpCityPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         cfg.websiteDataStore = .default()             // the SimpCity login + the sites' clearance cookies
         cfg.allowsInlineMediaPlayback = true          // turbo's player loads its video only once it plays (muted)
         cfg.mediaTypesRequiringUserActionForPlayback = []
+        cfg.allowsPictureInPictureMediaPlayback = false
+        // A video here only ever plays so that its address can be read: it must never take the screen.
+        cfg.userContentController.addUserScript(WKUserScript(source: Self.inlineVideoScript,
+                                                             injectionTime: .atDocumentStart, forMainFrameOnly: false))
         // gofile's folder listings, as its own site fetches them (`SimpCityHosts.captureScript`).
         cfg.userContentController.addUserScript(WKUserScript(source: SimpCityHosts.captureScript,
                                                              injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -1309,6 +1313,44 @@ final class SimpCityPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.navigationDelegate = self
         webView.uiDelegate = self
     }
+
+    /// Keeps every video on a downloader page **in the page**. The page scripts start a host's video (muted)
+    /// because its player only fetches the file once it plays — and on an iPhone a video without the
+    /// `playsinline` mark opens the full-screen player over the whole app, however hidden its web view is.
+    /// That was each video "playing on the screen" for a moment as it was saved. So, before any of the
+    /// page's own scripts: every video is marked inline (those there, those added later, and any about to
+    /// play), and a page's own request to go full screen does nothing. iOS only — the page scripts
+    /// themselves stay word for word the Mac's.
+    static let inlineVideoScript = #"""
+(() => {
+  const inline = (v) => {
+    try { v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.playsInline = true; } catch (e) {}
+  };
+  try {
+    const proto = HTMLMediaElement.prototype;
+    const play = proto.play;
+    proto.play = function () { inline(this); return play.apply(this, arguments); };
+    ['webkitEnterFullscreen', 'webkitEnterFullScreen', 'webkitRequestFullscreen', 'webkitRequestFullScreen', 'requestFullscreen']
+      .forEach((name) => { if (name in HTMLVideoElement.prototype) { try { HTMLVideoElement.prototype[name] = function () {}; } catch (e) {} } });
+  } catch (e) {}
+  const sweep = (root) => { try { root.querySelectorAll('video').forEach(inline); } catch (e) {} };
+  try {
+    new MutationObserver((list) => {
+      for (const m of list) {
+        for (const n of m.addedNodes) {
+          if (n.nodeType !== 1) continue;
+          if (n.tagName === 'VIDEO') inline(n);
+          else if (n.querySelectorAll) sweep(n);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  } catch (e) {}
+  sweep(document);
+  document.addEventListener('DOMContentLoaded', () => sweep(document));
+  // (An element that starts by itself — autoplay — passes through here as it begins.)
+  document.addEventListener('play', (e) => { if (e.target && e.target.tagName === 'VIDEO') inline(e.target); }, true);
+})();
+"""#
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {

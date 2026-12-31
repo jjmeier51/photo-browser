@@ -864,6 +864,10 @@ struct FolderView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
+                    // Home's highlight folders head the page and scroll away with it (they used to sit fixed
+                    // above the list, taking that room however far down the folders one was). Inside the
+                    // scroll view their grid is lazy too: only the rows on screen are made.
+                    if bubblesScrollWithPage { albumHighlightGrid }
                     let shown = displayed
                     let lastShown = shown.last?.id
                     LazyVGrid(columns: columns, spacing: 4) {
@@ -1975,8 +1979,10 @@ struct FolderView: View {
                         // like HD/ and Hilary Duff/) wrap into rows, A–Z, so they're all visible
                         // at once. Social-profile folders (Instagram/Facebook/TikTok/OF)
                         // keep the horizontal scroller with the user's drag-arranged order.
+                        // (Home's are not here: they are the top of the list itself — `grid`,
+                        // `bubblesScrollWithPage` — so they scroll out of the way.)
                         if wrapsBubbles {
-                            if isRoot { albumHighlightGrid } else { largeHighlightGrid }
+                            if !isRoot { largeHighlightGrid }
                         } else {
                             instagramBubbleRow
                         }
@@ -2380,6 +2386,10 @@ struct FolderView: View {
         return name == "hd" || name == "hilary duff"
     }
 
+    /// Home's highlight folders are the first thing *in* the folder list — at the top of the page when it is at
+    /// its top, gone once the list is scrolled down — rather than a band fixed above it.
+    private var bubblesScrollWithPage: Bool { showBubbles && wrapsBubbles && isRoot }
+
     private var instagramBubbleRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
@@ -2400,9 +2410,9 @@ struct FolderView: View {
         igBubbles.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// The Home-only highlights layout: a wrapping grid, max 5 per line, so every album
-    /// highlight is visible without scrolling. Bubbles are a touch smaller so five fit a
-    /// phone's width, and they aren't drag-reorderable here (the order is alphabetical).
+    /// The Home-only highlights layout: a wrapping grid, max 5 per line. Bubbles are a touch
+    /// smaller so five fit a phone's width, and they aren't drag-reorderable here (the order is
+    /// alphabetical). It is the head of Home's scrolling list (`grid`), not a fixed band.
     private var albumHighlightGrid: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: 5)
         return LazyVGrid(columns: columns, spacing: 12) {

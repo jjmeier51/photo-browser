@@ -7190,6 +7190,27 @@ record's last, else the list's; a folder with several has a menu beside the addr
   rounded up to half a second; the list screen built a folder's path from its composed name (now walked as the
   drive spells it, `SimpCityThreadsView.stored`); a stat under `FolderVideos`' lock.
 
+#### 7.4d-5 iPhone: a saved video no longer plays on the screen (Dec 31, 2026)
+
+**Asked for:** "when videos are saved it briefly plays them on the screen — I don't want that."
+
+**Why it happened.** The page scripts start a host's video, muted (`v.play()` in `mediaScript` and
+`hostPageScript`), because turbo's player — and several file hosts' — only fetch the file once it plays; the
+address is then read off the element. On an **iPhone**, a `<video>` without the `playsinline` attribute doesn't
+play in its page: WebKit opens the full-screen player, over the whole app, however hidden the web view is
+(`allowsInlineMediaPlayback` only *allows* inline play; the element still has to ask for it). The download began a
+moment later and the player went away — the flash.
+
+**The fix** is `SimpCityPage.inlineVideoScript`, a user script injected at document start into every frame of
+every downloader page, before the site's own scripts: each video is marked inline (those there, those added later
+— a `MutationObserver` — and any about to play, by wrapping `HTMLMediaElement.prototype.play` and listening for
+`play`), and a page's own request to go full screen does nothing. Picture in Picture is off too. **The page
+scripts themselves are unchanged and still word for word the Mac's** — this is beside them, and iPhone-only (Qt's
+browser has no such player).
+
+Run here: the script against a stand-in page in Node (a video there, one added later, one inside something added
+later, `play()`, a full-screen request, one that starts itself) — 6 checks. Not run on an iPhone.
+
 ### 7.4c taylorpictures.net — `TaylorGallery.swift` / `TaylorBrowserView.swift` (Oct 21, 2026)
 Listing: the first page's pager gives the page count (`pageCount(in:pattern:)`), and the rest of a
 section's album pages or an album's image pages are fetched six at a time (`fetchPages`) in page
@@ -9752,6 +9773,24 @@ themselves on iOS 26 — never give them an opaque `toolbarBackground`.
 Sources: Apple — Understanding and improving SwiftUI performance; WWDC25 session 306; UIImage
 `preparingForDisplay()` / `preparingThumbnail(of:)`; HIG Toolbars, Tab bars, Feedback, Loading, Accessibility;
 Adopting Liquid Glass; SwiftUI Accessible appearance.
+
+### 14.6 Home's highlight folders scroll with the page (Dec 31, 2026)
+
+**Asked for:** "for the highlight folders on the home page, right now they are fixed and always visible. They
+should be fixed to the top of the page, so when the user scrolls down the list of folders, the highlight folders
+eventually disappear."
+
+Home's bubbles (`albumHighlightGrid`) were a band in the fixed column above the list — header, bubbles, filter
+chips, then the scrolling grid — so they kept their room however far down the folders one was. They are now the
+**first thing inside the grid's own scroll view** (`FolderView.grid`, `bubblesScrollWithPage` = `showBubbles &&
+wrapsBubbles && isRoot`): at the top of the page when it is at its top, gone once it is scrolled. The filter chips
+stay fixed, now directly under the header. A side effect worth having: inside a scroll view the bubble grid is
+lazy (only the rows on screen are made) — it wasn't in the fixed column (see `largeHighlightGrid`'s note on why
+that mattered).
+
+Home only, as asked. Elsewhere nothing changed: an album-highlight folder (HD/, Hilary Duff/) keeps its own
+height-bounded scroller, a profile folder its drag-arranged row, a Reviews folder its full-page grid. Drag-select
+is unaffected (it goes by the photo tiles' published frames; a bubble has none). Not compiled or run.
 
 ---
 

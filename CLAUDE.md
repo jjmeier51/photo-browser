@@ -524,6 +524,9 @@ actions the app makes no network calls.
   `AppTheme` (persisted by `Library.theme`), drawn by `AppGradient`, applied at the app root
   (`.tint`, `.preferredColorScheme`, `.fontDesign`, default font) and in the chip bar.
   (`AppTheme`, `AppearanceView`)
+- **Home's highlight folders scroll with the page** (§14.6): `albumHighlightGrid` is the first thing inside
+  `FolderView.grid`'s scroll view (`bubblesScrollWithPage`), not a band fixed above it — don't move it back into the
+  fixed column (it isn't lazy there). Other folders' bubbles are as they were.
 - **iPhone UI/UX pass (Dec 6, §14)** — a grid tile is one VoiceOver element (`EntryCell.spokenName` — add any new
   badge's words there, and to its `==`); Reduce Motion is honoured (`ContentView.arriving`, GIF covers stay still);
   a custom item thumbnail loads through `CoverImageLoader`, never on the main actor; the grid dismisses the keyboard
@@ -637,7 +640,10 @@ actions the app makes no network calls.
 count (its reactions bar, not the member's sidebar "Reaction score") into the record by post; sort by
 "Reaction Score" (Photo Browser for Mac) / "Most reactions" (iPhone, `SimpCityScores`); Photo Browser for Mac's right-click ▸
 Get Reaction Scores re-reads a folder's threads for them alone. Page scripts are identical in Swift and
-Python. **Paced from each request's start** (`tiktok.Resolver.pace`, SimpCity `_pages`; limits still back off), dates
+Python. **On the iPhone a downloader page's video must stay in its page** (`SimpCityPage.inlineVideoScript`, injected
+before the site's scripts: the page scripts start a host's video to read its address, and a `<video>` without
+`playsinline` takes the whole screen on an iPhone — each saved video "played" for a moment; §7.4d-5) — keep it when
+touching `SimpCityPage`'s configuration, and don't fix such a thing by changing the shared page scripts. **Paced from each request's start** (`tiktok.Resolver.pace`, SimpCity `_pages`; limits still back off), dates
 written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. First on the Mac (the iPhone since §7.4d-4): **Download: Everything / Photos only / Videos only**
 (left-out kinds noted in `failed`, zips wait with the photos), a **Smallest file** size (`TooSmall`; left out =
 `failed` + `small`, not fetched again while the minimum stays), and videos **already anywhere in the person folder**
