@@ -278,9 +278,10 @@ struct VEEditorView: View {
                 toolButton("Text", "textformat") { session.addText(); tool = .vz(.overlay) }
                 toolButton("Caption", "captions.bubble") { session.addText("Caption", snap: true); tool = .vz(.overlay) }
                 Menu {
-                    Button { stickerSheet = .pack } label: { Label("Stickers, Sayings and Logos", systemImage: "face.smiling") }
-                    Button { stickerSheet = .cheeky } label: { Label("Cheeky Pack", systemImage: "heart") }
-                    Button { stickerSheet = .maker } label: { Label("Make a Sticker…", systemImage: "wand.and.stars") }
+                    // (Each a tick later: a sheet presented straight from a menu's button can be swallowed.)
+                    Button { DispatchQueue.main.async { stickerSheet = .pack } } label: { Label("Stickers, Sayings and Logos", systemImage: "face.smiling") }
+                    Button { DispatchQueue.main.async { stickerSheet = .cheeky } } label: { Label("Cheeky Pack", systemImage: "heart") }
+                    Button { DispatchQueue.main.async { stickerSheet = .maker } } label: { Label("Make a Sticker…", systemImage: "wand.and.stars") }
                 } label: { toolLabel("Stickers", "face.smiling") }
                 toolButton("Filters", "camera.filters") { onClip(.filter) }
                 toolButton("Adjust", "slider.horizontal.3") { onClip(.vz(.adjust)) }

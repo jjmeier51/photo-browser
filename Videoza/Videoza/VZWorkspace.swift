@@ -36,25 +36,39 @@ import SwiftUI
     var title: String { kind == .drive ? root.lastPathComponent : "On This iPhone" }
     var hasDriveBookmark: Bool { UserDefaults.standard.data(forKey: Self.bookmarkKey) != nil }
 
+    /// False until the remembered drive has been looked for (off the main actor: a drive can be slow to answer).
+    /// Whatever needs the right place — opening a hand-off, listing projects — waits for it.
+    private(set) var ready = false
+    @ObservationIgnored private var opening = 0
+
     private init() { restore() }
 
     /// Opens the remembered drive if it's there, else this iPhone.
     func restore() {
         guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { usePhoneNow(missing: false); return }
-        var stale = false
-        guard let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) else {
-            usePhoneNow(missing: true); return
+        opening += 1
+        let turn = opening
+        Task {
+            let opened = await Task.detached(priority: .userInitiated) { Self.resolve(data) }.value
+            guard turn == opening else { opened?.release(); return }
+            if let opened { apply(opened, remember: opened.stale) } else { usePhoneNow(missing: true) }
         }
-        open(drive: url, remember: stale)
     }
 
     /// The folder the person picked (the drive's top folder — the one Photo Browser has open).
     func useDrive(_ url: URL) {
-        open(drive: url, remember: true)
+        opening += 1
+        let turn = opening
+        Task {
+            let opened = await Task.detached(priority: .userInitiated) { Self.probe(url, stale: false) }.value
+            guard turn == opening else { opened?.release(); return }
+            if let opened { apply(opened, remember: true) } else { usePhoneNow(missing: true) }
+        }
     }
 
     /// Back to this iPhone; the drive is forgotten.
     func usePhone() {
+        opening += 1
         UserDefaults.standard.removeObject(forKey: Self.bookmarkKey)
         usePhoneNow(missing: false)
     }
@@ -62,57 +76,69 @@ import SwiftUI
     /// The app came forward: a drive that went away is noticed, one that came back is opened again.
     func refresh() {
         if kind == .drive {
-            if !FileManager.default.fileExists(atPath: root.path) { usePhoneNow(missing: true) }
+            let url = root
+            Task {
+                let there = await Task.detached(priority: .utility) { FileManager.default.fileExists(atPath: url.path) }.value
+                if !there, kind == .drive, root == url { usePhoneNow(missing: true) } else { noteState() }
+            }
         } else if hasDriveBookmark {
             restore()
+        } else {
+            noteState()
         }
-        noteState()
     }
 
-    private func open(drive url: URL, remember: Bool) {
-        scoped?.stopAccessingSecurityScopedResource()
-        scoped = nil
-        let granted = url.startAccessingSecurityScopedResource()
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            if granted { url.stopAccessingSecurityScopedResource() }
-            usePhoneNow(missing: true)
-            return
-        }
-        if granted { scoped = url }
-        if remember, let data = try? url.bookmarkData() {
-            UserDefaults.standard.set(data, forKey: Self.bookmarkKey)
-        }
+    private func apply(_ opened: VZOpenedDrive, remember: Bool) {
+        scoped?.stopAccessingSecurityScopedResource()       // (each start is matched by one stop)
+        scoped = opened.granted ? opened.url : nil
+        if remember, let bookmark = opened.bookmark { UserDefaults.standard.set(bookmark, forKey: Self.bookmarkKey) }
+        let changed = kind != .drive || root != opened.url || marker != opened.marker || driveMissing || !ready
         kind = .drive
-        root = url
-        DriveWriter.configureForVolume(at: url)     // the drive's format decides how writes are flushed
+        root = opened.url
+        marker = opened.marker
         driveMissing = false
-        marker = VideozaLink.marker(atRoot: url)
-        revision += 1
+        ready = true
+        if changed { revision += 1 }
         noteState()
-        // The folders and the marker are made off the main actor; the marker's id lands when they are.
-        let store = self.store
-        Task.detached(priority: .userInitiated) {
-            let id = Self.ensureMarker(store: store)
-            await MainActor.run {
-                guard self.root == url else { return }
-                self.marker = id
-                self.noteState()
-            }
-        }
     }
 
     private func usePhoneNow(missing: Bool) {
+        let changed = kind != .phone || driveMissing != missing || !ready
         scoped?.stopAccessingSecurityScopedResource()
         scoped = nil
         kind = .phone
         root = Self.phoneRoot
-        DriveWriter.configureForVolume(at: Self.phoneRoot)
         marker = nil
         driveMissing = missing
-        revision += 1
+        ready = true
         noteState()
+        guard changed else { return }
+        revision += 1
         let store = self.store
-        Task.detached(priority: .userInitiated) { try? store.ensureLayout() }
+        Task.detached(priority: .userInitiated) {
+            DriveWriter.configureForVolume(at: store.driveRoot)
+            try? store.ensureLayout()
+        }
+    }
+
+    // MARK: Looking at a drive (off the main actor)
+
+    private nonisolated static func resolve(_ bookmark: Data) -> VZOpenedDrive? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else { return nil }
+        return probe(url, stale: stale)
+    }
+
+    /// Access to the folder, its format noted for the drive writer, Videoza's folders and marker made if need be.
+    private nonisolated static func probe(_ url: URL, stale: Bool) -> VZOpenedDrive? {
+        let granted = url.startAccessingSecurityScopedResource()
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            if granted { url.stopAccessingSecurityScopedResource() }
+            return nil
+        }
+        DriveWriter.configureForVolume(at: url)     // the drive's format decides how writes are flushed
+        let marker = ensureMarker(store: VEDriveStore(driveRoot: url))
+        return VZOpenedDrive(url: url, granted: granted, stale: stale, marker: marker, bookmark: try? url.bookmarkData())
     }
 
     /// The drive folder's marker: read if it's there, written (once) if not.
@@ -138,4 +164,17 @@ import SwiftUI
         guard kind == .drive, let marker else { return false }
         return VideozaLink.state(of: "photobrowser")?.marker == marker
     }
+}
+
+/// A drive folder that answered: what was learnt about it off the main actor.
+nonisolated struct VZOpenedDrive: Sendable {
+    var url: URL
+    /// Security-scoped access was started (and is to be stopped when the workspace moves on).
+    var granted: Bool
+    var stale: Bool
+    var marker: String?
+    var bookmark: Data?
+
+    /// Not used after all (a later choice overtook it): its access is given back.
+    func release() { if granted { url.stopAccessingSecurityScopedResource() } }
 }

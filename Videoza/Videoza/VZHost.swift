@@ -68,6 +68,8 @@ struct VZEditorHost: View {
 
     private func resolve() async {
         guard session == nil, error == nil, problem == nil else { return }
+        // (At launch the remembered drive is still being looked for: wait, or the project lands on the iPhone.)
+        while !workspace.ready { try? await Task.sleep(nanoseconds: 50_000_000) }
         let store = workspace.store
         do { try await Task.detached { try store.ensureLayout() }.value } catch {
             self.error = store.isReadOnly ? .readOnlyVolume : .driveUnavailable
@@ -86,12 +88,15 @@ struct VZEditorHost: View {
         report(0.06, "Reading what Photo Browser sent…")
         let root = workspace.root
         let onDrive = workspace.kind == .drive
+        let marker = workspace.marker
         let found: VZFoundHandoff? = await Task.detached(priority: .userInitiated) { () -> VZFoundHandoff? in
             guard let h = VideozaLink.handoff(id) else { return nil }
             var urls: [URL] = [], items: [VideozaLink.Item] = []
             for item in h.items {
                 var url: URL?
-                if h.mode == "reference", onDrive, let rel = item.rel { url = root.appendingPathComponent(rel) }
+                // Named, not copied: only when this is the very drive folder Photo Browser saw (the same marker) —
+                // a file of the same name under another folder is another video.
+                if h.mode == "reference", onDrive, h.marker != nil, h.marker == marker, let rel = item.rel { url = root.appendingPathComponent(rel) }
                 else if let file = item.file, let dir = VideozaLink.inbox(id) { url = dir.appendingPathComponent(file) }
                 if let url, FileManager.default.fileExists(atPath: url.path) { urls.append(url); items.append(item) }
             }
@@ -112,14 +117,10 @@ struct VZEditorHost: View {
         guard let s = await create(named: VENames.sanitize(name, fallback: "Project"), items: found.urls, store: store, present: false) else { return }
 
         // Each video's tags and place, written down beside the edit.
-        var notes: [String: VZNotes.Source] = [:]
-        let media = s.project.media
-        for (item, url) in zip(found.items, found.urls) {
-            let wanted = store.reference(for: url, package: s.document.packageURL)
-            let source = media.first { $0.path == wanted } ?? media.first { $0.originalName == url.lastPathComponent && notes[$0.id] == nil }
-            guard let source else { continue }
-            notes[source.id] = VZNotes.Source(tags: item.tags, origin: item.rel)
-        }
+        let package = s.document.packageURL
+        let notes = VZNotes.sources(for: found.items, refs: found.urls.map { store.reference(for: $0, package: package) },
+                                    names: found.urls.map(\.lastPathComponent), media: s.project.media,
+                                    timeline: s.importSkipped.isEmpty ? s.project.tracks.main.map(\.mediaId) : [])
         let handoff = found.handoff
         s.document.updateExtra { VZNotes.note(notes, folderRel: handoff.folderRel, marker: handoff.marker, in: &$0) }
         await s.document.saveNow()

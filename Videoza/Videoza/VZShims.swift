@@ -14,16 +14,18 @@ import UniformTypeIdentifiers
 
 /// Folder listings (`Library.coordinatedContents` in Photo Browser): read through a file coordinator so the
 /// system reconciles what other apps wrote to an external drive before the listing is taken.
+/// Hidden files are left out, as there: a `._Name.vep` beside a project on an exFAT drive, or a half-written
+/// `.name.tmp`, must not be listed as a project or as media.
 nonisolated enum VZFiles {
     static func contents(of folder: URL, keys: [URLResourceKey]) -> [URL] {
         let fm = FileManager.default
         var result: [URL] = []
         var coordError: NSError?
         NSFileCoordinator().coordinate(readingItemAt: folder, options: [.withoutChanges], error: &coordError) { u in
-            result = (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: keys, options: [])) ?? []
+            result = (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
         }
         if coordError != nil || result.isEmpty {
-            result = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [])) ?? result
+            result = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? result
         }
         // The coordinator may hand back another spelling of the folder; keep the caller's.
         return result.map { folder.appendingPathComponent($0.lastPathComponent, isDirectory: $0.hasDirectoryPath) }

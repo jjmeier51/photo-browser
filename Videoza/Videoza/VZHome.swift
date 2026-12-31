@@ -216,6 +216,7 @@ struct VZHome: View {
     }
 
     private func reload() async {
+        guard workspace.ready else { return }       // (comes round again when the workspace is known)
         let store = workspace.store
         let list = await Task.detached(priority: .userInitiated) { () -> ([VEProjectSummary], [VideozaLink.Handoff]) in
             try? store.ensureLayout()

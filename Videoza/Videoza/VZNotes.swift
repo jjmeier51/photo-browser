@@ -59,6 +59,35 @@ nonisolated enum VZNotes {
         return usedMedia(of: project).compactMap { notes[$0]?.origin }
     }
 
+    /// Which source each handed-over item became, with its tags and place.
+    ///
+    /// `timeline` — the media of the clips the import laid down, in order — settles it when there is one clip per
+    /// item (the usual case). Otherwise an item is matched by the file it became (`refs`), else by its name
+    /// among the sources not yet spoken for. Two items that are the same bytes become **one** source (the import
+    /// recognises a file it already has): that source carries both items' tags.
+    static func sources(for items: [VideozaLink.Item], refs: [String?], names: [String], media: [VEMediaSource],
+                        timeline: [String]) -> [String: Source] {
+        var out: [String: Source] = [:]
+        func give(_ id: String, _ item: VideozaLink.Item) {
+            if let had = out[id] {
+                out[id] = Source(tags: VideozaLink.union([had.tags, item.tags]), origin: had.origin ?? item.rel)
+            } else {
+                out[id] = Source(tags: item.tags, origin: item.rel)
+            }
+        }
+        if timeline.count == items.count, !items.isEmpty {
+            for (id, item) in zip(timeline, items) { give(id, item) }
+            return out
+        }
+        for (i, item) in items.enumerated() {
+            let ref = i < refs.count ? refs[i] : nil
+            let name = i < names.count ? names[i] : item.name
+            if let ref, let source = media.first(where: { $0.path == ref }) { give(source.id, item); continue }
+            if let source = media.first(where: { $0.originalName == name && out[$0.id] == nil }) { give(source.id, item) }
+        }
+        return out
+    }
+
     // MARK: Writing (into a document's `extra`)
 
     static func note(_ sources: [String: Source], folderRel: String?, marker: String?, in extra: inout [String: JSONValue]) {

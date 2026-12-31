@@ -164,11 +164,13 @@ extension Library {
                 }
                 return VideozaLink.waitingResults().first?.id
             }.value
-            if let waiting { offerVideozaResult(waiting) }
+            if let waiting { offerVideozaResult(waiting, quiet: true) }
         }
     }
 
-    func offerVideozaResult(_ id: String) {
+    /// `quiet`: asked by the foreground check, not by Videoza just now — with no folder open it simply waits
+    /// (said once, when Videoza hands it over; not on every return to the app).
+    func offerVideozaResult(_ id: String, quiet: Bool = false) {
         guard !VideozaBridge.showing.contains(id) else { return }
         VideozaBridge.showing.insert(id)
         Task {
@@ -176,6 +178,7 @@ extension Library {
             guard let result else { VideozaBridge.showing.remove(id); return }
             guard rootURL != nil else {
                 VideozaBridge.showing.remove(id)
+                if quiet { return }
                 postNotice("From Videoza", "Open a folder in Photo Browser first; “\(result.name)” is waiting and will be offered then.")
                 return
             }

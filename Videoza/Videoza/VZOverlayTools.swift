@@ -305,6 +305,8 @@ struct VZAudioSheet: View {
         }
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
+        // A drag cut short by the sheet going away: its undo step is closed here (nothing open: nothing happens).
+        .onDisappear { session.endAudioDrag() }
     }
 
     private func slider(_ title: String, _ value: Double, _ range: ClosedRange<Double>, _ format: String,

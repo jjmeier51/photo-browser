@@ -104,6 +104,28 @@ nonisolated func check(_ ok: Bool, _ what: String) {
         var edited = q; edited.editableState = p.editableState
         check(edited.extra == q.extra, "restoring an edit state leaves the notes alone")
 
+        // --- which source each handed-over item became ---
+        func item(_ name: String, _ tags: [String]) -> VideozaLink.Item {
+            VideozaLink.Item(name: name, rel: "F/" + name, file: nil, size: 1, created: nil, modified: nil, tags: tags)
+        }
+        func source(_ id: String, _ path: String, _ name: String) -> VEMediaSource {
+            VEMediaSource(id: id, kind: .video, path: path, identity: VEIdentity(size: 1, mtime: Date(timeIntervalSince1970: 0), hash: id), duration: 1, width: 1, height: 1, originalName: name)
+        }
+        let three = [item("a.mov", ["x"]), item("b.mov", ["y"]), item("c.mov", ["z"])]
+        let lib = [source("A", "drive://F/a.mov", "a.mov"), source("B", "drive://F/b.mov", "b.mov"), source("C", "drive://F/c.mov", "c.mov")]
+        var got = VZNotes.sources(for: three, refs: ["drive://F/a.mov", "drive://F/b.mov", "drive://F/c.mov"], names: ["a.mov", "b.mov", "c.mov"], media: lib, timeline: ["A", "B", "C"])
+        check(got["A"]?.tags == ["x"] && got["B"]?.tags == ["y"] && got["C"]?.origin == "F/c.mov", "one clip per item: matched in order")
+        // two items that are the same bytes become one source: it keeps both items' tags
+        got = VZNotes.sources(for: [item("a.mov", ["x"]), item("copy of a.mov", ["Y", "x"])], refs: ["drive://F/a.mov", "drive://F/copy of a.mov"],
+                              names: ["a.mov", "copy of a.mov"], media: [lib[0]], timeline: ["A", "A"])
+        check(got.count == 1 && got["A"]?.tags == ["x", "Y"] && got["A"]?.origin == "F/a.mov", "identical items share a source and its tags are joined")
+        // an item was skipped (or one was a sound): no order to go by — by the file it became, else by name
+        got = VZNotes.sources(for: three, refs: ["drive://F/a.mov", nil, "media/c.mov"], names: ["a.mov", "b.mov", "c.mov"],
+                              media: [lib[0], source("C2", "media/c.mov", "c.mov")], timeline: ["A", "C2"])
+        check(got["A"]?.tags == ["x"] && got["C2"]?.tags == ["z"] && got.count == 2, "with an item missing, matched by file, and nothing guessed for the missing one")
+        got = VZNotes.sources(for: [item("b.mov", ["y"])], refs: [nil], names: ["b.mov"], media: [source("B9", "media/b.mov", "b.mov")], timeline: [])
+        check(got["B9"]?.tags == ["y"], "a copied item is matched by its name")
+
         // --- overlay timing ---
         var ov = VZOverlay(kind: .text); ov.start = 1_000_000; ov.duration = 3_000_000; ov.opacity = 0.8
         check(ov.opacity(at: 999_999) == 0 && ov.opacity(at: 4_000_000) == 0, "nothing outside its time")

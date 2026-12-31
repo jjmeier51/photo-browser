@@ -208,12 +208,13 @@ Photo Browser; calling their synchronous functions from a nonisolated context is
 On Linux, with the Swift 6.2 toolchain and the app's own compiler flags (Swift 5 mode, default main-actor
 isolation, member import visibility):
 
-- **`Videoza/tests/model/run.sh` — 54 checks, all passing.** The engine's model with Videoza's additions, the
+- **`Videoza/tests/model/run.sh` — 58 checks, all passing.** The engine's model with Videoza's additions, the
   notes and the hand-off format are compiled from the app's own source files and run: a project with every effect
   and overlays survives save → load byte for byte; a document without Videoza's keys opens; sparse and
   future-shaped effects keep their values; the result's tags are the used sources' union; a clip removed takes its
   tags; restoring an edit state leaves the notes alone; overlay fades and motion; a hand-off and a result read back
-  as written; ids cannot step out of the shared folder; the two apps' addresses are not taken for each other's or
+  as written; which source each handed-over item became (two items that are the same bytes share one source and
+  both their tags); ids cannot step out of the shared folder; the two apps' addresses are not taken for each other's or
   for the Share Extension's.
 - **`Videoza/tests/handoff/run.sh` — 31 checks, all passing.** Photo Browser's file work for the hand-over (the
   `nonisolated` parts of `VideozaBridge.swift`, taken from the app's own file) run against real folders: what a
@@ -229,6 +230,14 @@ isolation, member import visibility):
   entitlements and the asset catalog parse.
 - No type is declared twice across Videoza's target; nothing in the fork still names a Photo Browser type it no
   longer has.
+
+- **A second, independent read of every new file** against the real declarations (with the same toolchain for
+  the parts that compile here) found no compile error it could confirm, and six behaviour slips, all fixed: the
+  looks kept for a frame ignored a change of lens correction; the Stickers menu could swallow its sheet; folder
+  listings didn't leave hidden files out (a `._Name.vep` would have shown as a broken project); a hand-off "by
+  reference" wasn't checked against this workspace's marker; Photo Browser repeated a notice on every return with
+  no folder open; a sound slider's undo step could stay open if its sheet closed mid-drag. The workspace now also
+  looks for the remembered drive off the main actor (`VZWorkspace.ready`).
 
 ## 9. What has never been run — and where trouble is likeliest
 

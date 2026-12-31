@@ -9783,7 +9783,7 @@ how a frame is drawn, the rules for changing it, what was run and what never has
 - **Sending is reading**: no code path on either side writes to a video that is sent. Same drive folder in both apps
   (a marker file proves it) → the videos are named, not copied; otherwise Photo Browser asks before copying into
   the app group's folder.
-- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 54 checks) and this
+- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 58 checks) and this
   app's file work for the hand-over against real folders (`sh Videoza/tests/handoff/run.sh`, 31 checks — sources
   checked untouched). **Never run:** the app itself, in Xcode or on an iPhone.
 

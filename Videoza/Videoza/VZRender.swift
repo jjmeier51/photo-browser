@@ -31,7 +31,12 @@ nonisolated enum VZFX {
     static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool) -> CIImage {
         var img = image
         if !fx.lens.isOff { img = VZLensRender.apply(fx.lens, to: img) }
-        if fx.needsAnalysis { img = VZRetouchRender.apply(fx, to: img, key: key, time: time, fast: fast, hdr: hdr) }
+        if fx.needsAnalysis {
+            // What is found in a frame is found in the frame as the lens correction left it, so the looks kept
+            // for a clip are kept per correction: changing it must not leave faces where they used to be.
+            let looked = fx.lens.isOff ? key : "\(key)|\(fx.lens.amount)|\(fx.lens.zoom)"
+            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, fast: fast, hdr: hdr)
+        }
         if !fx.warps.isEmpty { img = VZWarpRender.apply(fx.warps, to: img) }
         return img
     }
@@ -253,7 +258,7 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
         lock.lock()
         kept[id] = found
         order.append(id)
-        if order.count > 120 { kept[order.removeFirst()] = nil }
+        if order.count > 60 { kept[order.removeFirst()] = nil }      // (each holds a person mask)
         last[key] = (time, found)
         if last.count > 16 { last = [key: (time, found)] }
         lock.unlock()
