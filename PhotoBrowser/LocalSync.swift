@@ -2102,11 +2102,12 @@ extension Library {
             untagged = touched.count
         }
 
-        // 6. The drive's own records the app keeps no copy of: Not Her, and folders' links.
+        // 6. The drive's own records the app keeps no copy of: Not Her, folders' links, and the SimpCity threads.
         let localRoot = LocalSync.root
         await Task.detached(priority: .utility) {
             LocalSync.mergeRootRecord(named: Refusals.fileName, localRoot: localRoot, driveRoot: root, both: both)
             LocalSync.mergeRootRecord(named: FolderLinks.fileName, localRoot: localRoot, driveRoot: root, both: both)
+            LocalSync.mergeRootRecord(named: SimpCityThreads.fileName, localRoot: localRoot, driveRoot: root, both: both)
         }.value
 
         // 7. What the two sides now agree on, and what the copy really takes on this iPhone — measured from the

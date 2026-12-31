@@ -7012,7 +7012,8 @@ still shown, the thread, a renamed slug, another thread left over, the login pag
 
 The window's "Download videos and zips" tick became **Download: Photos, videos and zips / Photos only / Videos
 only** (`KINDS`, setting `kinds`; an old `videos=false` reads as Photos only) and a **Smallest file** box (MB,
-"Any size" = 0; setting `min_mb`). Mac only — the iPhone has neither, and reads what's left out as "try again".
+"Any size" = 0; setting `min_mb`). Mac only at the time — the iPhone had neither, and read what's left out as
+"try again"; it has both since §7.4d-4.
 
 - **Nothing left out is lost.** Videos only notes goonbox/pixhost photos in `failed` (`skipped`) — the same
   way Photos only notes videos — and pixhost galleries as unlisted (`note_gallery(…, None, why)`, so
@@ -7100,6 +7101,94 @@ way, as Get Reaction Scores and Tags does (that window keeps its own Start). Tag
 with a stand-in thread page and a stand-in tag store: three files tagged, no download made.
 
 
+
+#### 7.4d-4 The iPhone gets the Mac's downloader, and the threads are shared (Dec 31, 2026)
+
+**What was asked.** "Update both the Mac and iOS apps. The iOS app should get the simpcity downloader functionality.
+Also, the cached simpcity URLs should be stored both on the Mac and the SSD, so that the URLs can be shared and
+sync'd between iOS and Mac."
+
+**Read as:** the iPhone's downloader was behind the Mac's (§7.4d-3 and the Tags line were Mac only) — bring it
+level; and the thread addresses each app remembers per folder ("people's pages/threads", the owner's words on
+Dec 21) get one list both apps read and write, kept in two places.
+
+##### The shared list — `mac/simpcity_threads.py`, `mac/simpcity_threads_window.py`, `SimpCityThreads.swift`, `SimpCityThreadsView.swift`
+
+Until now a thread's address lived only in the folder's own record (`<person>/simpcity/.simpcity.json`): nothing
+listed the folders that had one, a folder not downloaded yet had nowhere to keep an address, and the Tags line was
+in the Mac's settings alone. Now:
+
+    <drive>/.Photo Browser Metadata/simpcity-threads.json
+    {"format": "photobrowser-simpcity-threads", "version": 1,
+     "folders": {"<person folder, drive-relative>": {
+         "threads": {"https://simpcity.cr/threads/name.123/": {"title": "…", "pages": 41, "read": 1766…,
+                                                              "at": 1766…, "gone": true}},
+         "tags": {"value": "beach, gym", "at": 1766…}}}}
+
+- **On the drive** — the iPhone reads and writes it directly (`SimpCityThreads`, like `FolderLinks`: re-read, change
+  one entry, write; a file that is there and can't be read is never written over).
+- **On the Mac** — the same folders by drive name, in `Application Support/…/SimpCity/threads.json` (not Caches,
+  and not swept by the temporary-file cleaning of Dec 21). `Threads.sync(base)` merges the two and writes
+  whichever is behind, on every read and every change: a drive that lost its file gets the list back, and the list
+  can be looked at with the drive unplugged (greyed in the window).
+- **The later one wins, thread by thread** (`at`): added, read further, or taken off the list — a removal is kept
+  as `"gone": true` so it crosses too, and adding the thread again later puts it back. A page count never goes
+  backwards and a title is never lost to an empty one (`_newer` / `newer`). The Tags line has its own `at`; cleared
+  on purpose is `""`, which is not "never set".
+- **What goes in**: addresses, titles, the last page read, when, and the Tags line. No cookies, no login, nothing
+  from a page. What was downloaded, what failed and where a read stopped stay in each folder's record, as before.
+- **How folders get on it**: a run notes its thread when it starts and again with the title and pages once they are
+  read; opening the downloader on a folder joins that folder's record to the list (dated as the record dates it, so
+  it never undoes a later change); **Find Threads on the Drive** reads every record (Mac: a walk of the folders,
+  `WALK_DEPTH` 8, hidden ones skipped; iPhone: the "simpcity" folders its drive index knows).
+- **Renames** carry a folder's threads (Mac `rename_tools` → `Threads.renamed`; iPhone `itemsMoved` →
+  `SimpCityThreads.moved`); the old place keeps tombstones so the other copy lets go of them.
+- **Local Folders** (§13): the file is one more root record merged at Sync Now (`mergeRootRecord`).
+
+Screens. Mac: **File ▸ Download ▸ SimpCity Threads…** — search, Get New… (the downloader on that folder with the
+thread filled in), Open Thread, Copy Address, Show Folder, Add Thread…, Remove from List (Undo), Find Threads on the
+Drive. The downloader's address field offers a folder's several threads as it's typed. iPhone: a folder's download
+menu ▸ **SimpCity Threads…** — the same list; tap = the downloader on that folder, swipe = off the list, ⋯ = Add
+Thread for this folder / Find Threads on the Drive. The downloader's screen opens with the thread asked for, else the
+record's last, else the list's; a folder with several has a menu beside the address.
+
+##### The Mac's options on the iPhone — `SimpCityExtras.swift`, `SimpCityService.swift`, `SimpCityRecord.swift`, `SimpCityImportView.swift`
+
+| Mac | iPhone, now |
+|---|---|
+| Download: everything / Photos only / Videos only | the same (`SimpCity.Kinds`; the old "Download videos" switch off reads as Photos only). Left-out kinds are noted in `failed` with `skipped`, as the Mac notes them; with photos off, pixhost galleries are noted, not listed |
+| Smallest file (MB, Finder's megabytes) | the same (`minBytes`; `Skip.tooSmall` → `Record.noteSmall`, not fetched again while the minimum stays — `tooSmall`). With a minimum set every file's size is asked first (`fetch(probeAll:)`), and what's downloaded is checked again |
+| Videos already anywhere in the person's folder | the same (`SimpCity.FolderVideos`: the exact size as a download starts, size ±1 % + length ±0.1 s once it's in; lengths by AVFoundation, time-boxed; `Record.addPresent`) |
+| Tags by the posts' words, Get Tags | the same (`postsScript` = the shared script + `parts`, **identical to the Mac's `POSTS_JS`**; `nearTexts`, `tagWords`, `tagsIn`, `downloadedTags`; the Tags line is the folder's, from the shared list) |
+| Downloads per site (`SiteGates`) | a smaller version (`SimpCity.SitePacer`): so many at once and so far apart per site, half as many after a pause on 429 / 502 / 503 / 504, one more while it delivers — sized for four lanes; the lanes still resolve and download |
+| Reaction scores | already there (every page read notes them); Get Tags notes them too |
+| Zips unpacked; WebM → MP4 | **still Mac only** (AVFoundation can't open WebM; the Mac's next run converts what the iPhone saved) |
+
+`run`'s page loop moved into `readPages` so Get Tags (`readForTags`) reads at the same pace with the same waits.
+
+##### What was run, and what wasn't
+
+- `sh mac/tests/simpcity/run.sh`: the Mac's store (23 checks: both copies, the later one wins, removal and putting
+  back, a record's older word, renames, Find on the Drive, a damaged file kept aside) and its window headless (13).
+- With `SWIFTC` set, the iPhone's `SimpCityThreads.swift` and `SimpCityExtras.swift` are **compiled and run on
+  Linux** against cases the Mac's Python makes (38 checks): the words beside each link, the tags they give, the
+  megabytes and the "busy" answers come out the same on both; each app reads the list the other wrote, in the same
+  order, with the same thread offered; changes made by one are seen by the other (add, put back, remove, Tags line,
+  rename); `FolderVideos` and `SitePacer` behave as written above.
+- The iPhone's page script is checked character for character against the Mac's.
+- **Not run**: the iPhone's downloader with these changes, its two screens, and anything against SimpCity or the
+  file hosts (never probed from here). None of it has been built in Xcode or run on an iPhone.
+- **A second pass** type-checked the downloader, the record and both screens with Swift 6.2 against stand-ins
+  (clean, also through SIL; nine planted type errors all caught) and ran the iPhone's record code and
+  `mac/simpcity.py` over one scenario in five modes (all / photos / videos / two minimum sizes): the saved
+  `.simpcity.json` came out the same. What it found, fixed before this went in: `SimpCityService.swift` used
+  AVFoundation without importing it (a build error under member-import visibility); the new rules were
+  main-actor-isolated for want of `nonisolated extension`; `hostItems` lacked the Mac's two up-front checks, so a
+  host video known to be under the minimum was resolved again every run — and a *locked* pixeldrain one had its
+  captcha asked for and was then dropped (now `hostItems(minBytes:present:)`, the same five modes give the same
+  list on both); a "busy" answer was forgotten when WebKit then fetched the file; the wait for a site's turn was
+  rounded up to half a second; the list screen built a folder's path from its composed name (now walked as the
+  drive spells it, `SimpCityThreadsView.stored`); a stat under `FolderVideos`' lock.
 
 ### 7.4c taylorpictures.net — `TaylorGallery.swift` / `TaylorBrowserView.swift` (Oct 21, 2026)
 Listing: the first page's pager gives the page count (`pageCount(in:pattern:)`), and the rest of a

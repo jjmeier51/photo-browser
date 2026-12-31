@@ -826,11 +826,12 @@ def simpcity_scores_folder(folder: str) -> str | None:
     return None
 
 
-def open_simpcity(folder: str, parent: QWidget | None = None, scores_only: bool = False) -> None:
+def open_simpcity(folder: str, parent: QWidget | None = None, scores_only: bool = False,
+                  thread: str | None = None) -> None:
     """Right-click a person's folder ▸ "Download from SimpCity…": the downloader window
     (simpcity_downloader.py). From inside the person's "simpcity" folder, the person is the folder above.
     `scores_only`: ▸ "Get Reaction Scores and Tags…" — the same window reading the folder's threads again for the
-    posts' reaction scores alone."""
+    posts' reaction scores alone. `thread`: the address to open with (from SimpCity Threads…)."""
     try:
         import simpcity_downloader
     except ModuleNotFoundError:
@@ -839,7 +840,7 @@ def open_simpcity(folder: str, parent: QWidget | None = None, scores_only: bool 
         return
     import simpcity
     person = os.path.dirname(folder) if os.path.basename(folder).lower() == simpcity.FOLDER else folder
-    win = simpcity_downloader.SimpCityWindow(person, tags=tag_store(), scores_only=scores_only)
+    win = simpcity_downloader.SimpCityWindow(person, thread=thread, tags=tag_store(), scores_only=scores_only)
     win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     win.finished.connect(lambda _folder, files: files and tags_changed())
     win.finished.connect(lambda folder, _files: (simpcity.forget_scores(folder), tag_events().scores.emit()))
@@ -1655,6 +1656,16 @@ def clear_download_leftovers_later(win) -> None:
         if freed >= 100 * 1024 * 1024:
             line = f"Freed {human(freed)} the SimpCity downloader had left on this Mac (unfinished downloads, page cache)."
             QTimer.singleShot(0, lambda: win.active_pane.note(line) if win is not None else None)
+        # The list of threads (simpcity_threads.py) is not a leftover and is never swept: here it is only brought
+        # into step — what the iPhone added on a drive that's plugged in reaches the Mac's copy, and the other way.
+        try:
+            import simpcity_threads
+            for volume in external_volumes():
+                base = simpcity_threads.drive_base(str(volume))
+                if base and (simpcity_threads.Threads.drive_file(base).is_file() or simpcity_threads.default().known_drives()):
+                    simpcity_threads.default().sync(base)
+        except Exception:  # noqa: BLE001 — a convenience: the list is merged again whenever it's looked at
+            pass
     threading.Thread(target=work, daemon=True, name="simpcity-leftovers").start()
 
 
@@ -9617,6 +9628,42 @@ class Pane(QWidget):
         for w in list(_VIEWERS):                                   # an open viewer's Info shows the Age afresh
             if hasattr(w, "fill_info") and getattr(w, "info_btn", None) is not None and w.info_btn.isChecked():
                 w.fill_info()
+
+    def open_simpcity_threads(self) -> None:
+        """File ▸ Download ▸ SimpCity Threads…: every person folder with a thread (simpcity_threads.py — the list
+        shared with the iPhone through the drive, and kept on this Mac), to download from, add to or take off."""
+        import simpcity_threads
+        import simpcity_threads_window
+        for w in _VIEWERS:
+            if isinstance(w, simpcity_threads_window.ThreadsWindow):
+                w.show()
+                w.raise_()
+                w.activateWindow()
+                w.reload()
+                return
+
+        def bases() -> list[str]:
+            found: list[str] = []
+            for root in [str(v) for v in external_volumes()] + [self.location or ""]:
+                base = simpcity_threads.drive_base(root) if root and os.path.isdir(root) else None
+                if base and base not in found:
+                    found.append(base)
+            return found
+
+        def show(folder: str) -> None:
+            if os.path.isdir(folder):
+                self.go(folder)
+
+        def said(text: str, label: str | None, undo) -> None:
+            self.note(text, label or "", (lambda: self.note(undo())) if undo else None)
+        win = simpcity_threads_window.ThreadsWindow(
+            self.window(), simpcity_threads.default(), bases,
+            lambda folder, url: open_simpcity(folder, self.window(), thread=url), show,
+            lambda: self.location if os.path.isdir(self.location or "") else os.path.expanduser("~"), said)
+        win.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        win.destroyed.connect(lambda _=None, w=win: _VIEWERS.remove(w) if w in _VIEWERS else None)
+        _VIEWERS.append(win)
+        win.show()
 
     def open_birthdays(self) -> None:
         """Go ▸ Folder Birthdays…: every folder with a birthday on the connected drives, to change or remove."""

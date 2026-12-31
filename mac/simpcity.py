@@ -638,7 +638,7 @@ class Record:
 
     def note_small(self, item: Item, size: int) -> None:
         """Left out for being under the run's smallest file size: kept for later (a run with a lower minimum
-        gets it — and the iPhone, which has none) with its size, so a run with the same minimum leaves it
+        gets it — on either app) with its size, so a run with the same minimum leaves it
         alone without fetching it again (`too_small`)."""
         self.note_failed(item, skipped=True)
         self.failed[item.key]["small"] = int(size)

@@ -166,10 +166,13 @@ nonisolated enum SimpCity {
         var remote: SimpCityHosts.Remote? = nil
         /// A file-host video: the key of the link it was listed from.
         var via = ""
+        /// The words posted beside it, from every post that has it (`nearTexts` — for the tags by words).
+        var near: [String] = []
         var key: String { "\(kind):\(id)" }
         /// Its file name without the extension: `<id>`, or `<host>-<id>` for a file-host video.
         var stem: String { kind == "goonbox" || kind == "turbo" ? id : "\(kind)-\(id)" }
         var isVideo: Bool { !SimpCity.imageKinds.contains(kind) }
+        var isPhoto: Bool { !isVideo }
     }
 
     /// Items from the posts one page read returned (`[{id, time, urls}]`), one per key, keeping the
@@ -179,13 +182,22 @@ nonisolated enum SimpCity {
             var when = (p["time"] as? NSNumber)?.doubleValue ?? 0
             if when < minPost { when = 0 }
             let post = (p["id"] as? String) ?? (p["id"] as? NSNumber)?.stringValue ?? ""
+            let near = nearTexts(p["parts"] as? [Any])       // (the words beside each link — the tags by words)
             for case let u as String in (p["urls"] as? [Any] ?? []) {
+                let words = near[u] ?? []
                 guard let k = mediaKey(u) else {
                     if var lk = SimpCityHosts.classify(u) {
                         lk.post = post; lk.posted = when
-                        if let have = links[lk.key] {
-                            if when > 0, have.posted == 0 || when < have.posted { links[lk.key] = lk }
+                        if var have = links[lk.key] {
+                            if when > 0, have.posted == 0 || when < have.posted {
+                                lk.near = joined(have.near, words)
+                                links[lk.key] = lk
+                            } else {
+                                have.near = joined(have.near, words)
+                                links[lk.key] = have
+                            }
                         } else {
+                            lk.near = words
                             links[lk.key] = lk
                         }
                     }
@@ -197,16 +209,22 @@ nonisolated enum SimpCity {
                     : k.kind == "pixhost" ? (pixhostLink(u)?.link ?? u) : u
                 var item = Item(kind: k.kind, id: k.id, link: link, post: post, posted: when)
                 if var have = out[item.key] {
+                    let said = joined(have.near, words)
                     if when > 0, have.posted == 0 || when < have.posted {
                         if k.kind == "pixhost", have.link.contains("/images/"), !link.contains("/images/") {
                             item = Item(kind: k.kind, id: k.id, link: have.link, post: post, posted: when)
                         }
+                        item.near = said
                         out[item.key] = item
-                    } else if k.kind == "pixhost", link.contains("/images/"), !have.link.contains("/images/") {
-                        have = Item(kind: have.kind, id: have.id, link: link, post: have.post, posted: have.posted)
+                    } else {
+                        if k.kind == "pixhost", link.contains("/images/"), !have.link.contains("/images/") {
+                            have = Item(kind: have.kind, id: have.id, link: link, post: have.post, posted: have.posted)
+                        }
+                        have.near = said
                         out[item.key] = have
                     }
                 } else {
+                    item.near = words
                     out[item.key] = item
                 }
             }
@@ -233,12 +251,15 @@ nonisolated enum SimpCity {
             var when = (p["time"] as? NSNumber)?.doubleValue ?? 0
             if when < minPost { when = 0 }
             let post = (p["id"] as? String) ?? (p["id"] as? NSNumber)?.stringValue ?? ""
+            let near = nearTexts(p["parts"] as? [Any])
             for case let u as String in (p["urls"] as? [Any] ?? []) {
                 guard let g = pixhostGallery(u) else { continue }
                 let have = (out[g.id]?["posted"] as? Double) ?? -1
+                let words = joined((out[g.id]?["near"] as? [String]) ?? [], near[u] ?? [])
                 if have < 0 || (when > 0 && (have == 0 || when < have)) {
                     out[g.id] = ["url": g.url, "post": post, "posted": when]
                 }
+                out[g.id]?["near"] = words
             }
         }
     }
@@ -354,6 +375,17 @@ nonisolated enum SimpCity {
             failed[item.key] = nil
         }
 
+        /// A video already in the person's folder (`rel`, from the person folder — any subfolder, and not one
+        /// this record knows): done, not saved again. `how` says why it's taken for the same video.
+        mutating func addPresent(_ item: Item, rel: String, how: String) {
+            var entry: [String: Any] = ["skipped": "already in the folder as \(rel)", "same_file": rel, "how": how,
+                                        "post": item.post, "posted": Int(item.posted),
+                                        "at": Int(Date().timeIntervalSince1970), "made": SimpCity.made]
+            if !item.via.isEmpty { entry["via"] = item.via }
+            items[item.key] = entry
+            failed[item.key] = nil
+        }
+
         /// The file a key was saved as — following `same_as` to the copy kept.
         func fileOf(_ key: String) -> String {
             let e = items[key] ?? [:]
@@ -406,13 +438,30 @@ nonisolated enum SimpCity {
             failed[item.key] = entry
         }
 
-        /// What failed before, as items to try again (turbo's only with videos on).
-        func retryItems(videos: Bool = true) -> [String: Item] {
+        /// Left out for being under the run's smallest file size: kept for later (a run with a lower minimum
+        /// gets it) with its size, so a run with the same minimum leaves it alone without fetching it again
+        /// (`tooSmall`).
+        mutating func noteSmall(_ item: Item, size: Int64) {
+            noteFailed(item, skipped: true)
+            failed[item.key]?["small"] = Int(size)
+        }
+
+        /// Known — from an earlier run — to be under `minBytes`.
+        func tooSmall(_ key: String, minBytes: Int64) -> Bool {
+            guard minBytes > 0, let small = failed[key]?["small"] else { return false }
+            let size = SimpCityHosts.int64(small)
+            return size > 0 && size < minBytes
+        }
+
+        /// What failed before, as items to try again (turbo's only with videos on, goonbox's and pixhost's
+        /// only with photos on).
+        func retryItems(videos: Bool = true, photos: Bool = true) -> [String: Item] {
             var out: [String: Item] = [:]
             for (k, v) in failed where items[k] == nil {
                 let parts = k.split(separator: ":", maxSplits: 1).map(String.init)
                 guard parts.count == 2, ["goonbox", "turbo", "pixhost"].contains(parts[0]), !parts[1].isEmpty else { continue }
                 if parts[0] == "turbo", !videos { continue }
+                if SimpCity.imageKinds.contains(parts[0]), !photos { continue }
                 let link = (v["link"] as? String) ?? SimpCity.pageLink(kind: parts[0], id: parts[1])
                 guard !link.isEmpty else { continue }
                 out[k] = Item(kind: parts[0], id: parts[1], link: link,
@@ -593,17 +642,21 @@ nonisolated enum SimpCity {
     /// The items still to download (oldest post first) — what the pages read hold plus what failed
     /// last time — and how many the folder already had without the record knowing (those are added to
     /// the record, they're done). With videos off, turbo's are noted for later instead.
-    static func todo(_ items: [String: Item], record: inout Record, folder: URL, videos: Bool = true) -> (left: [Item], adopted: Int) {
+    static func todo(_ items: [String: Item], record: inout Record, folder: URL, videos: Bool = true, photos: Bool = true,
+                     minBytes: Int64 = 0) -> (left: [Item], adopted: Int) {
         var items = items
-        for (k, it) in record.retryItems(videos: videos) where items[k] == nil { items[k] = it }
+        for (k, it) in record.retryItems(videos: videos, photos: photos) where items[k] == nil { items[k] = it }
         let onDisk = filesByID(in: folder)
         var left: [Item] = [], adopted = 0
         for item in items.values where !record.has(item.key) {
             if let name = onDisk[item.stem] { record.add(item, file: name); adopted += 1; continue }
-            if item.isVideo, !videos {
+            // With videos off, turbo's are noted for later; with photos off ("Videos only"), goonbox's and pixhost's.
+            if (item.isVideo && !videos) || (item.isPhoto && !photos) {
                 if record.failed[item.key] == nil { record.noteFailed(item, skipped: true) }
                 continue
             }
+            // One an earlier run found under the smallest size is left noted, not fetched again.
+            if record.tooSmall(item.key, minBytes: minBytes) { continue }
             left.append(item)
         }
         left.sort { ($0.posted, $0.key) < ($1.posted, $1.key) }
@@ -614,26 +667,49 @@ nonisolated enum SimpCity {
     /// on the preferred host first). One the record has, or the folder holds, is done; one the host says
     /// is the same size (or SHA-256) as one already downloaded is recorded as that one; one the same size
     /// as another to download this run waits on it (`Dedup.wait`) — fetched only if that fails.
+    ///
+    /// With a smallest size (`minBytes`), one the host says is under it — or an earlier run found under it — is
+    /// noted and left, before anything is resolved or a person is asked to answer a captcha for it; one exactly
+    /// the size of a video already in the person's folder (`present`) is recorded as that one. (The Mac's
+    /// `host_items`.)
     static func hostItems(_ listed: [(link: SimpCityHosts.Link, remotes: [SimpCityHosts.Remote])], record: inout Record,
-                          folder: URL, dedup: Dedup) -> (left: [Item], adopted: Int, same: Int) {
+                          folder: URL, dedup: Dedup, minBytes: Int64 = 0, present: FolderVideos? = nil)
+        -> (left: [Item], adopted: Int, same: Int, small: Int, inFolder: Int) {
         let onDisk = filesByID(in: folder)
         var seen: [String: Item] = [:]
         for (lk, remotes) in listed {
             for r in remotes {
-                let it = Item(kind: r.host, id: r.fid, link: r.page.isEmpty ? (r.url.isEmpty ? lk.url : r.url) : r.page,
-                              post: lk.post, posted: lk.posted, remote: r, via: lk.key)
-                if let have = seen[it.key], !(it.posted > 0 && (have.posted == 0 || it.posted < have.posted)) { continue }
+                var it = Item(kind: r.host, id: r.fid, link: r.page.isEmpty ? (r.url.isEmpty ? lk.url : r.url) : r.page,
+                              post: lk.post, posted: lk.posted, remote: r, via: lk.key, near: lk.near)
+                if var have = seen[it.key] {
+                    it.near = joined(have.near, it.near)          // the same file in another link: its words count too
+                    if !(it.posted > 0 && (have.posted == 0 || it.posted < have.posted)) {
+                        have.near = it.near
+                        seen[it.key] = have
+                        continue
+                    }
+                }
                 seen[it.key] = it
             }
         }
         // A locked pixeldrain file (its hotlink captcha) comes last: any other host's copy is fetched instead.
         func rank(_ i: Item) -> Int { i.remote?.locked == true ? 99 : (SimpCityHosts.preference[i.kind] ?? 9) }
         let ordered = seen.values.sorted { (rank($0), $0.posted, $0.key) < (rank($1), $1.posted, $1.key) }
-        var left: [Item] = [], adopted = 0, same = 0
+        var left: [Item] = [], adopted = 0, same = 0, small = 0, inFolder = 0
         var lockedSizes: [Int64: String] = [:]
         for it in ordered where !record.has(it.key) {
             if let name = onDisk[it.stem] { record.add(it, file: name); adopted += 1; continue }
             let r = it.remote
+            if minBytes > 0, ((r?.size ?? 0) > 0 && (r?.size ?? 0) < minBytes) || record.tooSmall(it.key, minBytes: minBytes) {
+                if let size = r?.size, size > 0 { record.noteSmall(it, size: size) }
+                small += 1
+                continue
+            }
+            if let size = r?.size, size > 0, let rel = present?.exact(size) {
+                record.addPresent(it, rel: rel, how: "the same size")
+                inFolder += 1
+                continue
+            }
             if let r, r.locked {
                 // Never claims a size: a copy that turns up elsewhere (turbo, a browser-read host) still wins.
                 let other = dedup.peekHash(r.sha256) ?? dedup.peek(r.size)
@@ -654,7 +730,7 @@ nonisolated enum SimpCity {
             else { left.append(it) }
         }
         left.sort { ($0.posted, $0.key) < ($1.posted, $1.key) }
-        return (left, adopted, same)
+        return (left, adopted, same, small, inFolder)
     }
 
     /// A download not to keep, known as it starts or once it's in.
@@ -663,6 +739,43 @@ nonisolated enum SimpCity {
         case duplicate(String)
         /// A file-host link that turned out to be something other than a video.
         case notVideo(String)
+        /// Under the run's smallest file size (its size in bytes).
+        case tooSmall(Int64)
+        /// A video already in the person's folder (its path from there, and how it was told).
+        case inFolder(String, String)
+    }
+
+    /// For files already downloaded (Get Tags): file → the tags the words beside their links give — each media
+    /// link's file, each file-host link's files and each pixhost gallery's, by the record (a copy recorded as
+    /// another's, a video found already in the person's folder). (`simpcity.downloaded_tags`.)
+    static func downloadedTags(record: Record, folder: URL, items: [String: Item], links: [String: SimpCityHosts.Link],
+                               galleries: [String: [String: Any]], tags: [String]) -> [URL: [String]] {
+        let fm = FileManager.default
+        var out: [URL: [String]] = [:]
+        func files(_ key: String) -> [URL] {
+            let e = record.items[key] ?? [:]
+            let other = record.items[(e["same_as"] as? String) ?? ""] ?? [:]
+            var names = [record.fileOf(key)] + ((e["files"] as? [String]) ?? []) + ((other["files"] as? [String]) ?? [])
+            names = names.filter { !$0.isEmpty }
+            var found = names.map { folder.appendingPathComponent($0) }
+            for rel in [e["same_file"] as? String, other["same_file"] as? String] {
+                if let rel, !rel.isEmpty { found.append(folder.deletingLastPathComponent().appendingPathComponent(rel)) }
+            }
+            return found
+        }
+        func give(_ keys: [String], _ texts: [String]) {
+            let got = tagsIn(texts, tags: tags)
+            guard !got.isEmpty else { return }
+            for key in keys {
+                for url in files(key) where fm.fileExists(atPath: url.path) {
+                    out[url] = joined(out[url] ?? [], got)
+                }
+            }
+        }
+        for (key, item) in items { give([key], item.near) }
+        for (key, link) in links { give((record.links[key]?["files"] as? [String]) ?? [], link.near) }
+        for (id, g) in galleries { give((record.galleries[id]?["files"] as? [String]) ?? [], (g["near"] as? [String]) ?? []) }
+        return out
     }
 
     /// Which videos are which: by the exact size of the file as downloaded, and its SHA-256 (`simpcity.Dedup`).

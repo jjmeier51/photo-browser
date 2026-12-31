@@ -718,6 +718,11 @@ def _folder_choices(pairs: list[tuple[str, str]]) -> None:
         folder_info.default().renamed(pairs)
     except Exception:  # noqa: BLE001 — best effort: the links are filled in again from the downloads
         pass
+    try:
+        import simpcity_threads
+        simpcity_threads.default().renamed(pairs)
+    except Exception:  # noqa: BLE001 — best effort: a thread's address is read again from the folder's record
+        pass
 
 
 def fix_finals(done: list[Rename], failed: list[tuple[Rename, str]]) -> None:

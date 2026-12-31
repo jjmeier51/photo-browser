@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import Observation
+import AVFoundation
 
 /// "Download from SimpCity…" on a person's folder: reads a simpcity.cr thread page by page, resolves
 /// every goonbox.cr image to its full-size file and every turbo.cr video to its file, and saves them into
@@ -69,7 +70,8 @@ final class SimpCityDownloader {
     @ObservationIgnored private var kept = 0
     @ObservationIgnored private var postDated = 0
     @ObservationIgnored private weak var library: Library?
-    @ObservationIgnored private var videos = true
+    private var videos: Bool { kinds.wantsVideos }
+    private var photos: Bool { kinds.wantsPhotos }
     @ObservationIgnored private var dedup = SimpCity.Dedup()
     @ObservationIgnored private var linkQueue: [SimpCityHosts.Link] = []
     /// gofile's folders, read one at a time on a lane of their own (its site rate-limits, and bans).
@@ -86,6 +88,24 @@ final class SimpCityDownloader {
     @ObservationIgnored private var fromHosts = 0
     @ObservationIgnored private var same = 0
     @ObservationIgnored private var notVideo = 0
+    /// What this run takes (the Mac's Download: Everything / Photos only / Videos only).
+    @ObservationIgnored private var kinds = SimpCity.Kinds.all
+    /// Nothing smaller than this is kept (0: any size).
+    @ObservationIgnored private var minBytes: Int64 = 0
+    /// The Tags line: each tag is put on a download whose post says the word (`SimpCity.tagsIn`).
+    @ObservationIgnored private var tagList: [String] = []
+    /// Saved file → the tags its post's words gave (put on with the "simpcity" tag).
+    @ObservationIgnored private var extraTags: [URL: [String]] = [:]
+    /// The videos already in the person's folder, any subfolder — one of them isn't saved again.
+    @ObservationIgnored private var present: SimpCity.FolderVideos?
+    /// Each site at its own pace (`SimpCity.SitePacer`).
+    @ObservationIgnored private var pacer = SimpCity.SitePacer()
+    @ObservationIgnored private var small = 0
+    @ObservationIgnored private var inFolder = 0
+    @ObservationIgnored private var autoTagged = 0
+    /// Get Tags: the thread is read for the Tags line's words and nothing is downloaded.
+    @ObservationIgnored private var tagsOnly = false
+    @ObservationIgnored private var paceNotes: [String] = []
 
     static let loginURL = URL(string: "https://simpcity.cr/login/")!
 
@@ -103,25 +123,44 @@ final class SimpCityDownloader {
         status = "Stopping after the files in hand…"
     }
 
-    func start(person: URL, thread raw: String, full: Bool, videos: Bool, library: Library) {
+    /// `kinds`: what to take; `minMB`: the smallest file kept (0 = any — Finder's megabytes); `tags`: the Tags
+    /// line; `tagsOnly`: Get Tags — the thread read from page 1 for those words and the files already
+    /// downloaded from it tagged, nothing downloaded.
+    func start(person: URL, thread raw: String, full: Bool, kinds: SimpCity.Kinds = .all, minMB: Int = 0, tags: String = "",
+               tagsOnly: Bool = false, library: Library) {
         guard !running, let base = SimpCity.threadBase(raw) else { return }
         running = true
         stopRequested = false; stopNote = nil
         saved = 0; failed = 0; total = 0; done = 0; kept = 0; postDated = 0
         fixedDates = 0; converted = 0; enlarged = 0; failHosts = [:]; failWhy = [:]
         queue = []; untagged = []; written = []; upscaledFiles = []
-        self.videos = videos
+        self.kinds = kinds
+        minBytes = Int64(max(0, minMB)) * SimpCity.megabyte
+        tagList = SimpCity.tagWords(tags)
+        self.tagsOnly = tagsOnly
+        extraTags = [:]; present = nil; pacer = SimpCity.SitePacer(); record = nil
+        small = 0; inFolder = 0; autoTagged = 0; paceNotes = []
         dedup = SimpCity.Dedup()
         linkQueue = []; linksFailed = []; standIns = [:]; fromHosts = 0; same = 0; notVideo = 0
         gofileQueue = []; gofileStopped = ""; personQueue = []; personLeft = 0
         self.person = person
         self.library = library
-        let id = library.beginActivity("SimpCity — \(person.lastPathComponent)", indeterminate: true, cancellable: true)
+        let id = library.beginActivity("SimpCity — \(person.lastPathComponent)\(tagsOnly ? " — Tags" : "")",
+                                       indeterminate: true, cancellable: true)
         activity = id
         let bg = BackgroundTaskHolder(); bg.begin(name: "SimpCity Download")
         UIApplication.shared.isIdleTimerDisabled = true
+        // The folder's thread and its Tags line into the list shared with the Mac (`SimpCityThreads`).
+        let words = tags
+        if let root = library.rootURL, let folder = FolderLinks.relative(person, root: root) {
+            Task.detached(priority: .utility) {
+                SimpCityThreads.note(base, folder: folder, root: root)
+                SimpCityThreads.setTags(words, folder: folder, root: root)
+            }
+        }
         Task {
-            let note = await run(person: person, base: base, full: full)
+            let note = tagsOnly ? await readForTags(person: person, base: base)
+                                : await run(person: person, base: base, full: full)
             wrapUp()
             await saveAndTag()
             let dest = person.appendingPathComponent(SimpCity.folderName, isDirectory: true)
@@ -152,8 +191,14 @@ final class SimpCityDownloader {
     private func summary(_ note: String?) -> String {
         let n = written.count
         var s: String
-        if let note, n == 0 { return note }
-        if n == 0 && failed == 0 && personLeft == 0 { s = "Nothing new in the thread." }
+        if tagsOnly {
+            if let note, autoTagged == 0 { return note }
+            return (autoTagged == 0 ? "None of the downloaded files' posts say \(tagList.joined(separator: ", "))."
+                    : "Tagged \(autoTagged) downloaded file\(autoTagged == 1 ? "" : "s") by the posts' words (\(tagList.joined(separator: ", "))). Nothing was downloaded.")
+                + (note.map { " " + $0 } ?? "")
+        }
+        if let note, n == 0, small == 0, inFolder == 0 { return note }
+        if n == 0 && failed == 0 && personLeft == 0 && small == 0 && inFolder == 0 { s = "Nothing new in the thread." }
         else {
             s = "Saved \(n) file\(n == 1 ? "" : "s") into “\(person?.lastPathComponent ?? "")/\(SimpCity.folderName)”"
             if failed > 0 {
@@ -173,6 +218,11 @@ final class SimpCityDownloader {
         if fromHosts > 0 { parts.append("\(fromHosts) video\(fromHosts == 1 ? "" : "s") came from file hosts") }
         if same > 0 { parts.append("\(same) were the same video on another host or link (downloaded once)") }
         if notVideo > 0 { parts.append("\(notVideo) host link\(notVideo == 1 ? " wasn’t a video" : "s weren’t videos")") }
+        if inFolder > 0 { parts.append("\(inFolder) video\(inFolder == 1 ? " was" : "s were") already in the folder (not saved again)") }
+        if small > 0 { parts.append("\(small) under \(SimpCity.megabytes(minBytes)) left out (a run with a lower size gets them)") }
+        if autoTagged > 0 { parts.append("\(autoTagged) tagged by their posts’ words") }
+        if kinds == .photos { parts.append("videos kept for a later run (Photos only)") }
+        if kinds == .videos { parts.append("photos kept for a later run (Videos only)") }
         if !linksFailed.isEmpty {
             parts.append("\(linksFailed.count) link\(linksFailed.count == 1 ? "" : "s") couldn’t be listed (\(Set(linksFailed).sorted().joined(separator: ", ")) — tried again next time)")
         }
@@ -205,57 +255,19 @@ final class SimpCityDownloader {
         let first = full ? 1 : rec.startPage(base, videos: videos)
         let fromStart = first == 1 || rec.fullRead(base, videos: videos)
         let hadHosts = ((rec.threads[base]?["hosts"] as? NSNumber)?.intValue ?? 0) >= SimpCity.hostsRead
-        var n = first, last = first, title = "", readTo = first - 1
         var items: [String: SimpCity.Item] = [:]
         var links: [String: SimpCityHosts.Link] = [:]
         var scores: [String: Int] = [:]                    // post → reaction score, noted in the record
         var gals: [String: [String: Any]] = [:]             // pixhost galleries the posts link
-        var askedLogin = false
-        var gap = SimpCity.pageGap, limits = 0
-        var short = ""
-        while n <= last, !shouldStop {
-            if n > first || limits > 0 {
-                await pause(gap + Double.random(in: 0...1))   // not back to back: SimpCity limits that
-                if shouldStop { break }
-            }
-            say("Reading page \(n)\(last > n ? " of \(last)" : "")… \(items.count) files found so far.")
-            guard let page = await readPage(SimpCity.pageURL(base, n), n: n) else {
-                short = main.challenged
-                    ? "SimpCity is checking that a person is asking. Open Download from SimpCity, answer it there, then tap Get New."
-                    : "Couldn’t read page \(n) of the thread: \(describe(lastPage))."
-                break
-            }
-            if (page["limited"] as? Bool) == true {
-                limits += 1
-                guard limits <= SimpCity.limitWaits.count else {
-                    short = "SimpCity kept saying too many requests at page \(n) — tap Get New later to carry on from there."
-                    break
-                }
-                let wait = SimpCity.limitWaits[limits - 1]
-                gap = min(gap * 2, SimpCity.maxGap)
-                say("SimpCity says too many requests — waiting \(Int(wait)) s before page \(n) (pages read so far: \(max(readTo, 0)))…")
-                await pause(wait)
-                continue
-            }
-            limits = 0
-            let posts = page["posts"] as? [[String: Any]] ?? []
-            var found = 0
-            for p in posts {
-                for case let u as String in (p["urls"] as? [Any] ?? []) where SimpCity.isLink(u) { found += 1 }
-            }
-            if n == first, found == 0, (page["loggedIn"] as? Bool) != true, !askedLogin {
-                askedLogin = true
-                if await waitForLogin() { continue }
-                return "SimpCity shows its links only to members. Open Download from SimpCity, log in there, then tap Download."
-            }
+        let pages = await readPages(base, from: first, found: { items.count }) { posts in
             SimpCity.collect(posts: posts, into: &items, links: &links)
             scores.merge(SimpCity.reactions(posts)) { _, fresh in fresh }
             SimpCity.collectGalleries(posts: posts, into: &gals)
-            last = max(last, (page["last"] as? NSNumber)?.intValue ?? 1)
-            if title.isEmpty { title = page["title"] as? String ?? "" }
-            readTo = n
-            n += 1
         }
+        if pages.needsLogin {
+            return "SimpCity shows its links only to members. Open Download from SimpCity, log in there, then tap Download."
+        }
+        let n = pages.next, last = pages.last, title = pages.title, readTo = pages.readTo, short = pages.short
         if readTo < first {
             if short.contains("too many") { return "Couldn’t read the thread — SimpCity says too many requests. Wait a few minutes, then tap Get New." }
             if short.isEmpty { return stopNote }
@@ -268,20 +280,28 @@ final class SimpCityDownloader {
         rec.noteThread(base, title: title, pages: readTo, hosts: toEnd && (fromStart || hadHosts),
                        resume: fromStart && !toEnd ? readTo : 0)
         rec.noteReactions(scores)
+        listThread(base, person: person, title: title, pages: readTo)
 
         // pixhost galleries: their images join the thread's, dated by the post that linked the gallery. One
         // that can't be listed is noted and tried again next run.
         for (gid, g) in rec.galleriesTodo(gals) where !shouldStop {
+            guard photos else {             // noted (never listed), so a run with photos on lists them
+                rec.noteGallery(gid, g, files: nil, why: "kept for a run with photos on (Videos only)")
+                continue
+            }
             say("Listing the pixhost gallery \(gid)…")
             let r = await SimpCity.pixhostGalleryItems(id: gid, url: (g["url"] as? String) ?? "",
                                                        post: (g["post"] as? String) ?? "",
                                                        posted: (g["posted"] as? NSNumber)?.doubleValue ?? 0)
-            for it in r.items {
+            let said = (g["near"] as? [String]) ?? []          // the words beside the gallery's link: its photos'
+            for var it in r.items {
                 if let have = items[it.key] {
                     if it.link.contains("/images/"), !have.link.contains("/images/") {
-                        items[it.key] = SimpCity.Item(kind: have.kind, id: have.id, link: it.link, post: have.post, posted: have.posted)
+                        items[it.key] = SimpCity.Item(kind: have.kind, id: have.id, link: it.link, post: have.post,
+                                                      posted: have.posted, near: have.near)
                     }
                 } else {
+                    it.near = said
                     items[it.key] = it
                 }
             }
@@ -294,36 +314,51 @@ final class SimpCityDownloader {
         // 2. What's left: not in the record, not already in the folder — and the earlier downloads to
         // bring up to the current rules (a real post date, WebP → JPEG, small photos 2×).
         let snapshot = rec, all = items, found = links, readAll = fromStart && toEnd
-        let wantVideos = videos, again = full, dedup = self.dedup
-        let (todo, adopted, fixes, toList, merged) = await Task.detached(priority: .userInitiated) {
-            () -> ([SimpCity.Item], Int, [(item: SimpCity.Item, name: String)], [SimpCityHosts.Link], SimpCity.Record) in
+        let wantVideos = videos, wantPhotos = photos, least = minBytes, again = full, dedup = self.dedup
+        let (todo, adopted, fixes, toList, merged, inPerson) = await Task.detached(priority: .userInitiated) {
+            () -> ([SimpCity.Item], Int, [(item: SimpCity.Item, name: String)], [SimpCityHosts.Link], SimpCity.Record,
+                   [(size: Int64, path: String)]) in
             var r = snapshot
             let present = Set((try? FileManager.default.contentsOfDirectory(atPath: dest.path)) ?? [])
             let fixes = r.fixes(all, present: present)
             r.redate(all, readAll: readAll)
-            let t = SimpCity.todo(all, record: &r, folder: dest, videos: wantVideos)
+            let t = SimpCity.todo(all, record: &r, folder: dest, videos: wantVideos, photos: wantPhotos, minBytes: least)
             let toList = r.linksTodo(found, videos: wantVideos, again: again)
             dedup.seed(r, folder: dest)
             try? r.save()
-            return (t.left, t.adopted, fixes, toList, r)
+            // The videos already in the person's folder, any subfolder — the record's own are `Dedup`'s.
+            var inPerson: [(size: Int64, path: String)] = []
+            if wantVideos {
+                var known = Set<String>()
+                for v in r.items.values {
+                    if let f = v["file"] as? String, !f.isEmpty { known.insert(dest.appendingPathComponent(f).path) }
+                    for f in (v["files"] as? [String]) ?? [] { known.insert(dest.appendingPathComponent(f).path) }
+                }
+                inPerson = SimpCity.FolderVideos.scan(root: person, known: known)
+            }
+            return (t.left, t.adopted, fixes, toList, r, inPerson)
         }.value
         record = merged
+        present = wantVideos ? SimpCity.FolderVideos(root: person, files: inPerson, shape: Self.videoShape) : nil
         var left = todo
         if adopted > 0 { print("[SimpCity] \(adopted) file(s) already in the folder — counted as done") }
 
         // 3. The file-host links: what's in them, before any download (so a video on two hosts is fetched once).
         if !toList.isEmpty, !shouldStop {
             let listed = await listLinks(toList)
+            let inFolderNow = present
             if let snap = record {
                 let more = await Task.detached(priority: .userInitiated) {
-                    () -> ([SimpCity.Item], Int, SimpCity.Record) in
+                    () -> ([SimpCity.Item], Int, SimpCity.Record, Int, Int) in
                     var r = snap
-                    let h = SimpCity.hostItems(listed, record: &r, folder: dest, dedup: dedup)
+                    let h = SimpCity.hostItems(listed, record: &r, folder: dest, dedup: dedup, minBytes: least, present: inFolderNow)
                     try? r.save()
-                    return (h.left, h.same, r)
+                    return (h.left, h.same, r, h.small, h.inFolder)
                 }.value
                 record = more.2
                 same += more.1
+                small += more.3
+                inFolder += more.4
                 left = (left + more.0).sorted { ($0.posted, $0.key) < ($1.posted, $1.key) }
             }
         }
@@ -354,6 +389,70 @@ final class SimpCityDownloader {
             }
         }
         return stopNote ?? shortNote
+    }
+
+    /// What reading a thread's pages came to: the last page read, the thread's last page, its title, why it
+    /// stopped short ("" when it didn't), the page it would read next — and whether SimpCity wanted a login
+    /// nobody gave.
+    private struct PagesRead {
+        var readTo: Int
+        var last: Int
+        var title = ""
+        var short = ""
+        var next: Int
+        var needsLogin = false
+    }
+
+    /// Every page from `first` — paced, since SimpCity limits how fast one visitor reads: "too many requests"
+    /// is waited out (`SimpCity.limitWaits`), and a read cut short keeps what it found. `each` gets every
+    /// page's posts; `found` is the count said while reading.
+    private func readPages(_ base: String, from first: Int, found: () -> Int, each: ([[String: Any]]) -> Void) async -> PagesRead {
+        var n = first, last = first, title = "", readTo = first - 1
+        var askedLogin = false
+        var gap = SimpCity.pageGap, limits = 0
+        var short = ""
+        while n <= last, !shouldStop {
+            if n > first || limits > 0 {
+                await pause(gap + Double.random(in: 0...1))   // not back to back: SimpCity limits that
+                if shouldStop { break }
+            }
+            say("Reading page \(n)\(last > n ? " of \(last)" : "")… \(found()) files found so far.")
+            guard let page = await readPage(SimpCity.pageURL(base, n), n: n) else {
+                short = main.challenged
+                    ? "SimpCity is checking that a person is asking. Open Download from SimpCity, answer it there, then tap Get New."
+                    : "Couldn’t read page \(n) of the thread: \(describe(lastPage))."
+                break
+            }
+            if (page["limited"] as? Bool) == true {
+                limits += 1
+                guard limits <= SimpCity.limitWaits.count else {
+                    short = "SimpCity kept saying too many requests at page \(n) — tap Get New later to carry on from there."
+                    break
+                }
+                let wait = SimpCity.limitWaits[limits - 1]
+                gap = min(gap * 2, SimpCity.maxGap)
+                say("SimpCity says too many requests — waiting \(Int(wait)) s before page \(n) (pages read so far: \(max(readTo, 0)))…")
+                await pause(wait)
+                continue
+            }
+            limits = 0
+            let posts = page["posts"] as? [[String: Any]] ?? []
+            var links = 0
+            for p in posts {
+                for case let u as String in (p["urls"] as? [Any] ?? []) where SimpCity.isLink(u) { links += 1 }
+            }
+            if n == first, links == 0, (page["loggedIn"] as? Bool) != true, !askedLogin {
+                askedLogin = true
+                if await waitForLogin() { continue }
+                return PagesRead(readTo: readTo, last: last, title: title, short: short, next: n, needsLogin: true)
+            }
+            each(posts)
+            last = max(last, (page["last"] as? NSNumber)?.intValue ?? 1)
+            if title.isEmpty { title = page["title"] as? String ?? "" }
+            readTo = n
+            n += 1
+        }
+        return PagesRead(readTo: readTo, last: last, title: title, short: short, next: n)
     }
 
     /// Waits `seconds` (cut short by Stop).
@@ -436,10 +535,45 @@ final class SimpCityDownloader {
         return URL(string: s)
     }
 
+    /// The next file for a lane: the first waiting whose site has room right now — so one site that is full
+    /// (or was told to slow down) doesn't hold the lanes while others have files waiting — else the first.
+    private func nextInQueue() -> SimpCity.Item? {
+        guard !queue.isEmpty else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        let at = queue.prefix(40).firstIndex { $0.remote?.locked == true || pacer.wait($0.kind, now: now) == 0 } ?? 0
+        return queue.remove(at: at)
+    }
+
+    /// Waits for `site`'s turn (`SimpCity.SitePacer`: so many at once, so far apart, a pause after a "busy"
+    /// answer) and takes it. False when the run was stopped first.
+    private func turn(for site: String) async -> Bool {
+        while !shouldStop {
+            let now = ProcessInfo.processInfo.systemUptime
+            let wait = pacer.wait(site, now: now)
+            if wait <= 0 {
+                pacer.started(site, now: now)
+                return true
+            }
+            try? await Task.sleep(nanoseconds: UInt64(min(wait, 1) * 1_000_000_000))
+        }
+        return false
+    }
+
+    /// A download from `site` ended: its pace is brought up to date, and said when it changed.
+    private func ended(_ site: String, ok: Bool, why: String = "") {
+        if let note = pacer.finished(site, ok: ok, busy: SimpCity.isBusy(why), now: ProcessInfo.processInfo.systemUptime) {
+            print("[SimpCity] \(note)")
+            paceNotes.append(note)
+        }
+    }
+
     private func work(_ lane: SimpCityPage, into dest: URL) async {
-        while !shouldStop, !queue.isEmpty {
-            let item = queue.removeFirst()
+        while !shouldStop, let item = nextInQueue() {
             if item.remote?.locked == true { personQueue.append(item); continue }
+            guard await turn(for: item.kind) else {
+                queue.insert(item, at: 0)                  // stopped while waiting its turn: kept for next time
+                break
+            }
             defer { done += 1 }
             var found: (url: URL, name: String)?
             if item.remote != nil {
@@ -448,6 +582,7 @@ final class SimpCityDownloader {
                 found = (u, "")
             }
             guard let (fileURL, name) = found else {
+                ended(item.kind, ok: false)
                 lose(item)
                 say(progressLine)
                 continue
@@ -460,23 +595,27 @@ final class SimpCityDownloader {
             let referer = (fileURL.host ?? "").hasSuffix("cuckcapital.cr") ? "https://goonbox.cr/" : pageReferer
             let headers = item.remote?.headers ?? [:]
             let check = checker(item)
+            let sized = minBytes > 0               // with a smallest size, every file's size is asked first
             let direct = await Task.detached(priority: .utility) {
-                await Self.fetch(fileURL, referer: referer, headers: headers, ext: ext, check: check)
+                await Self.fetch(fileURL, referer: referer, headers: headers, ext: ext, probeAll: sized, check: check)
             }.value
-            if let skip = direct.skip { skipped(item, skip); say(progressLine); continue }
+            if let skip = direct.skip { ended(item.kind, ok: true); skipped(item, skip); say(progressLine); continue }
             var downloaded = direct.file
             if downloaded == nil {
                 if let cookies = item.remote?.cookies, !cookies.isEmpty { await setCookies(cookies, for: fileURL) }
                 let web = await lane.download(fileURL, referer: referer, ext: ext, check: check)
-                if let skip = web.skip { skipped(item, skip); say(progressLine); continue }
+                // (`direct.why`: a "busy" answer to the plain request still slows the site, whatever WebKit got.)
+                if let skip = web.skip { ended(item.kind, ok: true, why: direct.why); skipped(item, skip); say(progressLine); continue }
                 downloaded = web.file
             }
             guard let temp = downloaded else {
+                ended(item.kind, ok: false, why: direct.why)
                 noteFailure(fileURL, why: "\(direct.why); in WebKit too")
                 lose(item)
                 say(progressLine)
                 continue
             }
+            ended(item.kind, ok: true, why: direct.why)
             await keep(item, temp: temp, into: dest)
             say(progressLine)
         }
@@ -486,8 +625,10 @@ final class SimpCityDownloader {
     /// as that one.
     private func keep(_ item: SimpCity.Item, temp: URL, into dest: URL) async {
         let stem = item.stem, key = item.key, video = item.isVideo, posted = item.posted, dedup = self.dedup
+        let least = minBytes, present = self.present
         let outcome = await Task.detached(priority: .utility) {
-            await Self.finish(temp, posted: posted, into: dest, stem: stem, key: key, video: video, dedup: dedup)
+            await Self.finish(temp, posted: posted, into: dest, stem: stem, key: key, video: video, dedup: dedup,
+                              minBytes: least, present: present)
         }.value
         switch outcome {
         case .saved(let landed, let ownDate, let upscaled, let size, let sha):
@@ -500,10 +641,15 @@ final class SimpCityDownloader {
             // The copies that waited on this one — and any that failed before it was tried — are it.
             let stood = standIns.removeValue(forKey: key) ?? []
             failed -= stood.count
+            var near = item.near
             for twin in dedup.settle(key, ok: true) + stood {
                 record?.addSame(twin, other: key)
                 same += 1
+                near += twin.near                          // the same video posted elsewhere: its words count too
             }
+            // The tags its post's words give (the Tags line), put on with the "simpcity" tag.
+            let got = SimpCity.tagsIn(near, tags: tagList)
+            if !got.isEmpty { extraTags[landed] = got; autoTagged += 1 }
             if written.count % 20 == 0 { await saveAndTag() }
         case .skip(let skip):
             skipped(item, skip)
@@ -571,6 +717,22 @@ final class SimpCityDownloader {
         case .notVideo(let why):
             notVideo += 1
             record?.addSkipped(item, why: why)
+        case .tooSmall(let size):
+            // Noted with its size: a run with a lower minimum gets it; one with this minimum doesn't fetch it again.
+            small += 1
+            record?.noteSmall(item, size: size)
+            for twin in dedup.settle(item.key, ok: false) {         // the same file: just as small
+                record?.noteSmall(twin, size: size)
+                small += 1
+            }
+        case .inFolder(let rel, let how):
+            inFolder += 1
+            record?.addPresent(item, rel: rel, how: how)
+            for twin in dedup.settle(item.key, ok: true) {
+                record?.addSame(twin, other: item.key)
+                same += 1
+            }
+            print("[SimpCity] \(item.stem) is already in the folder as \(rel) (\(how)) — not saved again")
         }
     }
 
@@ -578,6 +740,7 @@ final class SimpCityDownloader {
     /// archive is no video; a video the size of one already downloaded (or on its way) is that one.
     private func checker(_ item: SimpCity.Item) -> @Sendable (Int64?, String) -> SimpCity.Skip? {
         let dedup = self.dedup, key = item.key, video = item.isVideo, fromHost = item.remote != nil
+        let least = minBytes, present = self.present
         return { size, type in
             let t = type.lowercased()
             if fromHost, t.hasPrefix("image/") || t.hasPrefix("audio/") || t.hasPrefix("text/")
@@ -585,7 +748,13 @@ final class SimpCityDownloader {
                     "application/x-7z-compressed", "application/pdf"].contains(t) {
                 return .notVideo("the host sent \(t)")
             }
-            if video, let other = dedup.claim(key, size: size) { return .duplicate(other) }
+            // Under the smallest size: left out before a byte of it is fetched.
+            if least > 0, let size, size > 0, size < least { return .tooSmall(size) }
+            if video {
+                // One already in the person's folder (the same size exactly) isn't fetched at all.
+                if let rel = present?.exact(size) { return .inFolder(rel, "the same size") }
+                if let other = dedup.claim(key, size: size) { return .duplicate(other) }
+            }
             return nil
         }
     }
@@ -816,7 +985,7 @@ final class SimpCityDownloader {
     /// (an HTTP status, a page where a file belongs, no answer). For a video, `check` first sees its size
     /// and type (a one-byte request) and may stop it there (`skip`): one already downloaded, or a file-host
     /// link that isn't a video. A file host's own headers (gofile's account cookie) go with the request.
-    nonisolated private static func fetch(_ url: URL, referer: String, headers: [String: String] = [:], ext: String,
+    nonisolated private static func fetch(_ url: URL, referer: String, headers: [String: String] = [:], ext: String, probeAll: Bool = false,
                                           check: (@Sendable (Int64?, String) -> SimpCity.Skip?)? = nil) async
         -> (file: URL?, why: String, skip: SimpCity.Skip?) {
         func request() -> URLRequest {
@@ -827,7 +996,7 @@ final class SimpCityDownloader {
             for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
             return req
         }
-        if let check, SimpCity.videoExts.contains(ext) {
+        if let check, probeAll || SimpCity.videoExts.contains(ext) {
             var probe = request()
             probe.setValue("bytes=0-0", forHTTPHeaderField: "Range")
             // Only the answer's headers are read (a server that ignores the range would send it all).
@@ -884,19 +1053,39 @@ final class SimpCityDownloader {
     /// is dropped here); WebP → JPEG and a small photo upscaled 2×, the date rule, then into the drive
     /// folder as `<stem>.<ext>` (never over a file).
     nonisolated private static func finish(_ temp: URL, posted: Double, into folder: URL, stem: String, key: String,
-                                           video: Bool, dedup: SimpCity.Dedup) async -> Finished {
+                                           video: Bool, dedup: SimpCity.Dedup, minBytes: Int64 = 0,
+                                           present: SimpCity.FolderVideos? = nil) async -> Finished {
         let fm = FileManager.default
         var size: Int64 = 0, sha = ""
+        // Under the run's smallest size (as downloaded — a small photo's 2× upscale doesn't change the answer).
+        let got = Int64((try? temp.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        if minBytes > 0, got < minBytes {
+            try? fm.removeItem(at: temp)
+            return .skip(.tooSmall(got))
+        }
         if video || SimpCity.isVideo(temp) {
-            size = Int64((try? temp.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            size = got
             sha = SimpCity.fileSHA256(temp) ?? ""
             if let other = dedup.matchHash(key, sha) {
                 try? fm.removeItem(at: temp)
                 return .skip(.duplicate(other))
             }
+            // Already in the person's folder — the same length and nearly the same size (a host re-saved it).
+            if let hit = await present?.same(temp, size: size) {
+                try? fm.removeItem(at: temp)
+                return .skip(.inFolder(hit.rel, hit.how))
+            }
             dedup.noteSize(key, size)
         }
         let prepared = SimpCity.prepareImage(temp)
+        if minBytes > 0, !prepared.upscaled {
+            // (what is saved counts: a WebP above the minimum can come out of its JPEG below it)
+            let kept = Int64((try? prepared.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            if kept > 0, kept < minBytes {
+                try? fm.removeItem(at: prepared.url)
+                return .skip(.tooSmall(kept))
+            }
+        }
         let settled = await SimpCity.settleDate(prepared.url, posted: posted)
         let ext = prepared.url.pathExtension.lowercased()
         var dest = folder.appendingPathComponent("\(stem).\(ext)")
@@ -907,7 +1096,24 @@ final class SimpCityDownloader {
             return .failed
         }
         if let date = settled.date { try? fm.setAttributes([.creationDate: date, .modificationDate: date], ofItemAtPath: dest.path) }
+        if size > 0 { present?.add(dest) }           // (two downloads of one run are compared too)
         return .saved(dest, settled.own, prepared.upscaled, size, sha)
+    }
+
+    /// A video's length and its picture's (short, long) sides, for `SimpCity.FolderVideos` — nil for what
+    /// can't be read. Time-boxed: a file on a slow drive never holds a download up for long.
+    nonisolated static let videoShape: @Sendable (URL) async -> SimpCity.FolderVideos.Shape = { url in
+        let read: SimpCity.FolderVideos.Shape? = await MetadataLoader.withTimeout(12) { () -> SimpCity.FolderVideos.Shape in
+            let asset = AVURLAsset(url: url)
+            guard let duration = try? await asset.load(.duration), duration.isNumeric, duration.seconds > 0 else { return (nil, nil) }
+            var sides: [Int]?
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let size = try? await track.load(.naturalSize), size.width > 0, size.height > 0 {
+                sides = [Int(size.width.rounded()), Int(size.height.rounded())].sorted()
+            }
+            return (duration.seconds, sides)
+        }
+        return read ?? (nil, nil)
     }
 
     /// The record and the new files' tag — every 20 files and at the end.
@@ -918,7 +1124,65 @@ final class SimpCityDownloader {
         if let library {
             if !untagged.isEmpty { library.addTag(SimpCity.tag, to: untagged); untagged = [] }
             if !upscaledFiles.isEmpty { library.addTag(SimpCity.upscaledTag, to: upscaledFiles); upscaledFiles = [] }
+            if !extraTags.isEmpty {                       // the tags the posts' words gave, a tag at a time
+                var byTag: [String: [URL]] = [:]
+                for (url, tags) in extraTags { for tag in tags { byTag[tag, default: []].append(url) } }
+                for (tag, urls) in byTag { library.addTag(tag, to: urls) }
+                extraTags = [:]
+            }
         }
+    }
+
+    /// This folder's thread into the list shared with the Mac (`SimpCityThreads`): its title and the last
+    /// page read, once the pages are in.
+    private func listThread(_ base: String, person: URL, title: String, pages: Int) {
+        guard let root = library?.rootURL, let folder = FolderLinks.relative(person, root: root) else { return }
+        Task.detached(priority: .utility) {
+            SimpCityThreads.note(base, folder: folder, root: root, title: title, pages: pages, read: true)
+        }
+    }
+
+    /// **Get Tags**: the thread read from page 1 for the Tags line's words, and the files already downloaded
+    /// from it tagged by them (`SimpCity.downloadedTags`) — nothing is downloaded. The pages are read at the
+    /// usual pace; the posts' reaction scores are noted on the way, as any read notes them.
+    private func readForTags(person: URL, base: String) async -> String? {
+        let dest = person.appendingPathComponent(SimpCity.folderName, isDirectory: true)
+        guard !tagList.isEmpty else { return "Type the tags to look for in the Tags line first — e.g. beach, gym, red dress." }
+        let loaded: SimpCity.Record? = await Task.detached(priority: .userInitiated) {
+            FileManager.default.fileExists(atPath: dest.appendingPathComponent(SimpCity.recordName).path)
+                ? SimpCity.Record(folder: dest) : nil
+        }.value
+        guard var rec = loaded else { return "Nothing has been downloaded into this folder yet — download first, then Get Tags." }
+        var items: [String: SimpCity.Item] = [:]
+        var links: [String: SimpCityHosts.Link] = [:]
+        var scores: [String: Int] = [:]
+        var gals: [String: [String: Any]] = [:]
+        let pages = await readPages(base, from: 1, found: { items.count }) { posts in
+            SimpCity.collect(posts: posts, into: &items, links: &links)
+            scores.merge(SimpCity.reactions(posts)) { _, fresh in fresh }
+            SimpCity.collectGalleries(posts: posts, into: &gals)
+        }
+        if pages.needsLogin {
+            return "SimpCity shows its links only to members. Open Download from SimpCity, log in there, then tap Get Tags."
+        }
+        guard pages.readTo >= 1 else {
+            return pages.short.isEmpty ? stopNote : pages.short
+        }
+        rec.noteReactions(scores)
+        record = rec
+        let snapshot = rec, all = items, found = links, galleries = gals, tags = tagList
+        let wanted = await Task.detached(priority: .userInitiated) {
+            SimpCity.downloadedTags(record: snapshot, folder: dest, items: all, links: found, galleries: galleries, tags: tags)
+        }.value
+        if let library {
+            var byTag: [String: [URL]] = [:]
+            for (url, got) in wanted { for tag in got { byTag[tag, default: []].append(url) } }
+            for (tag, urls) in byTag { library.addTag(tag, to: urls) }
+        }
+        autoTagged = wanted.count
+        listThread(base, person: person, title: pages.title, pages: 0)
+        let toEnd = pages.next > pages.last && pages.short.isEmpty
+        return toEnd ? nil : "Stopped at page \(pages.readTo) of \(pages.last)\(pages.short.isEmpty ? "" : ": " + pages.short) — tap Get Tags again for the rest."
     }
 
     // MARK: - Reading pages
@@ -933,7 +1197,7 @@ final class SimpCityDownloader {
         main.load(url)
         lastPage = [:]
         let started = Date()
-        return await main.poll(SimpCityPage.extractScript, timeout: 90, patient: showing) { r in
+        return await main.poll(SimpCityPage.postsScript, timeout: 90, patient: showing) { r in
             lastPage = r
             if (r["limited"] as? Bool) == true { return true }       // "too many requests": the run waits it out
             guard r["error"] == nil, ((r["page"] as? NSNumber)?.intValue ?? 1) == n else { return false }
@@ -1273,6 +1537,50 @@ final class SimpCityPage: NSObject, WKNavigationDelegate, WKUIDelegate {
            blocked: !!document.querySelector('.blockMessage--error, .p-body-pageContent .blockMessage') && posts.length === 0 };
 })()
 """#
+
+    /// The page reader the runs use: `extractScript` plus each post's `parts` — its text and links in order,
+    /// for the tags a run puts on by the words beside a link (`SimpCity.nearTexts`). Quoted posts and
+    /// signatures are left out, as they are for the links; a link's own words are its "l". (The Mac's
+    /// `POSTS_JS`, made the same way from the same two pieces — keep `partsFunction` identical to `_PARTS_FN`.)
+    static let partsFunction = #"""
+
+  const partsOf = (body) => {
+    const out = [];
+    let text = '', total = 0;
+    const flush = () => {
+      const t = text.replace(/[ \t\r\f\v]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+      if (t && total < 20000) { out.push(t.slice(0, 4000)); total += t.length; }
+      text = '';
+    };
+    const walk = (n, inLink) => {
+      if (n.nodeType === 3) { if (!inLink) text += n.textContent; return; }
+      if (n.nodeType !== 1) return;
+      if (n.matches('blockquote, .bbCodeBlock--quote, .bbCodeQuote, .message-signature, script, style, noscript')) return;
+      const tag = n.tagName;
+      const vals = [];
+      if (tag === 'A') vals.push(n.getAttribute('href'));
+      vals.push(n.getAttribute('data-url'));
+      if (tag === 'IMG') { vals.push(n.getAttribute('data-src')); vals.push(n.getAttribute('src')); }
+      if (/^(IFRAME|EMBED|VIDEO|SOURCE)$/.test(tag)) vals.push(n.getAttribute('src') || n.getAttribute('data-src'));
+      vals.push(n.getAttribute('data-s9e-mediaembed-src'));
+      const us = [...new Set(vals.filter(Boolean).map(link).filter(Boolean))];
+      const label = tag === 'A' ? (n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 300) : '';
+      if (us.length) { flush(); us.forEach((u) => out.push(label ? { u, l: label } : { u })); }
+      const block = /^(BR|DIV|P|LI|UL|OL|H[1-6]|TR|TABLE|HR)$/.test(tag);
+      if (block) text += '\n';
+      n.childNodes.forEach((c) => walk(c, inLink || tag === 'A'));
+      if (block) text += '\n';
+    };
+    walk(body, false);
+    flush();
+    return out;
+  };
+
+"""#
+
+    static let postsScript: String = extractScript
+        .replacingOccurrences(of: "  const posts = [];\n", with: partsFunction + "  const posts = [];\n")
+        .replacingOccurrences(of: "reactions: reactionsOf(p) });", with: "reactions: reactionsOf(p), parts: partsOf(body) });")
 
     /// goonbox's API, asked from a goonbox page (start it, then poll for the answer — the same pair of
     /// scripts Photo Browser for Mac runs): `/api/images/<id>` → `image.original_url`, the full-size file.

@@ -55,6 +55,8 @@ nonisolated enum SimpCityHosts {
         let url: String
         var post = ""
         var posted: Double = 0
+        /// The words posted beside it, from every post that has it (`SimpCity.nearTexts`).
+        var near: [String] = []
         var key: String { "\(host):\(kind):\(ident)" }
     }
 

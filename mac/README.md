@@ -2368,6 +2368,25 @@ the folder was downloaded from, for the scores alone (nothing is downloaded). A 
 (pages are read a couple of seconds apart, as SimpCity wants); stop it any time — the next run carries
 on from the page it reached.
 
+### SimpCity threads — one list for the Mac and the iPhone (`simpcity_threads.py`)
+
+**File ▸ Download ▸ SimpCity Threads…** lists every person's folder that has a thread: its title, the last page
+read and when. Search it; **Get New…** opens the downloader on that folder with the thread filled in; **Add
+Thread…** gives a folder a thread before anything is downloaded; **Remove from List** takes one off (the folder
+and its files aren't touched; Undo puts it back); **Find Threads on the Drive** reads every folder's own download
+record into the list — press it once for the folders downloaded before the list existed.
+
+The list is kept in two places that are merged whenever either is looked at — on the drive
+(`.Photo Browser Metadata/simpcity-threads.json`, which the iPhone app reads and writes too) and on this Mac
+(`~/Library/Application Support/Photo Browser for Mac/SimpCity/threads.json`) — so a thread either app is given
+shows on the other, and the list is still there to look at with the drive unplugged. Whichever side changed a
+thread last wins. It holds addresses, titles, page counts and each folder's Tags line; nothing from a page, no
+login. What was downloaded and what failed stay in each folder's `simpcity/.simpcity.json`, as before.
+
+The iPhone app's downloader now has this window's options as well: Photos only / Videos only, the smallest file
+size, skipping videos already in the person's folder, and the Tags line with Get Tags. Zips and WebM → MP4 are
+still the Mac's alone.
+
 ### Install it as a Mac app
 
 ```sh

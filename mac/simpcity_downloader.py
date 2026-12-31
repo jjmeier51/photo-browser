@@ -54,7 +54,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from PySide6.QtCore import QDateTime, QObject, QSettings, Qt, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QCompleter, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
                                QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
                                QVBoxLayout, QWidget)
 from PySide6.QtWebEngineCore import (QWebEngineDownloadRequest, QWebEnginePage, QWebEngineProfile,  # noqa: E402
@@ -63,6 +63,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 
 import filehosts as fh  # noqa: E402
 import simpcity as sc  # noqa: E402
+import simpcity_threads  # noqa: E402
 
 LANES = 8                 # files being resolved at once (each lane's hidden page); the downloads themselves are
                           # started by the scheduler, per site (simpcity.SiteGates — Dec 21)
@@ -218,8 +219,25 @@ class SimpCityWindow(QMainWindow):
             lane.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
 
         rec = sc.Record.load(self.dest) if self.dest.is_dir() else None
-        self.address = QLineEdit(thread or (rec.last_thread() if rec else "") or "")
+        # The shared list of threads (simpcity_threads.py — on the drive for the iPhone, and on this Mac): what this
+        # folder's record knows joins it, and a thread the iPhone was given for the folder is offered here.
+        self.thread_list = simpcity_threads.default()
+        listed, shared_tags, known = "", None, []
+        try:
+            if rec and rec.threads:
+                self.thread_list.note_record(str(self.person), rec.threads)
+            known = [r.url for r in self.thread_list.for_folder(str(self.person))]
+            listed = self.thread_list.last(str(self.person))
+            shared_tags = self.thread_list.tags(str(self.person))
+        except Exception:  # noqa: BLE001 — the list is a convenience: the window opens without it
+            pass
+        self.address = QLineEdit(thread or (rec.last_thread() if rec else "") or listed or "")
         self.address.setPlaceholderText("https://simpcity.cr/threads/…")
+        if len(known) > 1:                           # a folder with several threads: each is offered as it's typed
+            completer = QCompleter(known, self.address)
+            completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+            completer.setFilterMode(Qt.MatchFlag.MatchContains)
+            self.address.setCompleter(completer)
         self.go_btn = QPushButton("Get Reaction Scores" if scores_only else "Get New" if rec and rec.threads else "Download")
         self.go_btn.setDefault(True)
         self.go_btn.clicked.connect(self.start)
@@ -255,13 +273,15 @@ class SimpCityWindow(QMainWindow):
         except (TypeError, ValueError):
             pass
         self.min_mb.valueChanged.connect(lambda v: self.settings.setValue("min_mb", int(v)))
-        self.tag_edit = QLineEdit(str(self.settings.value(self._tags_key(), "") or ""))
+        self.tag_edit = QLineEdit(shared_tags if shared_tags is not None
+                                  else str(self.settings.value(self._tags_key(), "") or ""))
         self.tag_edit.setPlaceholderText("Tags to put on by the posts' words — e.g. beach, gym, red dress")
         self.tag_edit.setToolTip("Each tag is also the word (or words) looked for, separated by commas. A download "
                                  "gets the tag when its post says the word — in a post with several links, near "
                                  "that link (the text just before it, its own words, a caption after the last one). "
                                  "Remembered for this folder.")
         self.tag_edit.textChanged.connect(lambda t: self.settings.setValue(self._tags_key(), t))
+        self.tag_edit.editingFinished.connect(self._share_tags)      # (the iPhone's Tags line for this folder too)
         login = QPushButton("Log In to SimpCity")
         login.clicked.connect(lambda: self.view.load(QUrl(LOGIN)))
         back = QPushButton("Back")
@@ -362,6 +382,21 @@ class SimpCityWindow(QMainWindow):
     def _tags_key(self) -> str:
         return f"autotags/{self.person}"
 
+    def _share_tags(self) -> None:
+        """The Tags line into the shared list, so the iPhone's downloader offers the same words for this folder."""
+        try:
+            self.thread_list.set_tags(str(self.person), self.tag_edit.text())
+        except Exception:  # noqa: BLE001 — kept in this Mac's settings all the same
+            pass
+
+    def _list_thread(self, base: str, title: str = "", pages: int = 0, read: bool = False) -> None:
+        """This folder's thread into the shared list (simpcity_threads.py): the address when a run starts, its
+        title and the last page read once the pages are in."""
+        try:
+            self.thread_list.note(str(self.person), base, title, pages, read=read)
+        except Exception:  # noqa: BLE001 — the download doesn't depend on the list
+            pass
+
     def start(self) -> None:
         if self.running:
             return
@@ -377,6 +412,8 @@ class SimpCityWindow(QMainWindow):
                                     "https://simpcity.cr/threads/helen-owen-ig-helenowen.64622/")
             return
         self.address.setText(base)
+        self._list_thread(base)
+        self._share_tags()
         self._ask_cookies_again()
         self.running, self.stopping = True, False
         kind = list(KINDS)[self.kinds.currentIndex()]
@@ -724,6 +761,7 @@ class SimpCityWindow(QMainWindow):
         # done, still to do, or kept for later. One cut short carries on from where it stopped (`resume`).
         self.record.note_thread(base, title, read_to, hosts=to_end and (from_start or had_hosts),
                                 resume=read_to if from_start and not to_end else 0)
+        self._list_thread(base, title, read_to, read=True)
         # pixhost galleries: their images join the thread's (dated by the post that linked the gallery).
         to_list_g = self.record.galleries_todo(gals)
         if to_list_g and not self.want_photos:

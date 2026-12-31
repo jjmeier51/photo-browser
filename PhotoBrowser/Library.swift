@@ -3376,7 +3376,10 @@ final class Library {
                 return (old, new)
             }
             if !pairs.isEmpty {
-                Task.detached(priority: .utility) { FolderLinks.moved(pairs, root: root) }
+                Task.detached(priority: .utility) {
+                    FolderLinks.moved(pairs, root: root)
+                    SimpCityThreads.moved(pairs, root: root)        // …and its SimpCity threads (`SimpCityThreads.swift`)
+                }
             }
         }
         var exact: [String: String] = [:]

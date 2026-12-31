@@ -187,6 +187,7 @@ struct FolderView: View {
     @State private var showOF = false
     @State private var showLinkDownload = false
     @State private var showSimpCity = false
+    @State private var showSimpCityThreads = false        // the list of threads shared with the Mac
     @State private var showTikTok = false
     @State private var showVSCO = false
     @State private var showYouTube = false
@@ -1707,6 +1708,9 @@ struct FolderView: View {
                 SimpCityImportView(personFolder: url.lastPathComponent.lowercased() == SimpCity.folderName
                                    ? url.deletingLastPathComponent() : url) { Task { await reload() } }
             }
+            .sheet(isPresented: $showSimpCityThreads, onDismiss: { Task { await reload() } }) {
+                SimpCityThreadsView(here: isRoot ? nil : url)
+            }
             .fullScreenCover(isPresented: $showTikTok, onDismiss: { Task { await reload() } }) {
                 TikTokImportView(targetFolder: url) { Task { await reload() } }
             }
@@ -3183,6 +3187,9 @@ struct FolderView: View {
                             }
                             Button { showSimpCity = true } label: {
                                 Label("Download from SimpCity…", systemImage: "text.bubble")
+                            }
+                            Button { showSimpCityThreads = true } label: {
+                                Label("SimpCity Threads…", systemImage: "list.bullet.rectangle")
                             }
                             Button { showGoogleDrive = true } label: {
                                 Label("Download from Google Drive…", systemImage: "arrow.down.doc")

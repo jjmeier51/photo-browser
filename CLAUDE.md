@@ -619,7 +619,7 @@ count (its reactions bar, not the member's sidebar "Reaction score") into the re
 "Reaction Score" (Photo Browser for Mac) / "Most reactions" (iPhone, `SimpCityScores`); Photo Browser for Mac's right-click ▸
 Get Reaction Scores re-reads a folder's threads for them alone. Page scripts are identical in Swift and
 Python. **Paced from each request's start** (`tiktok.Resolver.pace`, SimpCity `_pages`; limits still back off), dates
-written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. Mac only: **Download: Everything / Photos only / Videos only**
+written through `simpcity.ExifPool`, saves every 60 s — §7.4b-3. First on the Mac (the iPhone since §7.4d-4): **Download: Everything / Photos only / Videos only**
 (left-out kinds noted in `failed`, zips wait with the photos), a **Smallest file** size (`TooSmall`; left out =
 `failed` + `small`, not fetched again while the minimum stays), and videos **already anywhere in the person folder**
 skipped by exact size or by size ±1 % + length ±0.1 s (`FolderVideos`, `add_present`) — §7.4d-3. The minimum is
@@ -631,7 +631,20 @@ them through `simpcity.SiteGates` — each site its own number at once and gap b
 while it pays, halved with a pause on any 429/503 (§7.4d-3). Never speed up the page reading. A page read counts only when it is of the thread asked for (`showing` — the
 browser still showing the home page had made a new folder's first run "Nothing new"). **Its temporary files are cleaned** (Dec 21): a run's end empties its temp folder
 (`empty_dir`); launch sweeps leftover `simpcity-…` folders (`sweep_temp`, `LIVE_TEMP`) and its page cache over 512 MB
-— **SimpCity's only**: never the thumbnails, the records, or other downloaders' caches (the person's word). (`SimpCityService`,
+— **SimpCity's only**: never the thumbnails, the records, or other downloaders' caches (the person's word). **Since Dec 31 (§7.4d-4) the iPhone has the Mac's options too**: Download everything /
+  Photos only / Videos only (`SimpCity.Kinds`), the smallest size, videos already in the person folder
+  (`SimpCity.FolderVideos`), tags by the posts' words + Get Tags (`postsScript` — **identical to the Mac's
+  `POSTS_JS`**; `nearTexts` / `tagsIn` / `downloadedTags`), and a smaller per-site pacer (`SimpCity.SitePacer`); the
+  rules are `SimpCityExtras.swift` ↔ `mac/simpcity.py` — **keep the two in step**; zips and WebM → MP4 stay Mac only.
+  **The threads are one shared list** (`mac/simpcity_threads.py` ↔ `SimpCityThreads.swift`): person folder → thread
+  addresses (title, last page read, when) + the folder's Tags line, in the drive's
+  `.Photo Browser Metadata/simpcity-threads.json` **and** on the Mac (`Application Support/…/SimpCity/threads.json`,
+  merged with the drive's on every look — `Threads.sync`); later `at` wins thread by thread, a removal is a
+  `"gone"` entry; only addresses, titles and page counts — never anything from a page. Mac: File ▸ Download ▸
+  SimpCity Threads… (`simpcity_threads_window.py`); iPhone: download menu ▸ SimpCity Threads…
+  (`SimpCityThreadsView`). Renames carry it on both. `sh mac/tests/simpcity/run.sh` (with `SWIFTC`: the iPhone's
+  two rule files compiled on Linux and run against the Mac's Python). The iPhone's downloader and screens with
+  these changes have never been compiled or run. (`SimpCityService`,
   `SimpCityRecord`, `SimpCityHosts`, `SimpCityImportView`, `mac/simpcity.py`, `mac/filehosts.py`,
   `mac/simpcity_downloader.py`; `docs/feature-notes.md` §7.4d)
 - **Download from a Link (Mac)** — right-click a folder ▸ Download ▸ Download from a Link… (`mac/link_download.py`,

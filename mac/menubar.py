@@ -680,6 +680,9 @@ def install(win, sf) -> None:
     act(dl, "Get Reaction Scores and Tags…", lambda: sf.open_simpcity(sf.simpcity_scores_folder(folder_target()), win,
                                                             scores_only=True), None,
         lambda: folder_target() is not None and sf.simpcity_scores_folder(folder_target()) is not None)
+    act(dl, "SimpCity Threads…", lambda: pane().open_simpcity_threads(), None, None,
+        "Every person's folder and its SimpCity thread — the list kept on the drive (the iPhone app reads and adds "
+        "to the same one) and on this Mac: download from one, add one, or find the folders downloaded before")
     act(dl, "Download Instagram Profile…", lambda: sf.open_social("instagram", folder_target(), win), None,
         folder_target)
     act(dl, "Download Facebook Profile…", lambda: sf.open_social("facebook", folder_target(), win), None,
