@@ -53,6 +53,11 @@ extension VEEditorSession {
             toast = "Put the playhead on a video clip to freeze its frame."
             return
         }
+        // (Like Split: with a clip selected, it is that clip's frame that is frozen.)
+        if let selected = selectedClipID, selected != hit.clip.id {
+            toast = "Move the playhead onto the selected clip to freeze its frame."
+            return
+        }
         let url = store.resolve(source.path, package: document.packageURL)
         let at = hit.clip.sourceTime(atOffset: t - hit.start)
         let name = "\((source.displayName as NSString).deletingPathExtension) freeze"

@@ -18,7 +18,9 @@ import AVFoundation
     var selectedOverlayID: String?
     var useProxies: Bool
     var driveLost = false
-    var toast: String?
+    var toast: String? { didSet { toastStamp &+= 1 } }
+    /// Counts every message posted, so one repeated while it is still up gets its full time again.
+    private(set) var toastStamp = 0
     var error: VEError?
     var importProgress: VEImportProgress?
     var importSkipped: [VEMediaService.ImportSkip] = []
@@ -107,6 +109,17 @@ import AVFoundation
         store.saveSettings(settings)
     }
 
+    /// Videoza: leave without saving — the way out when the drive has gone and isn't coming back. Nothing is
+    /// written (there is nowhere to write it); what was saved last stays as it is on the drive.
+    func abandon() {
+        guard !closed else { return }
+        closed = true
+        playback.shutdown()
+        monitor.stop()
+        lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        lifecycleObservers.removeAll()
+    }
+
     /// Bumped whenever a thumbnail strip lands so the timeline redraws.
     private(set) var thumbsRevision = 0
 
@@ -158,6 +171,9 @@ import AVFoundation
 
     var canSplit: Bool {
         guard let hit = project.mainClip(at: playback.currentTime) else { return false }
+        // Videoza: with a clip selected, Split is for that clip — not for whichever one the playhead is over
+        // (it used to cut the one that wasn't highlighted).
+        if let selected = selectedClipID, selected != hit.clip.id { return false }
         let f = VETimeUtil.frame(project.settings.frameRate)
         let off = playback.currentTime - hit.start
         return off >= f && off <= hit.clip.timelineDuration - f
@@ -731,7 +747,9 @@ import AVFoundation
 
 struct VEImportRequest: Identifiable {
     var insertAtPlayhead: Bool
-    var id: String { insertAtPlayhead ? "playhead" : "end" }
+    /// Videoza: only music and sounds are being asked for.
+    var audioOnly = false
+    var id: String { (insertAtPlayhead ? "playhead" : "end") + (audioOnly ? "-audio" : "") }
 }
 
 struct VEImportProgress {

@@ -90,6 +90,8 @@ final class VETimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
     static let mainRowHeight: CGFloat = 58
     static let tileWidth: CGFloat = 44
     static let handleWidth: CGFloat = 16
+    /// Videoza: the squares on the cuts wait for transitions (see where they are made).
+    static let showsCutHandles = false
     static let snapDistance: CGFloat = 8
     static let snapRelease: CGFloat = 16
 
@@ -217,9 +219,11 @@ final class VETimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
         if let l = lifting, let v = clipViews[l.id] { contentView.bringSubviewToFront(v) }
 
         // Cut handles between main clips (the white square transition handle, TL-1).
+        // Videoza: not drawn until there are transitions to open. A square sat over the selected clip's trim
+        // handle and could take the touch meant for it, and tapping one only said transitions don't exist.
         cutViews.forEach { $0.removeFromSuperview() }
         cutViews.removeAll()
-        if model.clips.count > 1 {
+        if Self.showsCutHandles, model.clips.count > 1 {
             for i in 1..<model.clips.count {
                 let b = UIButton(type: .custom)
                 b.backgroundColor = .white
@@ -596,6 +600,9 @@ final class VEClipView: UIView {
     func handle(at p: CGPoint) -> VETrimSide? {
         guard isSelected else { return nil }
         let w = VETimelineView.handleWidth + 8
+        // Videoza: a clip too narrow for two grab zones is split down the middle (it could only be trimmed
+        // from its left).
+        if bounds.width < 2 * w { return p.x < bounds.midX ? .left : .right }
         if p.x <= w { return .left }
         if p.x >= bounds.width - w { return .right }
         return nil

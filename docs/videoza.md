@@ -219,7 +219,7 @@ Photo Browser; calling their synchronous functions from a nonisolated context is
 On Linux, with the Swift 6.2 toolchain and the app's own compiler flags (Swift 5 mode, default main-actor
 isolation, member import visibility):
 
-- **`Videoza/tests/model/run.sh` — 72 checks, all passing.** The engine's model with Videoza's additions, the
+- **`Videoza/tests/model/run.sh` — 77 checks, all passing.** The engine's model with Videoza's additions, the
   notes and the hand-off format are compiled from the app's own source files and run: a project with every effect
   and overlays survives save → load byte for byte; a document without Videoza's keys opens; sparse and
   future-shaped effects keep their values; the result's tags are the used sources' union; a clip removed takes its
@@ -251,12 +251,26 @@ isolation, member import visibility):
   looks for the remembered drive off the main actor (`VZWorkspace.ready`).
 
 - **A usability audit of every screen, from the code** (Dec 31; part of the interface research,
-  [`videoza-ux-research.md`](videoza-ux-research.md)) listed fifteen likely functional slips. Five were put right
-  the same day: with a panel open a tap on the timeline or the text strip no longer changes what is selected
-  (the panel went on working on nothing, or on another clip); one-tap actions inside a panel — Rotate, Mirror, Fit,
-  Fill, a crop, Mute, a move on the canvas — join the panel's undo step instead of ending it, so ✕ takes them back;
-  Text / Caption followed by ✕ leaves no text behind; a Save button that has done its job can't be pressed again.
-  The other ten are open and listed there.
+  [`videoza-ux-research.md`](videoza-ux-research.md)) listed fifteen likely functional slips and a handful of
+  smaller ones. **All were put right the same day** (none tried on a device):
+  - with a panel open a tap on the timeline or the text strip no longer changes what is selected; one-tap
+    actions inside a panel (Rotate, Mirror, Fit, Fill, a crop, Mute, a move on the canvas) join the panel's undo
+    step, so ✕ takes them back; Text / Caption followed by ✕ leaves no text behind;
+  - the drive-disconnected sheet has **Close Without Saving…** (`VEEditorSession.abandon`); the opening screen
+    has **Cancel** (the half-made project is removed); closing shows "Saving…"; a project made by this launch
+    and closed empty is removed (`VZEditorHost.closed`);
+  - **Add Music or a Sound** opens the picker for audio only (`VEImportRequest.audioOnly`) and a sound's tile
+    shows its name; what was ticked on the Drive tab is kept when Files or Photos adds more;
+  - a Save button that has done its job can't be pressed again; the export screen remakes only its two times
+    each tick (the cancel question no longer sits in a view rebuilt twice a second); 50 / 60 fps is dropped to
+    30 when 4K is chosen on an iPhone that can't offer it;
+  - sideways, full screen works; the speed slider's 1x is its centre (each half has its own scale); the cut
+    squares are not drawn until transitions exist (`VETimelineView.showsCutHandles`); a very narrow clip can be
+    trimmed from both ends;
+  - **Split and Freeze act on the selected clip** when there is one (Split is greyed, Freeze says so, when the
+    playhead isn't on it); Text, Caption and Stickers need a video first; the Stickers menu is greyed in a
+    read-only project; texts and stickers are laid on rows of the strip so that none on a row overlap in time
+    (`VZOverlay.rows`); a message repeated while it is up gets its full time again.
 
 ## 9. What has never been run — and where trouble is likeliest
 

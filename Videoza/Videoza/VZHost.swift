@@ -26,12 +26,15 @@ struct VZEditorHost: View {
     @State private var problem: String?
     @State private var corruptPackage: URL?
     @State private var progress = VEOpenProgress(fraction: 0.02, label: "Getting ready…")
+    /// This launch made the project (New Project, or videos sent over) — so if it is left with nothing in
+    /// it, it is taken away again rather than kept as an empty tile on Home.
+    @State private var madeHere = false
     private let workspace = VZWorkspace.shared
 
     var body: some View {
         Group {
             if let session {
-                VEEditorView(session: session, onClose: { dismiss() }, onShowInBrowser: nil)
+                VEEditorView(session: session, onClose: { closed(session) }, onShowInBrowser: nil)
             } else {
                 ZStack {
                     VZTheme.background.ignoresSafeArea()
@@ -40,7 +43,12 @@ struct VZEditorHost: View {
                     } else if let problem {
                         failure("Couldn't open these videos", problem)
                     } else {
-                        VEOpenProgressView(progress: progress)
+                        VStack(spacing: 6) {
+                            VEOpenProgressView(progress: progress)
+                            // A long copy needn't be sat through: leaving stops it (the work is this view's
+                            // task, cancelled when the view goes) and clears up what it had made.
+                            Button("Cancel") { dismiss() }.buttonStyle(.bordered)
+                        }
                     }
                 }
                 .preferredColorScheme(.dark)
@@ -69,7 +77,10 @@ struct VZEditorHost: View {
     private func resolve() async {
         guard session == nil, error == nil, problem == nil else { return }
         // (At launch the remembered drive is still being looked for: wait, or the project lands on the iPhone.)
-        while !workspace.ready { try? await Task.sleep(nanoseconds: 50_000_000) }
+        while !workspace.ready {
+            if Task.isCancelled { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
         let store = workspace.store
         do { try await Task.detached { try store.ensureLayout() }.value } catch {
             self.error = store.isReadOnly ? .readOnlyVolume : .driveUnavailable
@@ -79,6 +90,20 @@ struct VZEditorHost: View {
         case .open(let pkg): await open(pkg)
         case .new(let items): await create(named: VENames.defaultProjectName(), items: items, store: store)
         case .handoff(let id): await receive(id, store: store)
+        }
+    }
+
+    /// The editor has closed. A project this launch made and that holds nothing — New Project, then the picker
+    /// cancelled — is removed, so Home doesn't fill with empty tiles.
+    private func closed(_ s: VEEditorSession) {
+        let p = s.project
+        let empty = p.media.isEmpty && p.tracks.main.isEmpty && p.tracks.vzOverlays.isEmpty && p.tracks.audio.allSatisfy(\.isEmpty)
+        guard madeHere, empty else { dismiss(); return }
+        let pkg = s.document.packageURL
+        let store = s.store
+        Task {
+            await Task.detached(priority: .utility) { try? VEProjectCatalog.delete(pkg, store: store) }.value
+            dismiss()
         }
     }
 
@@ -146,10 +171,19 @@ struct VZEditorHost: View {
         do {
             let doc = try await VEDocument.create(name: name, settings: ps, store: store)
             let s = VEEditorSession(document: doc, store: store, settings: settings)
+            madeHere = true
             if !items.isEmpty {
                 report(0.3, "Bringing the videos in…")
                 await s.importAndWait(items, insertAtPlayhead: false) { f, name in
                     report(0.3 + 0.62 * f, "Bringing the videos in…", name.isEmpty ? nil : name)
+                }
+                // Cancelled part-way: the half-made project goes, with the copies it had taken. (The videos
+                // themselves, and what Photo Browser sent, are untouched — it can be opened again.)
+                if Task.isCancelled {
+                    s.abandon()
+                    let pkg = doc.packageURL
+                    await Task.detached(priority: .utility) { try? VEProjectCatalog.delete(pkg, store: store) }.value
+                    return nil
                 }
             } else {
                 s.showImport = VEImportRequest(insertAtPlayhead: false)

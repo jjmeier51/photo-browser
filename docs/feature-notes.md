@@ -9822,7 +9822,7 @@ how a frame is drawn, the rules for changing it, what was run and what never has
 - **Sending is reading**: no code path on either side writes to a video that is sent. Same drive folder in both apps
   (a marker file proves it) → the videos are named, not copied; otherwise Photo Browser asks before copying into
   the app group's folder.
-- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 72 checks) and this
+- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 77 checks) and this
   app's file work for the hand-over against real folders (`sh Videoza/tests/handoff/run.sh`, 31 checks — sources
   checked untouched). **Never run:** the app itself, in Xcode or on an iPhone.
 
@@ -9844,6 +9844,6 @@ background"; noses, lips and eyes bigger or smaller; ankles, arms and necks skin
   thirteen small jobs (44-pt touch areas, a rename table for colliding names, spoken labels…), four rebuilds
   (group the clip row's twenty tools to about nine; let the preview take the spare height and panels scroll; one
   way to end every panel with a per-slider reset and a before/after; music, text and effects drawn on the timeline),
-  then glass, motion, tips and accessibility. Five of its fifteen functional slips were fixed straight away
-  (`docs/videoza.md` §8); nothing else in it has been built.
+  then glass, motion, tips and accessibility. **All fifteen of its functional slips, and the smaller ones, were
+  fixed the same day** (`docs/videoza.md` §8 lists them); the look-and-feel steps have not been built.
 

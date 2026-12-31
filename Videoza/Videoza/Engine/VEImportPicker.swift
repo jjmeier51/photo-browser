@@ -15,6 +15,9 @@ struct VEImportPicker: View {
 
     let session: VEEditorSession
     let mode: Mode
+    /// Videoza: opened from Sound ▸ Add Music or a Sound — only audio files are offered (a video picked there
+    /// by mistake used to land on the timeline), and there is no Photos tab.
+    var audioOnly = false
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
     @State private var selected: [URL] = []
@@ -24,21 +27,30 @@ struct VEImportPicker: View {
 
     private var isRelink: Bool { if case .relink = mode { return true }; return false }
     private var relinkKind: VEMediaKind? { if case .relink(_, let k) = mode { return k }; return nil }
+    /// What kind of file is wanted, if only one is.
+    private var wantedKind: VEMediaKind? { relinkKind ?? (audioOnly ? .audio : nil) }
+    /// What a system picker brought back, with what was already ticked on the Drive tab before it (those
+    /// used to be dropped: the Files and Photos tabs confirmed with their own items only).
+    private func withTicked(_ urls: [URL]) -> [URL] {
+        guard !isRelink else { return urls }
+        return selected + urls.filter { !selected.contains($0) }
+    }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("Source", selection: $tab) {
-                    Text("Drive").tag(0); Text("Files").tag(1); Text("Photos").tag(2)
+                    Text("Drive").tag(0); Text("Files").tag(1)
+                    if !audioOnly { Text("Photos").tag(2) }
                 }
                 .pickerStyle(.segmented).padding()
                 switch tab {
-                case 0: VEDriveBrowser(root: session.store.driveRoot, store: session.store, selected: $selected, singleSelect: isRelink, kindFilter: relinkKind)
+                case 0: VEDriveBrowser(root: session.store.driveRoot, store: session.store, selected: $selected, singleSelect: isRelink, kindFilter: wantedKind)
                 case 1: filesTab
                 default: photosTab
                 }
             }
-            .navigationTitle(isRelink ? "Relink Media" : "Add Media")
+            .navigationTitle(isRelink ? "Relink Media" : (audioOnly ? "Add Music or a Sound" : "Add Media"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -48,7 +60,7 @@ struct VEImportPicker: View {
                 }
             }
             .sheet(isPresented: $showFiles) {
-                VEDocumentPicker(types: pickerTypes, multiple: !isRelink) { urls in confirm(urls) }
+                VEDocumentPicker(types: pickerTypes, multiple: !isRelink) { urls in confirm(withTicked(urls)) }
             }
             .sheet(isPresented: $showPhotos) {
                 VEPhotosPicker(single: isRelink, imagesOnly: relinkKind == .image, videosOnly: relinkKind == .video) { providers in
@@ -69,7 +81,7 @@ struct VEImportPicker: View {
     }
 
     private var pickerTypes: [UTType] {
-        switch relinkKind {
+        switch wantedKind {
         case .image?: return [.image]
         case .video?, .gif?: return [.movie, .video]
         case .audio?: return [.audio]
@@ -81,7 +93,8 @@ struct VEImportPicker: View {
         VStack(spacing: 14) {
             Spacer()
             Image(systemName: "folder").font(.system(size: 44)).foregroundStyle(.secondary)
-            Text("Pick videos, photos or audio from Files. Items already on this drive are referenced in place; anything else is copied into the project.")
+            Text(audioOnly ? "Pick music or a sound from Files. A file already on this drive is used where it is; anything else is copied into the project."
+                 : "Pick videos, photos or audio from Files. Items already on this drive are referenced in place; anything else is copied into the project.")
                 .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 32)
             Button("Choose from Files…") { showFiles = true }.buttonStyle(.borderedProminent)
             Spacer()
@@ -125,7 +138,7 @@ struct VEImportPicker: View {
                 preparing = (i + 1, providers.count)
             }
             preparing = nil
-            confirm(staged)
+            confirm(withTicked(staged))
         }
     }
 
@@ -282,6 +295,15 @@ struct VEDriveFolderList: View {
             }
             if e.kind == .video {
                 VStack { Spacer(); HStack { Image(systemName: "video.fill").font(.caption2).padding(4); Spacer() } }
+            }
+            if e.kind == .audio {
+                // A sound has no picture: its name is what tells it from the next one.
+                VStack {
+                    Spacer()
+                    Text(e.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity).padding(.horizontal, 4).padding(.bottom, 5)
+                }
+                .foregroundStyle(.white)
             }
         }
     }

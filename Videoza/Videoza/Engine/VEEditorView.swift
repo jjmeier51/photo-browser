@@ -30,7 +30,11 @@ struct VEEditorView: View {
             GeometryReader { geo in
                 let landscape = geo.size.width > geo.size.height && geo.size.width > 700
                 Group {
-                    if landscape {
+                    if landscape && fullScreen {
+                        // Videoza: sideways, full screen is the picture and its transport row alone (the
+                        // button used to do nothing in this layout).
+                        VStack(spacing: 0) { preview; transport }
+                    } else if landscape {
                         HStack(spacing: 0) {
                             VStack(spacing: 0) { preview; transport }
                                 .frame(width: geo.size.width * 0.55)
@@ -81,7 +85,7 @@ struct VEEditorView: View {
         .preferredColorScheme(.dark)
         .onAppear { session.start() }
         .sheet(item: $session.showImport) { req in
-            VEImportPicker(session: session, mode: .add(insertAtPlayhead: req.insertAtPlayhead))
+            VEImportPicker(session: session, mode: .add(insertAtPlayhead: req.insertAtPlayhead), audioOnly: req.audioOnly)
         }
         .sheet(isPresented: $showExport) { VEExportSheet(session: session) { _ in showExport = false } }
         .sheet(isPresented: $showAudio) { VZAudioSheet(session: session) }
@@ -92,8 +96,13 @@ struct VEEditorView: View {
             VEImportPicker(session: session, mode: .relink(sourceID: src.id, kind: src.kind))
         }
         .sheet(isPresented: $session.driveLost) {
-            VEDriveLostSheet(lastSaved: doc.lastSavedAt)
-                .interactiveDismissDisabled(true)
+            VEDriveLostSheet(lastSaved: doc.lastSavedAt) {
+                // Leave without the drive: nothing can be saved, so nothing is tried.
+                session.abandon()
+                session.driveLost = false
+                onClose?()
+            }
+            .interactiveDismissDisabled(true)
         }
         .alert("Rename Project", isPresented: $showRename) {
             TextField("Name", text: $renameDraft)
@@ -107,6 +116,16 @@ struct VEEditorView: View {
         }
         .overlay(alignment: .bottom) { toastView }
         .overlay { importOverlay }
+        .overlay {
+            // Saving and drawing the cover can take a moment on a drive: say so (a greyed Close looked like a hang).
+            if closing {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Saving…").font(.footnote)
+                }
+                .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
     }
 
     // MARK: Preview
@@ -266,6 +285,15 @@ struct VEEditorView: View {
         tool = t
     }
 
+    /// Text or a caption at the playhead, with its panel open. Not on an empty project: there is nothing for
+    /// it to sit on, and nothing would be drawn.
+    private func addWords(caption: Bool) {
+        guard project.duration > 0 else { session.toast = "Add a video first."; return }
+        session.beginTool(caption ? "Add caption" : "Add text")
+        if caption { session.addText("Caption", snap: true) } else { session.addText() }
+        tool = .vz(.overlay)
+    }
+
     /// Nothing selected: the project's tools, in CapCut's order.
     private var topToolBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -276,14 +304,15 @@ struct VEEditorView: View {
                 }
                 toolButton("Sound", "music.note") { showAudio = true }
                 // (The panel's undo step is opened first, so the new text is part of it: ✕ takes it away again.)
-                toolButton("Text", "textformat") { session.beginTool("Add text"); session.addText(); tool = .vz(.overlay) }
-                toolButton("Caption", "captions.bubble") { session.beginTool("Add caption"); session.addText("Caption", snap: true); tool = .vz(.overlay) }
+                toolButton("Text", "textformat") { addWords(caption: false) }
+                toolButton("Caption", "captions.bubble") { addWords(caption: true) }
                 Menu {
                     // (Each a tick later: a sheet presented straight from a menu's button can be swallowed.)
                     Button { DispatchQueue.main.async { stickerSheet = .pack } } label: { Label("Stickers, Sayings and Logos", systemImage: "face.smiling") }
                     Button { DispatchQueue.main.async { stickerSheet = .cheeky } } label: { Label("Cheeky Pack", systemImage: "heart") }
                     Button { DispatchQueue.main.async { stickerSheet = .maker } } label: { Label("Make a Sticker…", systemImage: "wand.and.stars") }
                 } label: { toolLabel("Stickers", "face.smiling") }
+                .disabled(doc.readOnly || project.duration <= 0)
                 toolButton("Filters", "camera.filters") { onClip(.filter) }
                 toolButton("Adjust", "slider.horizontal.3") { onClip(.vz(.adjust)) }
                 toolButton("Retouch", "sparkles") { onClip(.vz(.face)) }
@@ -380,7 +409,11 @@ struct VEEditorView: View {
                     .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                     .padding(.bottom, 90).padding(.horizontal)
                     .transition(.opacity)
-                    .task { try? await Task.sleep(nanoseconds: 4_000_000_000); if session.toast == t { session.toast = nil } }
+                    // (Keyed on the message count: the same words posted again get their full four seconds.)
+                    .task(id: session.toastStamp) {
+                        try? await Task.sleep(nanoseconds: 4_000_000_000)
+                        if !Task.isCancelled, session.toast == t { session.toast = nil }
+                    }
             }
         }
         .animation(.easeInOut, value: session.toast)
@@ -450,12 +483,15 @@ struct VEToolSheet: View {
         }
     }
 
-    /// Log slider 0.1x–100x (SPD-1 range) with 1x in the middle; snaps to 1x within ±4 %.
+    /// Slider 0.1x–100x (SPD-1 range) with 1x in the middle; snaps to 1x within ±4 %.
+    /// Videoza: the two halves have their own scales — the left half runs 0.1x…1x, the right 1x…100x — so
+    /// normal speed sits at the centre, as the label says. (One logarithmic run put it a third of the way
+    /// along and gave slow motion only that third.)
     private var speedBinding: Binding<Double> {
         Binding<Double>(
-            get: { log10(speed) },
+            get: { speed <= 1 ? 1 + log10(max(0.1, speed)) : 1 + log10(min(100, speed)) / 2 },
             set: { (v: Double) in
-                var s: Double = pow(10.0, v)
+                var s: Double = v <= 1 ? pow(10.0, v - 1) : pow(10.0, (v - 1) * 2)
                 if abs(s - 1) < 0.04 { s = 1 }
                 speed = (s * 100).rounded() / 100
                 session.setSpeed(speed, keepPitch: keepPitch, commit: false)
@@ -482,8 +518,8 @@ struct VEToolSheet: View {
             VStack(spacing: 4) {
                 HStack {
                     Text(String(format: "%.2fx", speed)).font(.caption.monospacedDigit()).frame(width: 56)
-                    // Log slider 0.1x–100x (SPD-1 range), 1x in the middle.
-                    Slider(value: speedBinding, in: -1.0...2.0)
+                    // 0.1x–100x (SPD-1 range), 1x in the middle (see `speedBinding`).
+                    Slider(value: speedBinding, in: 0.0...2.0)
                     Toggle("Keep pitch", isOn: $keepPitch).labelsHidden()
                         .onChange(of: keepPitch) { _, v in session.setSpeed(speed, keepPitch: v, commit: false) }
                 }
@@ -712,6 +748,10 @@ struct VECanvasToolRow: View {
 /// STO-6: blocking sheet while the drive is gone; dismisses itself on reconnect.
 struct VEDriveLostSheet: View {
     var lastSaved: Date?
+    /// Videoza: leave the project as it was last saved (the sheet used to have no way out at all — with the
+    /// drive gone for good, the only exit was to force-quit the app).
+    var onLeave: () -> Void = {}
+    @State private var confirmLeave = false
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "externaldrive.badge.xmark").font(.system(size: 48)).foregroundStyle(.secondary)
@@ -724,9 +764,20 @@ struct VEDriveLostSheet: View {
                 Text("Not saved yet").font(.footnote).foregroundStyle(.secondary)
             }
             ProgressView()
+            Button("Close Without Saving…", role: .destructive) { confirmLeave = true }
+                .buttonStyle(.bordered)
+                .padding(.top, 4)
         }
         .padding(32)
         .presentationDetents([.medium])
+        .confirmationDialog("Close without saving?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Close Without Saving", role: .destructive) { onLeave() }
+            Button("Keep Waiting", role: .cancel) {}
+        } message: {
+            Text(lastSaved == nil
+                 ? "Nothing of this project has been saved yet. Closing now loses it."
+                 : "The project stays as it was last saved. Anything done since then is lost.")
+        }
     }
 }
 

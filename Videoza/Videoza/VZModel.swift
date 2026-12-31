@@ -421,6 +421,28 @@ nonisolated struct VZOverlay: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    /// Which row of the strip under the timeline each overlay sits on, so that no two on the same row are on
+    /// screen at once: taken in order of start, each goes on the first row that is free by then. With more
+    /// overlapping at one moment than there are rows, the extra ones share the last row (and may cover one
+    /// another there — the alternative is a strip that pushes the timeline off the screen).
+    static func rows(_ overlays: [VZOverlay], most: Int = 4) -> [String: Int] {
+        var ends: [VETime] = []
+        var out: [String: Int] = [:]
+        for o in overlays.sorted(by: { $0.start != $1.start ? $0.start < $1.start : $0.id < $1.id }) {
+            if let free = ends.firstIndex(where: { $0 <= o.start }) {
+                ends[free] = o.end
+                out[o.id] = free
+            } else if ends.count < max(1, most) {
+                ends.append(o.end)
+                out[o.id] = ends.count - 1
+            } else {
+                out[o.id] = ends.count - 1
+                ends[ends.count - 1] = max(ends[ends.count - 1], o.end)
+            }
+        }
+        return out
+    }
+
     /// Opacity at `t` (composition time, microseconds): its own, shaped by the way it arrives and leaves.
     func opacity(at t: VETime) -> Double {
         guard t >= start, t < end else { return 0 }

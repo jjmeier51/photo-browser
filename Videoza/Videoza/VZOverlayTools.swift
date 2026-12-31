@@ -180,11 +180,15 @@ struct VZOverlayLane: View {
     var body: some View {
         let overlays = session.overlays
         let total = max(1, Double(session.project.duration))
+        // Each on a row where nothing else is on screen at the same time (a fourth used to share the
+        // first one's row whether or not they overlapped).
+        let rows = VZOverlay.rows(overlays)
+        let rowCount = (rows.values.max() ?? 0) + 1
         if !overlays.isEmpty {
             GeometryReader { geo in
                 let w = geo.size.width - 16
                 ZStack(alignment: .topLeading) {
-                    ForEach(Array(overlays.enumerated()), id: \.element.id) { i, o in
+                    ForEach(overlays) { o in
                         let x = 8 + w * CGFloat(Double(o.start) / total)
                         let len = max(14, w * CGFloat(Double(min(o.duration, session.project.duration - o.start)) / total))
                         let on = o.id == session.selectedOverlayID
@@ -206,13 +210,13 @@ struct VZOverlayLane: View {
                             .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.white, lineWidth: on ? 1.5 : 0))
                         }
                         .buttonStyle(.plain)
-                        .offset(x: x, y: CGFloat(i % 3) * 20 + 3)
+                        .offset(x: x, y: CGFloat(rows[o.id] ?? 0) * 20 + 3)
                     }
                     Rectangle().fill(Color.white).frame(width: 1.5)
                         .offset(x: 8 + w * CGFloat(Double(session.playback.currentTime) / total))
                 }
             }
-            .frame(height: CGFloat(min(3, overlays.count)) * 20 + 6)
+            .frame(height: CGFloat(rowCount) * 20 + 6)
             .background(Color(white: 0.06))
             .foregroundStyle(.white)
         }
@@ -295,7 +299,7 @@ struct VZAudioSheet: View {
                     }
                     Button {
                         dismiss()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { session.showImport = VEImportRequest(insertAtPlayhead: true) }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { session.showImport = VEImportRequest(insertAtPlayhead: true, audioOnly: true) }
                     } label: { Label("Add Music or a Sound…", systemImage: "plus") }
                 } header: { Text("Music and sounds") } footer: {
                     Text("Pick an audio file from the drive or Files; it starts at the playhead. Sound that runs past the end of the video isn't exported.")

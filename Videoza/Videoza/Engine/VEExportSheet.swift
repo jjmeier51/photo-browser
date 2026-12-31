@@ -160,7 +160,12 @@ struct VEExportSheet: View {
                 }
             }
             .onAppear { if !loaded { loaded = true; restoreDefaults(); refreshPreflight() } }
-            .onChange(of: resolution) { _, _ in refreshPreflight() }
+            .onChange(of: resolution) { _, _ in
+                // Videoza: 50 and 60 fps aren't offered at 4K on smaller iPhones — a 60 chosen before the
+                // resolution was raised mustn't stay selected behind a picker that no longer lists it.
+                if resolution == .p2160, frameRate > 30, !is4K60Allowed { frameRate = 30 }
+                refreshPreflight()
+            }
             .onChange(of: frameRate) { _, _ in refreshPreflight() }
             .onChange(of: quality) { _, _ in refreshPreflight() }
             .onChange(of: customMbps) { _, _ in refreshPreflight() }
@@ -292,6 +297,9 @@ struct VEExportProgressView: View {
                 if let r = job.remaining { Text("About \(format(r)) left") }
             }
             .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            // Videoza: only the two times are remade on each tick. The whole column used to be — and the
+            // "cancel?" question hangs off the Cancel button in it, so it could flicker or close by itself.
+            .id(tick)
             Text("Keep the app open while exporting").font(.caption).foregroundStyle(.secondary)
             Button("Cancel", role: .destructive) {
                 if job.fraction > 0.1 { confirmCancel = true } else { job.cancel() }
@@ -302,7 +310,6 @@ struct VEExportProgressView: View {
                 Button("Keep Exporting", role: .cancel) {}
             }
         }
-        .id(tick)   // refresh elapsed/remaining
     }
 
     /// The video is made and kept in Videoza's Exports; from here it goes where the person says.

@@ -169,6 +169,25 @@ nonisolated func check(_ ok: Bool, _ what: String) {
         var short = VZOverlay(kind: .text); short.start = 0; short.duration = 300_000
         check(short.opacity(at: 150_000) > 0.99, "a short overlay still reaches full strength")
 
+        // --- rows of the strip under the timeline ---
+        func strip(_ id: String, _ from: Int, _ to: Int) -> VZOverlay {
+            var o = VZOverlay(kind: .text); o.id = id; o.start = VETime(from) * VETimeUtil.second; o.duration = VETime(to - from) * VETimeUtil.second
+            return o
+        }
+        var placed = VZOverlay.rows([strip("a", 0, 3), strip("b", 3, 6), strip("c", 6, 9), strip("d", 9, 12)])
+        check(Set(placed.values) == [0], "overlays one after another share one row")
+        placed = VZOverlay.rows([strip("a", 0, 5), strip("b", 1, 4), strip("c", 2, 3), strip("d", 6, 8)])
+        check(placed["a"] == 0 && placed["b"] == 1 && placed["c"] == 2 && placed["d"] == 0, "overlapping ones get rows of their own; a later one reuses a free row")
+        let many = (0..<7).map { strip("o\($0)", 0, 5) }
+        placed = VZOverlay.rows(many)
+        check(placed.count == 7 && (placed.values.max() ?? 9) == 3, "never more than four rows, however many overlap")
+        let busy = [strip("a", 0, 4), strip("b", 2, 6), strip("c", 4, 8), strip("d", 5, 9), strip("e", 8, 10)]
+        placed = VZOverlay.rows(busy)
+        var clash = false
+        for x in busy { for y in busy where x.id < y.id && placed[x.id] == placed[y.id] && x.start < y.end && y.start < x.end { clash = true } }
+        check(!clash, "no two on a row are on screen at once (while rows last)")
+        check(VZOverlay.rows([]).isEmpty, "no overlays, no rows")
+
         // --- the hand-off, as files ---
         let item = VideozaLink.Item(name: "a.mov", rel: "People/Ana/a.mov", file: nil, size: 123, created: Date(timeIntervalSince1970: 1_700_000_000),
                                     modified: Date(timeIntervalSince1970: 1_700_000_100), tags: ["beach", "Ana"])
