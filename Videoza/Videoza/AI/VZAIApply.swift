@@ -35,9 +35,12 @@ extension VEEditorSession {
 
     /// Copies `job`'s result into the project and returns it as media. nil when it couldn't be.
     private func aiImport(_ job: VZAIJob) async -> VEMediaSource? {
-        guard let file = VZAIDirector.shared.resultURL(of: job), FileManager.default.fileExists(atPath: file.path) else { return nil }
         let package = document.packageURL
         let store = self.store
+        // (Put on the timeline before, in this project: the copy made then is used again — not a second one.)
+        if let have = project.media.first(where: { $0.extra["aiJob"] == .string(job.id) }),
+           FileManager.default.fileExists(atPath: store.resolve(have.path, package: package).path) { return have }
+        guard let file = VZAIDirector.shared.resultURL(of: job), FileManager.default.fileExists(atPath: file.path) else { return nil }
         let words = String(job.title.prefix(40))
         let copied: URL? = await Task.detached(priority: .userInitiated) {
             let dir = VEDriveLayout.media(package)
@@ -49,7 +52,9 @@ extension VEEditorSession {
         }.value
         guard let copied else { return nil }
         let result = await VEMediaService.shared.importFiles([copied], into: package, existing: project.media, store: store) { _, _ in }
-        return result.sources.first
+        guard var source = result.sources.first else { return nil }
+        source.extra["aiJob"] = .string(job.id)
+        return source
     }
 
     /// Puts `job`'s result on the timeline. Returns what went wrong, in words; nil when it is done.

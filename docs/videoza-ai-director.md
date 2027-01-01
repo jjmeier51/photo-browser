@@ -164,6 +164,14 @@ window.
 | unknown | it left, and no trustworthy answer came (timeout, connection lost, 500, a gateway's 502–504) | **never sent again by itself.** Astria is looked through for it (by its words and its seed); the row offers *Look again* and *Send again* — the second with the same key, which Astria answers with the request it already has |
 
 - A job found after a relaunch with `sendStarted` set and no id is treated as *unknown*, not resent.
+- **Nothing is started, and no transfer's news acted on, until the launch's look at what iOS still has in hand
+  is finished** (`reconcile`, `ready`): early news is kept in order. An upload's finish counts only for the
+  upload the file is *now* waiting on (a token from its id, in the task's description) — so a file that was
+  started again can't be taken for arrived when its first attempt lands.
+- **Try again** is offered only for a job whose files were gathered (`staged`) and that never reached Astria: it
+  is the same job with the same key. A job that failed while its files were being gathered has nothing to send
+  and is started afresh from Create. **Generate again** and **Send again** are new or possibly-new charges and
+  ask first, everywhere.
 - A second tap on Generate within a few seconds is not a second job.
 - Asking before sending is on by default (Settings, Advanced), and is **always** asked when one press would be
   several generations (a long stretch in pieces), with the count.
@@ -176,8 +184,11 @@ window.
 
 - **The original is what is cut from — never a proxy.** `VZAIMedia.extract` reads the project's source file.
 - A whole video in standard range is sent **as it is** (no decode, no encode). A *stretch* is cut on the exact
-  frames and encoded once at the system's highest quality at the video's own size — Advanced offers "Untouched
-  data" instead, which is not re-encoded but can begin up to a key frame early.
+  frames and encoded once at the system's highest quality, the right way up, at a size said outright (the
+  video's own, or Advanced ▸ *Largest size sent*) — not with one of the size-named presets, which fit an upright
+  phone video into a landscape box. Advanced offers "Untouched data" instead, which is not re-encoded but can
+  begin up to a key frame early. Astria takes 100 MB a file: a stretch over that is stopped before anything is
+  sent, with what to change.
 - **HDR is sent as standard range**, and the screen says so: the models are standard range and return standard
   range. On an HDR timeline the result is shown at ordinary brightness (`VZHDR`), and Apply says so.
 - **The sound stays on the phone** unless "Send the clip's sound too" is turned on. "Keep original sound" (the
@@ -235,12 +246,15 @@ On Linux, Swift 6.2, the app's own compiler flags, **no network**:
   written answers — accepted, 422, offline, timeout, connection lost, 504, 500, 429, a success that names no
   prompt, no key — and that the key is never in an address; finding a lost request by words and seed; the gate;
   the store across a "relaunch", with a damaged entry, and with its file deleted; cost memory.
-- `sh Videoza/tests/model/run.sh` — **222 checks**, 38 of them AI Director's: replacing a stretch (pieces, fades,
+- `sh Videoza/tests/model/run.sh` — **227 checks**, 43 of them AI Director's: replacing a stretch (pieces, fades,
   transition, looks, linked sound), other lengths fitted and not, all four sound modes, a whole clip, a clip at
   speed, a clip trimmed since, four refusals, insert, B-roll, swap, revert, a long edit's three pieces, and a
   project with AI clips saved and read back.
-- Every Swift file parses. Two independent read-throughs of the iPhone-only code were made; their findings are
-  listed in `docs/feature-notes.md` §15.6.
+- Every Swift file parses. Two independent read-throughs of the iPhone-only code were made (one of the engine,
+  one of the screens). Neither found a compile error; between them they found some thirty faults of behaviour,
+  all fixed — listed in `docs/feature-notes.md` §15.6. The three that mattered most were about money: a "Try
+  again" that could have sent a request without its reference files; a race after a relaunch that could have
+  named a file whose upload hadn't finished; and two one-tap paid actions that didn't ask.
 
 **Not run, because it can't be here:** anything with AVFoundation, URLSession background transfers, the Keychain,
 SwiftUI, or Astria itself.

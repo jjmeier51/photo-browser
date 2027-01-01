@@ -14,7 +14,7 @@ import UIKit
 /// - **as it is** — the file's own data, not decoded or encoded (`AVAssetExportPresetPassthrough`) — when the
 ///   whole video is wanted, it is standard range, and it is within the size the person allows;
 /// - **cut exactly** — decoded and encoded once at the highest quality the system offers, at the video's own
-///   size — when only part of the video is wanted. (A stretch taken *without* re-encoding begins at the key
+///   size, the right way up — when only part of the video is wanted. (A stretch taken *without* re-encoding begins at the key
 ///   frame before the cut, up to a second or two early, with a note in the file saying where to start; not
 ///   every server honours that note, and an edit that begins on the wrong frame cannot be laid back over the
 ///   original. The person can ask for untouched data instead — `Cut.untouched`.)
@@ -112,21 +112,38 @@ nonisolated enum VZAIMedia {
         let isWhole = start < 0.02 && abs((from + length).seconds - whole.seconds) < 0.05
         let tooLarge = maxSide.map { source.longSide > $0 } ?? false
         let asItIs = !source.hdr && !tooLarge && (isWhole || cut == .untouched)
-        let preset: String
-        if asItIs {
-            preset = AVAssetExportPresetPassthrough
-        } else {
-            // (The sized presets keep the picture's shape and never enlarge; the largest that fits is used.)
-            let side = min(source.longSide, maxSide ?? Int.max)
-            preset = side > 1920 ? AVAssetExportPreset3840x2160 : (side > 1280 ? AVAssetExportPreset1920x1080 : (side > 960 ? AVAssetExportPreset1280x720 : AVAssetExportPreset960x540))
+        guard let session = AVAssetExportSession(asset: composition, presetName: asItIs ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality) else {
+            throw Failure.cannotExport("")
         }
-        guard let session = AVAssetExportSession(asset: composition, presetName: preset) else { throw Failure.cannotExport("") }
-        if source.hdr {
-            // Tone-mapped to standard range on the way out: the export is told which colours to write.
-            let look = AVMutableVideoComposition(propertiesOf: composition)
-            look.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
-            look.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
-            look.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+        if !asItIs {
+            // Encoded once, at the highest quality the system offers, **at a size said outright**: the picture
+            // the right way up, at its own size (or `maxSide`). (The presets that are named for a size fit the
+            // picture into a *landscape* box of that size — an upright phone video would come out a third of its
+            // width.) The same instruction says which colours to write, which is what brings HDR down to
+            // standard range.
+            let natural = (try? await video.load(.naturalSize)) ?? CGSize(width: source.width, height: source.height)
+            let turn = (try? await video.load(.preferredTransform)) ?? .identity
+            let shown = CGRect(origin: .zero, size: natural).applying(turn)
+            let k = min(1, maxSide.map { CGFloat($0) / max(1, max(abs(shown.width), abs(shown.height))) } ?? 1)
+            func even(_ v: CGFloat) -> CGFloat { max(2, (v / 2).rounded(.down) * 2) }
+            let look = AVMutableVideoComposition()
+            look.renderSize = CGSize(width: even(abs(shown.width) * k), height: even(abs(shown.height) * k))
+            let each = (try? await video.load(.minFrameDuration)) ?? .invalid
+            look.frameDuration = each.isValid && each.seconds > 0.001 && each.seconds < 1
+                ? each : CMTime(value: 1, timescale: CMTimeScale(max(1, min(120, (source.fps > 1 ? source.fps : 30).rounded()))))
+            let instruction = AVMutableVideoCompositionInstruction()
+            instruction.timeRange = CMTimeRange(start: .zero, duration: length)
+            let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: picture)
+            // (Turned upright, moved so its corner is at the corner, then brought to size.)
+            layer.setTransform(turn.concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY))
+                .concatenating(CGAffineTransform(scaleX: k, y: k)), at: .zero)
+            instruction.layerInstructions = [layer]
+            look.instructions = [instruction]
+            if source.hdr {
+                look.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+                look.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+                look.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+            }
             session.videoComposition = look
         }
         let asMP4 = session.supportedFileTypes.contains(.mp4)

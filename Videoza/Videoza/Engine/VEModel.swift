@@ -718,7 +718,14 @@ nonisolated struct VEProject: Codable, Equatable, Sendable, Identifiable {
     var allClips: [VEClip] { tracks.main + tracks.overlays.flatMap { $0 } }
     var hasMissingMediaReferences: Bool { allClips.contains { source($0.mediaId) == nil } }
     var usedMediaIDs: Set<String> {
-        Set(allClips.map(\.mediaId) + tracks.audio.flatMap { $0 }.map(\.mediaId))
+        // Videoza: a clip can depend on media besides its own — an AI clip on the video whose sound it plays
+        // and on the clip it took the place of (`extra["aiUses"]`, kept by `VZAITimeline`). Those are in use
+        // too: pruned, the sound would go and Original would have nothing to put back.
+        let also = allClips.flatMap { clip -> [String] in
+            guard case .array(let ids)? = clip.extra["aiUses"] else { return [] }
+            return ids.compactMap { if case .string(let id) = $0 { return id } else { return nil } }
+        }
+        return Set(allClips.map(\.mediaId) + tracks.audio.flatMap { $0 }.map(\.mediaId) + also)
     }
 
     /// Aspect of the first main clip (after crop), for the "Original" ratio.

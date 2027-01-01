@@ -154,10 +154,12 @@ nonisolated struct VZAIClient: Sendable {
 
     /// The prompt a request of ours became, when its answer never arrived: among the newest, the one with our
     /// words and our seed, made no earlier than we sent it. nil: not there (or not yet).
-    func find(prompt words: String, seed: Int, since: Date) async -> Result<VZAIReply.Prompt?, VZAIReply.Problem> {
+    /// `excluding`: prompts other jobs already have (two pieces of one long edit carry the same words).
+    func find(prompt words: String, seed: Int, since: Date, excluding: Set<Int> = []) async -> Result<VZAIReply.Prompt?, VZAIReply.Problem> {
         switch await recent(limit: 60) {
         case .success(let list):
             let mine = list.first { p in
+                if excluding.contains(p.id) { return false }
                 let same = p.videoPrompt.trimmingCharacters(in: .whitespacesAndNewlines) == words.trimmingCharacters(in: .whitespacesAndNewlines)
                     || (p.videoPrompt.isEmpty && p.text.trimmingCharacters(in: .whitespacesAndNewlines) == words.trimmingCharacters(in: .whitespacesAndNewlines))
                 guard same else { return false }

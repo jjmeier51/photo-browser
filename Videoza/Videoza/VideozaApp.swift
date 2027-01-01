@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UserNotifications
 
 /// **Videoza** — a video editor that works hand in hand with Photo Browser.
 ///
@@ -41,6 +43,7 @@ struct VideozaApp: App {
 /// uploading or downloading while the app was closed is handed over here.
 final class VZAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = VZAINotices.shared
         VZAIDirector.registerBackgroundRefresh()
         VZAIDirector.shared.boot()
         return true
@@ -50,6 +53,17 @@ final class VZAppDelegate: NSObject, UIApplicationDelegate {
         guard identifier == VZAITransfers.identifier else { completionHandler(); return }
         VZAIDirector.shared.boot()
         VZAITransfers.shared.woken(completionHandler)
+    }
+}
+
+/// "A generation is ready" is shown even with Videoza in front — on Home or in Settings there is no other place
+/// for it. Nothing else of the app's is: an export's notice stays as it was (not shown while the app is open).
+nonisolated final class VZAINotices: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    static let shared = VZAINotices()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(notification.request.identifier.hasPrefix("Videoza.ai.") ? [.banner, .list, .sound] : [])
     }
 }
 

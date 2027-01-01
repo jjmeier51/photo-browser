@@ -553,6 +553,25 @@ nonisolated func check(_ ok: Bool, _ what: String) {
             var tr = base
             let joined = VZAITimeline.insert(in: &tr, result: result, at: 1, audio: .mute, job: "J12", trimStart: 33_333, trimEnd: 33_333)
             check(tr.tracks.main.first { $0.id == joined }?.sourceRange == VERange(start: 33_333, duration: 6 * sec - 66_666), "a transition leaves out the frame it shares with each neighbour")
+            // what an AI clip depends on is in use
+            check(w.usedMediaIDs.contains("cam") && w.usedMediaIDs.contains("ai3"), "the video an AI clip took the place of, and whose sound it plays, is still in use")
+            check(!base.usedMediaIDs.contains("ai1") && back.usedMediaIDs == base.usedMediaIDs, "…and nothing more is, once it is reverted")
+            // an AI clip split in two: each half brings back its own half of the original
+            var halves = p
+            var second = halves.tracks.main[1]
+            second.id = "half2"
+            second.sourceRange = VERange(start: 3 * sec, duration: 3 * sec)
+            halves.tracks.main[1].sourceRange = VERange(start: 0, duration: 3 * sec)
+            halves.tracks.main.insert(second, at: 2)
+            check(VZAITimeline.revert(in: &halves, clipID: newID) && VZAITimeline.revert(in: &halves, clipID: "half2"), "both halves of a split AI clip revert")
+            check(halves.tracks.main[1].sourceRange == VERange(start: 8 * sec, duration: 3 * sec) && halves.tracks.main[2].sourceRange == VERange(start: 11 * sec, duration: 3 * sec)
+                  && halves.duration == before, "…each to its own half of the original, not the whole of it twice")
+            // B-roll laid over an AI clip: the sound under it is still the original's
+            var layered = p
+            guard case .success(let top) = VZAITimeline.cutaway(in: &layered, at: 5 * sec, result: media("ai4", 2, sound: false), job: "J13") else { check(false, "B-roll over an AI clip"); throw NSError(domain: "t", code: 6) }
+            let topClip = layered.tracks.main.first { $0.id == top }
+            check(topClip?.aiSound?.mediaId == "cam" && topClip?.aiSound?.range(for: topClip!.sourceRange) == VERange(start: 9 * sec, duration: 2 * sec) && layered.duration == before,
+                  "B-roll over an AI edit keeps the original's sound under it, from the right moment")
         } catch { check(false, "the AI timeline checks ran to the end") }
 
         try? FileManager.default.removeItem(at: testContainer)

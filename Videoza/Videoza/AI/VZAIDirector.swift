@@ -115,6 +115,8 @@ nonisolated struct VZAIPrefs: Codable, Equatable, Sendable {
     var cut: VZAIMedia.Cut = .exact
     var sendSound = false
     var notify = true
+    /// The longer side a stretch is brought down to before it is sent (nil: as it is).
+    var maxSide: Int?
 
     static let key = "videoza.ai.prefs"
     static func load() -> VZAIPrefs {
@@ -136,6 +138,7 @@ nonisolated struct VZAIPrefs: Codable, Equatable, Sendable {
         cut = (try? c.decode(VZAIMedia.Cut.self, forKey: .cut)) ?? .exact
         sendSound = (try? c.decode(Bool.self, forKey: .sendSound)) ?? false
         notify = (try? c.decode(Bool.self, forKey: .notify)) ?? true
+        maxSide = try? c.decode(Int.self, forKey: .maxSide)
     }
 }
 
@@ -183,6 +186,11 @@ final class VZAIDirector {
     @ObservationIgnored private var staging: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var booted = false
+    /// What was under way at the last close has been squared with what iOS still has in hand (`reconcile`).
+    /// Until then nothing is started and no transfer's news is acted on — it is kept, in order — so that a
+    /// file iOS is still sending can't be sent a second time, or a request sent on half-read state.
+    @ObservationIgnored private var ready = false
+    @ObservationIgnored private var early: [VZAITransfers.Event] = []
     @ObservationIgnored private var lastDraft: (key: String, at: Date)?
 
     private init() {
@@ -247,9 +255,11 @@ final class VZAIDirector {
             switch job.state {
             case .preparing:
                 // (Its files were being gathered; where they were to come from isn't kept. Nothing was sent.)
+                // …unless it is one started in this very run, before this look had finished.
+                if staging[job.id] != nil { continue }
                 change(job.id) { $0.state = .failed; $0.error = "Videoza was closed before this was ready to send. Nothing was sent, and nothing was charged."; $0.errorKind = "closed" }
             case .uploading:
-                for slot in job.request.slots where live.contains("up|\(job.id)|\(slot)") { uploading.insert("\(job.id)|\(slot)") }
+                for slot in job.request.slots where live.contains(where: { $0.hasPrefix("up|\(job.id)|\(slot)|") }) { uploading.insert("\(job.id)|\(slot)") }
                 if job.sendStarted != nil, job.promptID == nil {
                     // (Closed while the paid request was out: it may have been accepted. Looked for, not sent again.)
                     change(job.id) { $0.uncertain = true; $0.state = .submitted; $0.nextPoll = Date() }
@@ -257,13 +267,34 @@ final class VZAIDirector {
             case .downloading:
                 if let file = job.resultFile, FileManager.default.fileExists(atPath: folder(of: job).appendingPathComponent(file).path) {
                     change(job.id) { $0.state = .ready }
+                } else if let landed = Self.result(in: folder(of: job)) {
+                    // (It came down while the app was closed, and its news may have been missed: looked at now.)
+                    finish(job.id, landed)
                 } else if !live.contains("down|\(job.id)") {
                     change(job.id) { $0.state = .generating; $0.nextPoll = Date() }     // (asked again: a fresh address)
                 }
             default: break
             }
         }
+        ready = true
+        let kept = early
+        early = []
+        for event in kept { handle(event) }
         tick()
+    }
+
+    /// A result file already in a job's folder.
+    private static func result(in folder: URL) -> URL? {
+        ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .first { $0.deletingPathExtension().lastPathComponent == "result" }
+    }
+
+    /// A stretch of background time for a step that must not be cut off half-way. Returns what ends it; iOS
+    /// running out of patience ends it too (an app that overstays is killed, not suspended).
+    private func backgroundTime(_ name: String) -> () -> Void {
+        let box = VZAIBackgroundTime()
+        box.id = UIApplication.shared.beginBackgroundTask(withName: name) { box.end() }
+        return { box.end() }
     }
 
     /// The app is in front again: everything outstanding is asked about now.
@@ -278,7 +309,7 @@ final class VZAIDirector {
 
     /// The app is leaving the front with work outstanding: iOS is asked for a look-in later.
     func wentAway() {
-        guard store.all.contains(where: \.isOutstanding) else { return }
+        guard store.all.contains(where: \.isWorking) else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
         request.earliestBeginDate = Date().addingTimeInterval(90)
         try? BGTaskScheduler.shared.submit(request)
@@ -312,10 +343,15 @@ final class VZAIDirector {
 
     // MARK: The list of models, the balance, the key
 
-    func refreshCatalog() async {
-        if case .success(let fresh) = await client.catalog() {
+    /// nil when the list was fetched; else why not.
+    @discardableResult func refreshCatalog() async -> VZAIReply.Problem? {
+        switch await client.catalog() {
+        case .success(let fresh):
             catalog = fresh
             if let data = try? JSONEncoder().encode(fresh) { try? data.write(to: folder.appendingPathComponent("catalog.json"), options: .atomic) }
+            return nil
+        case .failure(let problem):
+            return problem
         }
     }
 
@@ -380,9 +416,9 @@ final class VZAIDirector {
         let jobs = jobsFolder
         var prepared = draft
         prepared.request = job.request
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Videoza.ai.prepare")
+        let done = backgroundTime("Videoza.ai.prepare")
         staging[id] = Task { [weak self] in
-            defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+            defer { done() }
             do {
                 let request = try await VZAIStaging.run(prepared, into: dir, jobs: jobs) { f in
                     Task { @MainActor in VZAIDirector.shared.progress[id] = f }
@@ -397,7 +433,7 @@ final class VZAIDirector {
                     self.change(id) { $0.request = request; $0.state = .failed; $0.error = problems.joined(separator: " ") + " Nothing was sent."; $0.errorKind = "request" }
                     return
                 }
-                self.change(id) { $0.request = request; $0.state = .uploading; $0.nextPoll = nil }
+                self.change(id) { $0.request = request; $0.staged = true; $0.state = .uploading; $0.nextPoll = nil }
                 self.advance(id)
             } catch {
                 guard let self else { return }
@@ -425,12 +461,11 @@ final class VZAIDirector {
         if let a = old.request.firstFrame { draft.stages.append(.reuse(slot: "first", job: old.id, file: a.file, seconds: nil)) }
         if let a = old.request.lastFrame { draft.stages.append(.reuse(slot: "last", job: old.id, file: a.file, seconds: nil)) }
         if let instruction, !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // The words that were sent are the prepared ones only if nobody rewrote them: then every instruction
+            // is said again in order. Words written by hand, or by Astria, are kept and the change added.
+            let wasPrepared = old.request.action == .edit && old.request.prompt == VZAIPrompt.edit(old.request.instructions)
             draft.request.instructions.append(instruction)
-            if old.request.action == .edit, prepare {
-                draft.request.prompt = VZAIPrompt.edit(draft.request.instructions)
-            } else {
-                draft.request.prompt = old.request.prompt + " " + instruction
-            }
+            draft.request.prompt = wasPrepared && prepare ? VZAIPrompt.edit(draft.request.instructions) : VZAIPrompt.adding(instruction, to: old.request.prompt)
         }
         draft.audio = old.audio
         draft.projectID = old.projectID; draft.projectName = old.projectName; draft.clipID = old.clipID; draft.mediaID = old.mediaID
@@ -478,6 +513,9 @@ final class VZAIDirector {
 
     /// Takes a job off the list, with its files on the phone. (Nothing at Astria is touched.)
     func remove(_ id: String) {
+        // (The paid request is out and its answer not yet in: removed now, that answer would have nowhere to go —
+        // charged, with no record. A moment later it can go.)
+        if busy.contains(id) { notice = "This one is being sent right now — it can be removed in a moment."; return }
         staging[id]?.cancel(); staging[id] = nil
         VZAITransfers.shared.cancel(job: id)
         let dir = jobsFolder.appendingPathComponent(id, isDirectory: true)
@@ -492,19 +530,30 @@ final class VZAIDirector {
     func retry(_ id: String) {
         guard let job = store.job(id), job.state == .failed || job.state == .cancelled else { return }
         if job.promptID != nil {
-            change(id) { $0.state = .generating; $0.error = nil; $0.errorKind = nil; $0.nextPoll = Date(); $0.attempts = 0 }
-        } else if job.uncertain {
-            change(id) { $0.state = .submitted; $0.error = nil; $0.nextPoll = Date() }
-        } else if !job.request.slots.isEmpty || job.request.action == .generate {
-            change(id) { $0.state = .uploading; $0.error = nil; $0.errorKind = nil; $0.nextPoll = nil; $0.attempts = 0; $0.sendStarted = nil }
+            // (Followed afresh: its day of waiting starts again.)
+            change(id) { $0.state = .generating; $0.error = nil; $0.errorKind = nil; $0.nextPoll = Date(); $0.attempts = 0; $0.submittedAt = Date() }
+        } else if job.uncertain || job.sendStarted != nil {
+            // (It may have been accepted: it is looked for again — not sent.)
+            change(id) { $0.uncertain = true; $0.state = .submitted; $0.error = nil; $0.errorKind = nil; $0.polls = 0; $0.nextPoll = Date() }
+        } else if canRetry(job) {
+            change(id) { $0.state = .uploading; $0.error = nil; $0.errorKind = nil; $0.nextPoll = nil; $0.attempts = 0 }
         }
         advance(id)
+    }
+
+    /// Whether a job that never reached Astria can be picked up where it stopped: only when its files were
+    /// gathered. (One that failed while they were being gathered has a request with nothing in it — sending
+    /// that would be a different, and paid, request. It has to be started afresh from the screen.)
+    func canRetry(_ job: VZAIJob) -> Bool {
+        guard job.state == .failed || job.state == .cancelled else { return false }
+        if job.promptID != nil || job.uncertain || job.sendStarted != nil { return true }
+        return job.staged == true
     }
 
     /// The person's own say-so for a request whose fate is unknown: sent once more, **with the same key**, which
     /// Astria answers with the request it already has if it has one.
     func sendAgain(_ id: String) {
-        guard let job = store.job(id), job.uncertain, job.promptID == nil else { return }
+        guard !busy.contains(id), let job = store.job(id), job.uncertain, job.promptID == nil else { return }
         change(id) { $0.uncertain = false; $0.state = .uploading; $0.error = nil; $0.sendStarted = nil; $0.nextPoll = nil }
         advance(id)
     }
@@ -521,6 +570,7 @@ final class VZAIDirector {
     // MARK: The steps
 
     private func tick() {
+        guard ready else { return }
         let now = Date()
         for job in store.all where job.isWorking && !busy.contains(job.id) {
             if let next = job.nextPoll, next > now { continue }
@@ -529,7 +579,7 @@ final class VZAIDirector {
     }
 
     private func advance(_ id: String) {
-        guard let job = store.job(id), !busy.contains(id) else { return }
+        guard ready, let job = store.job(id), !busy.contains(id) else { return }
         switch job.state {
         case .uploading:
             if job.request.isFullyUploaded {
@@ -560,7 +610,7 @@ final class VZAIDirector {
             }
             guard facts.bytes <= VZAI.largestUpload else {
                 self.uploading.remove(key)
-                self.fail(id, "The clip is \(facts.bytes / 1_048_576) MB; Astria takes 100 MB at most. Use a shorter stretch or a smaller size. Nothing was sent.", kind: "request")
+                self.fail(id, "The clip is \(facts.bytes / 1_048_576) MB; Astria takes 100 MB at most. Use a shorter stretch, or a smaller \"Largest size sent\" under Advanced. Nothing was sent.", kind: "request")
                 return
             }
             let asked = await self.client.ticket(filename: asset.file, bytes: facts.bytes, md5: md5, mime: asset.mime,
@@ -582,20 +632,26 @@ final class VZAIDirector {
     }
 
     private func handle(_ event: VZAITransfers.Event) {
+        if case .progress = event {} else if !ready { early.append(event); return }
         switch event {
         case .progress(let id, let fraction):
             progress[id] = fraction
-        case .uploaded(let id, let slot):
+        case .uploaded(let id, let slot, let token):
+            // Only the upload this file is *now* waiting on counts: one that was started again has a new id, and
+            // the old one finishing must not be taken for it (the request would then name a file not yet there).
+            guard let waiting = store.job(id)?.request.asset(slot)?.pendingID, VZAITransfers.token(waiting) == token else { return }
             uploading.remove("\(id)|\(slot)")
             progress[id] = nil
-            change(id) { job in job.request.change(slot) { if let p = $0.pendingID { $0.signedID = p } }; job.error = nil }
+            change(id) { job in job.request.change(slot) { $0.signedID = waiting }; job.error = nil }
             advance(id)
         case .uploadFailed(let id, let slot, let why, let lost):
             uploading.remove("\(id)|\(slot)")
             progress[id] = nil
             guard let job = store.job(id), job.state == .uploading else { return }
-            if lost, job.attempts < 5 {
-                change(id) { $0.attempts += 1; $0.nextPoll = Date().addingTimeInterval(10); $0.error = why + " It will be tried again." }
+            // (A lost connection is tried again several times; a refusal by the storage once more, with a new
+            // address — the first may simply have gone stale.)
+            if job.attempts < (lost ? 5 : 1) {
+                change(id) { $0.attempts += 1; $0.nextPoll = Date().addingTimeInterval(lost ? 10 : 4); $0.error = why + " It will be tried again." }
             } else {
                 fail(id, why + " Nothing was charged.", kind: "upload")
             }
@@ -630,6 +686,9 @@ final class VZAIDirector {
             guard let family = catalog.family(job.request.family) else {
                 fail(id, "Astria no longer lists that model. Nothing was sent.", kind: "request"); return
             }
+            // (Checked once more, on the files as they really are: nothing is sent that the model won't take.)
+            let problems = job.request.problems(for: family)
+            if !problems.isEmpty { fail(id, problems.joined(separator: " ") + " Nothing was sent.", kind: "request"); return }
             fields = job.request.videoFields(for: family)
             tune = catalog.live ? catalog.defaultTuneID : nil
         }
@@ -637,8 +696,8 @@ final class VZAIDirector {
         defer { busy.remove(id) }
         // On disk first: if the app dies with the request out, it is found again as "may have been accepted".
         change(id) { $0.sendStarted = Date(); $0.tuneID = tune; $0.error = nil }
-        let background = UIApplication.shared.beginBackgroundTask(withName: "Videoza.ai.send")
-        defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+        let done = backgroundTime("Videoza.ai.send")
+        defer { done() }
         let result = await client.create(fields: fields, tune: tune, idempotencyKey: job.idempotencyKey)
         switch result {
         case .accepted(let prompt):
@@ -647,6 +706,8 @@ final class VZAIDirector {
                 $0.uncertain = false; $0.polls = 0; $0.nextPoll = Date().addingTimeInterval(VZAIPoll.wait(after: 0)); $0.error = nil
             }
             if prompt.isSettled { take(prompt, for: id) }
+            // (Sent from the background — a finished upload woke the app: iOS is asked for a look-in later.)
+            if UIApplication.shared.applicationState != .active { wentAway() }
             Task { await refreshBalance() }
         case .refused(let problem):
             if problem.kind == .limited {
@@ -671,11 +732,13 @@ final class VZAIDirector {
         guard !busy.contains(id), let job = store.job(id), job.uncertain, job.promptID == nil else { return }
         busy.insert(id)
         defer { busy.remove(id) }
-        let found = await client.find(prompt: job.request.prompt, seed: job.request.seed, since: job.sendStarted ?? job.createdAt)
+        let taken = Set(store.all.filter { $0.id != id }.compactMap(\.promptID))
+        let found = await client.find(prompt: job.request.prompt, seed: job.request.seed, since: job.sendStarted ?? job.createdAt, excluding: taken)
         switch found {
         case .success(let prompt?):
             change(id) {
                 $0.promptID = prompt.id; $0.costMC = prompt.costMC; $0.uncertain = false; $0.error = nil
+                $0.state = .submitted; $0.submittedAt = $0.submittedAt ?? Date()
                 $0.polls = 0; $0.nextPoll = Date()
             }
             take(prompt, for: id)
@@ -684,6 +747,12 @@ final class VZAIDirector {
                 $0.polls += 1
                 $0.nextPoll = Date().addingTimeInterval(VZAIPoll.wait(after: $0.polls + 3))
                 if $0.polls >= 4 { $0.error = "Astria shows no generation for this. It was probably never received." }
+                // (Some forty looks — half an hour with the app open: it isn't there. It stops here; Look Again and
+                // Send Again remain.)
+                if $0.polls >= 40, $0.state == .submitted {
+                    $0.state = .failed; $0.errorKind = "lost"; $0.finishedAt = Date()
+                    $0.error = "No answer came back when this was sent, and Astria shows no generation for it — it was almost certainly never received, and nothing charged."
+                }
             }
         case .failure(let problem):
             change(id) { $0.polls += 1; $0.nextPoll = Date().addingTimeInterval(VZAIPoll.wait(after: $0.polls + 3)); $0.error = problem.message }
@@ -735,12 +804,19 @@ final class VZAIDirector {
             $0.nextPoll = Date().addingTimeInterval(VZAIPoll.wait(after: $0.polls))
             $0.error = nil
             if let c = prompt.costMC { $0.costMC = c }
+            // (A day with no end to it. Astria keeps results 30 days: it can be followed again, or brought in later.)
+            if let sent = $0.submittedAt, Date().timeIntervalSince(sent) > 86_400 {
+                $0.state = .failed; $0.errorKind = "timeout"; $0.finishedAt = Date()
+                $0.error = "Astria hasn't finished this after a day. Try Again follows it once more."
+            }
         }
     }
 
     /// A result has arrived: it is looked at before it is called ready.
     private func finish(_ id: String, _ file: URL) {
         guard let job = store.job(id) else { try? FileManager.default.removeItem(at: file); return }
+        // (Only a job that is waiting for its result: a second copy arriving late changes nothing.)
+        guard job.state == .downloading else { return }
         let isVideo = job.isVideo
         Task { [weak self] in
             var facts: VZAIMedia.Facts?
@@ -769,6 +845,7 @@ final class VZAIDirector {
                 }
                 return
             }
+            guard self.store.job(id)?.state == .downloading else { return }
             self.change(id) {
                 $0.resultFile = file.lastPathComponent
                 $0.resultSeconds = isVideo ? facts.seconds : nil
@@ -783,17 +860,25 @@ final class VZAIDirector {
         change(id) { $0.state = .failed; $0.error = why; $0.errorKind = kind; $0.finishedAt = Date() }
     }
 
-    /// A notification when the app isn't in front; a line for the toast when it is.
+    /// A notification (shown over the app too, whatever screen is up — `VZAINotices`), and a line for the
+    /// editor's toast when the app is in front.
     private func tell(_ id: String, _ title: String, _ body: String) {
-        if UIApplication.shared.applicationState == .active {
-            notice = body
-            return
-        }
+        if UIApplication.shared.applicationState == .active { notice = body }
         guard prefs.notify else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "Videoza.ai." + id, content: content, trigger: nil))
+    }
+}
+
+/// One stretch of background time, ended once — by the work finishing or by iOS calling time.
+@MainActor final class VZAIBackgroundTime {
+    var id: UIBackgroundTaskIdentifier = .invalid
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

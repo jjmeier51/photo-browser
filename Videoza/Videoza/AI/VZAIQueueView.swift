@@ -2,6 +2,11 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
+/// A job to open Review on (a value, so that the screen is built when it is opened — not for every row).
+struct VZAIJobRoute: Hashable {
+    let id: String
+}
+
 /// What Review can ask the sheet it is in to do.
 struct VZAIReviewHooks {
     /// Everything is done here: show the timeline.
@@ -23,6 +28,15 @@ struct VZAIQueueView: View {
     @State private var removing: VZAIJob?
     @State private var note: String?
     @State private var applyingGroup: String?
+    @State private var asking: Ask?
+
+    /// A one-tap action that costs money, waiting to be agreed to.
+    struct Ask: Identifiable {
+        enum Kind { case again, resend }
+        let id = UUID()
+        var kind: Kind
+        var job: VZAIJob
+    }
 
     var body: some View {
         let working = director.jobs.filter(\.isWorking)
@@ -82,6 +96,20 @@ struct VZAIQueueView: View {
         .alert("AI Director", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(note ?? "") }
+        .alert(asking?.kind == .resend ? "Send it again?" : "Generate again?", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), presenting: asking) { ask in
+            Button("Send") {
+                asking = nil
+                if ask.kind == .resend { director.sendAgain(ask.job.id) } else { director.again(ask.job.id) }
+            }
+            Button("Not now", role: .cancel) { asking = nil }
+        } message: { ask in
+            Text(ask.kind == .resend
+                 ? "No answer came back the first time, and Astria shows no generation for it. Sent again it carries the same key, so Astria should treat it as the same request — but if it did accept the first and doesn't recognise the key, this is a second charge."
+                 : "This is a new generation, and a new charge.")
+        }
+        .navigationDestination(for: VZAIJobRoute.self) { route in
+            VZAIReviewView(jobID: route.id, session: session, hooks: hooks)
+        }
     }
 
     private func groups(in ready: [VZAIJob]) -> [String] {
@@ -89,15 +117,31 @@ struct VZAIQueueView: View {
         return ready.compactMap(\.group).filter { seen.insert($0).inserted }
     }
 
+    /// The pieces of a long edit to put on the timeline: for each piece, its newest ready result (a piece made
+    /// again has two jobs; the older one, or a failed one, doesn't count). nil until every piece has one.
+    private func readyPieces(_ group: String, among all: [VZAIJob]) -> (pieces: [VZAIJob], of: Int)? {
+        let jobs = all.filter { $0.group == group }
+        let count = (jobs.compactMap(\.piece).max() ?? -1) + 1
+        guard count > 1 else { return nil }
+        var out: [VZAIJob] = []
+        for n in 0..<count {
+            guard let best = jobs.filter({ $0.piece == n && $0.state == .ready }).max(by: { $0.createdAt < $1.createdAt }) else { return nil }
+            out.append(best)
+        }
+        return (out, count)
+    }
+
     /// A long edit made in pieces: how many are in, and one button for all of them once they all are.
     @ViewBuilder private func groupRow(_ group: String, among all: [VZAIJob]) -> some View {
-        let pieces = all.filter { $0.group == group }.sorted { ($0.piece ?? 0) < ($1.piece ?? 0) }
-        let ready = pieces.filter { $0.state == .ready }
+        let jobs = all.filter { $0.group == group }
+        let count = (jobs.compactMap(\.piece).max() ?? -1) + 1
+        let have = Set(jobs.filter { $0.state == .ready || $0.state == .applied }.compactMap(\.piece)).count
+        let whole = readyPieces(group, among: all)
         VStack(alignment: .leading, spacing: 6) {
-            Text("A long edit in \(pieces.count) pieces").font(.subheadline.weight(.semibold))
-            Text("\(ready.count) ready" + (pieces.contains { $0.state == .failed } ? " · one or more failed — run those again from their own rows" : ""))
+            Text("A long edit in \(count) pieces").font(.subheadline.weight(.semibold))
+            Text(whole != nil ? "All \(count) are ready." : "\(have) of \(count) ready — the button appears when every piece has a result. A piece that failed can be made again from its own row.")
                 .font(.caption).foregroundStyle(.secondary)
-            if let session, ready.count == pieces.count, pieces.count > 1 {
+            if let session, let pieces = whole?.pieces {
                 Button {
                     applyingGroup = group
                     Task {
@@ -110,7 +154,7 @@ struct VZAIQueueView: View {
                         if let problem { note = problem } else { hooks.close() }
                     }
                 } label: {
-                    if applyingGroup == group { ProgressView() } else { Label("Put all \(pieces.count) on the timeline", systemImage: "rectangle.stack.badge.plus") }
+                    if applyingGroup == group { ProgressView() } else { Label("Put all \(count) on the timeline", systemImage: "rectangle.stack.badge.plus") }
                 }
                 .buttonStyle(VZPrimaryCapsule())
                 .disabled(applyingGroup != nil)
@@ -121,7 +165,7 @@ struct VZAIQueueView: View {
 
     @ViewBuilder private func row(_ job: VZAIJob) -> some View {
         if job.isFinished {
-            NavigationLink { VZAIReviewView(jobID: job.id, session: session, hooks: hooks) } label: { rowBody(job) }
+            NavigationLink(value: VZAIJobRoute(id: job.id)) { rowBody(job) }
                 .swipeActions { Button("Remove", role: .destructive) { removing = job } }
         } else {
             rowBody(job)
@@ -167,7 +211,7 @@ struct VZAIQueueView: View {
 
     @ViewBuilder private func status(_ job: VZAIJob) -> some View {
         let words: String = {
-            if job.uncertain, job.promptID == nil { return "Sent — no answer came back. Looking for it at Astria." }
+            if job.uncertain, job.promptID == nil, job.isWorking { return "Sent — no answer came back. Looking for it at Astria." }
             switch job.state {
             case .uploading where job.request.isFullyUploaded: return "Sending to Astria"
             case .submitted, .queued, .generating:
@@ -197,19 +241,24 @@ struct VZAIQueueView: View {
 
     @ViewBuilder private func actions(_ job: VZAIJob) -> some View {
         HStack(spacing: 14) {
-            if job.uncertain, job.promptID == nil {
-                Button("Look again") { director.lookAgain(job.id) }
-                Button("Send again") { director.sendAgain(job.id) }
+            if job.uncertain, job.promptID == nil, job.isWorking || job.errorKind == "lost" {
+                // (Its fate is unknown. Looking costs nothing; sending again is asked about first.)
+                Button("Look again") { if job.isWorking { director.lookAgain(job.id) } else { director.retry(job.id) } }
+                Button("Send again") { asking = Ask(kind: .resend, job: job) }
+                if !job.isWorking { Button("Remove", role: .destructive) { removing = job } }
             } else if job.state == .failed {
-                if job.errorKind == "astria" || job.errorKind == "closed" || job.errorKind == "request" || job.errorKind == "refused" {
-                    // (Failed at Astria, or can't be sent as it is: it has to be made anew.)
-                    if job.errorKind == "astria" { Button("Generate again") { director.again(job.id) } }
-                } else {
+                if job.errorKind == "astria" {
+                    // (It ran at Astria and failed there: it has to be made anew — asked about first.)
+                    Button("Generate again") { asking = Ask(kind: .again, job: job) }
+                } else if job.errorKind != "request", job.errorKind != "refused", director.canRetry(job) {
+                    // (It never reached Astria, and its files are ready: picked up where it stopped — the same
+                    // job, so no second charge is possible. One whose files were never gathered, or that Astria
+                    // refused as it stands, has to be started afresh from Create.)
                     Button("Try again") { director.retry(job.id) }
                 }
                 Button("Remove", role: .destructive) { removing = job }
             } else if job.state == .cancelled {
-                if job.promptID != nil { Button("Follow it again") { director.retry(job.id) } }
+                if job.promptID != nil || job.uncertain { Button("Follow it again") { director.retry(job.id) } }
                 Button("Remove", role: .destructive) { removing = job }
             } else if job.isWorking {
                 Button("Stop", role: .destructive) { stopping = job }
@@ -243,8 +292,8 @@ struct VZAIThumb: View {
                 Image(systemName: job.request.action.symbol).foregroundStyle(.secondary)
             }
         }
-        .task(id: job.id + (job.resultFile ?? "")) {
-            let key = (job.id + (job.resultFile ?? "")) as NSString
+        .task(id: job.id + (job.resultFile ?? "") + "\(job.request.slots.count)") {
+            let key = (job.id + (job.resultFile ?? "") + "\(job.request.slots.count)") as NSString
             if let kept = Self.cache.object(forKey: key) { image = kept; return }
             let director = VZAIDirector.shared
             let file = director.resultURL(of: job) ?? director.sourceURL(of: job)
@@ -349,6 +398,7 @@ struct VZAIReviewView: View {
                 }
             }
             after.play()
+            before.play()
         } else {
             let shot = job.request.firstFrame.map { director.folder(of: job).appendingPathComponent($0.file) }
             pictures = (shot.flatMap { UIImage(contentsOfFile: $0.path) }, UIImage(contentsOfFile: result.path))
@@ -384,9 +434,10 @@ struct VZAIReviewView: View {
                     .aspectRatio(aspect * 2, contentMode: .fit)
                 case 2:
                     GeometryReader { geo in
+                        // (The original to the left of the line, the result to the right — as in Side by side.)
                         ZStack(alignment: .leading) {
-                            pane(job, original: true)
                             pane(job, original: false)
+                            pane(job, original: true)
                                 .mask(alignment: .leading) { Rectangle().frame(width: geo.size.width * split) }
                             Rectangle().fill(.white).frame(width: 2).offset(x: geo.size.width * split - 1)
                             Image(systemName: "arrow.left.and.right.circle.fill").font(.title2).foregroundStyle(.white, .black.opacity(0.5))
@@ -470,12 +521,18 @@ struct VZAIReviewView: View {
             }()
             VStack(alignment: .leading, spacing: 10) {
                 Text(job.state == .applied ? "On the timeline — it can be put there again" : "Put it on the timeline").font(.footnote.weight(.semibold))
-                if job.isVideo {
+                if job.isVideo, job.request.action == .edit, refusal == nil {
+                    // (Replacing an edit: the original's sound can be kept, mixed with the result's, or left out.)
                     HStack {
                         Text("Sound").font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Picker("", selection: $audio) { ForEach(VZAIAudioMode.allCases) { Text($0.title).tag($0) } }.labelsHidden()
                     }
+                    Text("Inserting it instead uses the result's own sound, or none.").font(.caption2).foregroundStyle(.secondary)
+                } else if job.isVideo, job.request.action != .broll {
+                    // (A clip of its own has only its own sound: with it, or without.)
+                    Toggle("Mute its sound", isOn: Binding(get: { audio == .mute }, set: { audio = $0 ? .mute : .generated })).font(.caption)
+                        .disabled(job.resultHasSound != true)
                 }
                 switch job.request.action {
                 case .edit:
@@ -658,7 +715,12 @@ struct VZAISettingsSection: View {
                 LabeledContent("Generations", value: director.jobs.isEmpty ? "None" : "\(director.jobs.count)")
             }
             LabeledContent("Models", value: director.catalog.live ? "\(director.catalog.families.count) from Astria, \(VZAIQueueView.ago(director.catalog.fetchedAt))" : "Built-in list")
-            Button("Refresh the List of Models") { Task { await director.refreshCatalog() } }
+            Button("Refresh the List of Models") {
+                Task {
+                    if let problem = await director.refreshCatalog() { answer = "The list couldn't be fetched: " + problem.message }
+                    else { answer = "Astria lists \(director.catalog.families.count) video models." }
+                }
+            }
         } header: { Text("AI Director") } footer: {
             Text("AI Director sends the footage you choose to Astria.ai and uses your own Astria balance; nothing else leaves the iPhone. The key is kept in this iPhone's Keychain only — find it at astria.ai under your account's API settings. Each generation is one charge, shown as soon as Astria accepts it.")
         }

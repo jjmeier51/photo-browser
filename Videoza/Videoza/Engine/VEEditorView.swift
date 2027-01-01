@@ -79,7 +79,7 @@ struct VEEditorView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(.dark)
-        .onAppear { session.start() }
+        .onAppear { session.start(); VZAIDirector.shared.notice = nil }
         .sheet(item: $session.showImport) { req in
             VEImportPicker(session: session, mode: .add(insertAtPlayhead: req.insertAtPlayhead), audioOnly: req.audioOnly, replaceSound: req.replaceSound)
         }
@@ -455,7 +455,11 @@ struct VEEditorView: View {
         toolRow {
             toolButton("Add", "plus.square") { session.showImport = VEImportRequest(insertAtPlayhead: false) }
             // AI Director with nothing selected: new footage, and the queue of what is being made.
-            toolButton("AI", "sparkles.tv", tint: VZTheme.accent2) { aiStart = .new }
+            // (Straight to the queue when something is waiting there to be looked at.)
+            toolButton("AI", "sparkles.tv", tint: VZTheme.accent2) {
+                session.playback.pause()
+                aiStart = VZAIDirector.shared.waitingForReview.isEmpty ? .new : .queue
+            }
             toolButton("Edit", "scissors") {
                 if let hit = project.mainClip(at: session.playback.currentTime) { session.selectedClipID = hit.clip.id }
                 else if let first = project.tracks.main.first { session.selectedClipID = first.id }
@@ -506,7 +510,7 @@ struct VEEditorView: View {
                 toolRow(back: { session.selectedClipID = nil }) {
                     // AI Director on this clip (a video; a clip playing backwards opens it for new footage only).
                     if clip?.kind == .video, let id = clip?.id {
-                        toolButton("AI Director", "wand.and.stars", tint: VZTheme.accent2) { aiStart = .clip(id) }
+                        toolButton("AI Director", "wand.and.stars", tint: VZTheme.accent2) { session.playback.pause(); aiStart = .clip(id) }
                     }
                     // An AI clip that took the place of something: the way back to the original.
                     if clip?.aiOriginal != nil {

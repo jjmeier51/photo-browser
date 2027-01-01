@@ -57,7 +57,19 @@ nonisolated extension VEClip {
         get { decoded("aiOriginal", as: VEClip.self) }
         set { encode(newValue, "aiOriginal") }
     }
+    /// The stretch of the AI video this clip showed when it took `aiOriginal`'s place. A clip that has been
+    /// split or trimmed since shows part of that stretch, and Revert puts back the matching part of the original.
+    var aiSpan: VERange? {
+        get { decoded("aiSpan", as: VERange.self) }
+        set { encode(newValue, "aiSpan") }
+    }
     var isAI: Bool { aiJob != nil }
+
+    /// Writes down the media this clip depends on besides its own (`VEProject.usedMediaIDs` reads it).
+    mutating func noteAIUses() {
+        let ids = Set([aiSound?.mediaId, aiOriginal?.mediaId].compactMap { $0 }).sorted()
+        extra["aiUses"] = ids.isEmpty ? nil : .array(ids.map { .string($0) })
+    }
 }
 
 nonisolated enum VZAITimeline {
@@ -138,15 +150,24 @@ nonisolated enum VZAITimeline {
         made.fadeOut = after == nil ? c.fadeOut : 0
         // (Things painted out of the original were marked on the original's frames, by its times.)
         if var fx = made.fx { fx.erase = []; made.fx = fx.isIdentity ? nil : fx }
-        let hasSound = (p.source(mediaID)?.hasAudio ?? false) && !c.audioExtracted
+        // The sound that was playing there: the clip's own video's — or, when the clip is itself an AI clip
+        // carrying an original's sound (B-roll laid over an edit), that original's, followed through.
+        var under: VZAISound?
+        if let carried = c.aiSound {
+            let r = max(0.01, carried.ratio)
+            under = VZAISound(mediaId: carried.mediaId, start: carried.start + VETime((Double(start) / r).rounded()), ratio: ratio * r)
+        } else if (p.source(mediaID)?.hasAudio ?? false) && !c.audioExtracted {
+            under = VZAISound(mediaId: mediaID, start: start, ratio: ratio)
+        }
+        let hasSound = under != nil
         made.audioExtracted = false
         switch audio {
         case .original:
-            made.aiSound = hasSound ? VZAISound(mediaId: mediaID, start: start, ratio: ratio, keepOwn: false) : nil
+            made.aiSound = under
             // (No original sound to keep: the silence is kept.)
             if !hasSound { made.audioMuted = true }
         case .mix:
-            made.aiSound = hasSound ? VZAISound(mediaId: mediaID, start: start, ratio: ratio, keepOwn: true) : nil
+            made.aiSound = under.map { var u = $0; u.keepOwn = true; return u }
             made.audioMuted = false
         case .generated:
             made.aiSound = nil
@@ -157,6 +178,8 @@ nonisolated enum VZAITimeline {
         }
         made.aiJob = job
         made.aiOriginal = original
+        made.aiSpan = made.sourceRange
+        made.noteAIUses()
 
         if p.source(result.id) == nil { p.media.append(result) }
         let pieces = [before, made, after].compactMap { $0 }
@@ -245,6 +268,8 @@ nonisolated enum VZAITimeline {
         var kept = old
         kept.id = VEIDs.new()
         clip.aiOriginal = kept
+        clip.aiSpan = clip.sourceRange
+        clip.noteAIUses()
         p.tracks.main[i] = clip
         return .success(clip.id)
     }
@@ -254,8 +279,20 @@ nonisolated enum VZAITimeline {
     @discardableResult
     static func revert(in p: inout VEProject, clipID: String) -> Bool {
         guard let i = p.mainIndex(of: clipID), let original = p.tracks.main[i].aiOriginal, p.source(original.mediaId) != nil else { return false }
+        let now = p.tracks.main[i]
         var back = original
         back.id = clipID                                  // (so a transition or a selection that names it still does)
+        // A clip that has been split or trimmed since shows part of the result: the matching part of the
+        // original comes back (or each half would bring back the whole of it).
+        if let span = now.aiSpan, span.duration > 0, original.kind == .video, now.sourceRange != span {
+            let a = max(0, min(1, Double(now.sourceRange.start - span.start) / Double(span.duration)))
+            let b = max(a, min(1, Double(now.sourceRange.end - span.start) / Double(span.duration)))
+            let from = original.sourceRange.start + VETime((a * Double(original.sourceRange.duration)).rounded())
+            let to = original.sourceRange.start + VETime((b * Double(original.sourceRange.duration)).rounded())
+            back.sourceRange = VERange(start: from, duration: max(1, to - from))
+            if a > 0.0001 { back.fadeIn = 0 }
+            if b < 0.9999 { back.fadeOut = 0 }
+        }
         p.tracks.main[i] = back
         return true
     }

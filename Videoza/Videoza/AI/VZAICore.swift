@@ -336,7 +336,7 @@ nonisolated struct VZAIRequest: Codable, Equatable, Sendable {
         }
         if let a = aspect, !a.isEmpty, let allowed = family.aspectRatios, !allowed.contains(a) { out.append("\(family.title) doesn't make \(a).") }
         for a in allAssets where a.bytes > VZAI.largestUpload {
-            out.append("One of the files is \(a.bytes / 1_048_576) MB; Astria takes 100 MB at most. Use a shorter stretch or a smaller size.")
+            out.append("One of the files is \(a.bytes / 1_048_576) MB; Astria takes 100 MB at most. Use a shorter stretch, or a smaller \"Largest size sent\" under Advanced.")
         }
         return out
     }
@@ -451,6 +451,10 @@ nonisolated struct VZAIJob: Codable, Equatable, Sendable, Identifiable {
     var sendStarted: Date?
     /// How many times a transfer for this job has had to be started again.
     var attempts = 0
+    /// Its files have been gathered on the phone (so it can be picked up again after a failure). Optional, like
+    /// every field added after the first build must be: a job saved before a field existed has no value for
+    /// it, and a field that isn't optional would make that job unreadable.
+    var staged: Bool?
     /// Thousandths of a cent, as Astria reports it once a generation is accepted.
     var costMC: Int?
 
@@ -511,19 +515,19 @@ nonisolated final class VZAIStore: @unchecked Sendable {
     init(folder: URL) {
         url = folder.appendingPathComponent("jobs.json")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: url) {
-            jobs = Self.read(data)
-        } else if let data = try? Data(contentsOf: url.appendingPathExtension("bak")) {
-            jobs = Self.read(data)               // (the file was lost or cut short: the copy kept from the write before)
+        if let list = (try? Data(contentsOf: url)).flatMap(Self.read) {
+            jobs = list
+        } else if let list = (try? Data(contentsOf: url.appendingPathExtension("bak"))).flatMap(Self.read) {
+            jobs = list                          // (the file was lost or cut short: the copy kept from the write before)
         }
     }
 
-    /// One job that can't be read doesn't lose the rest.
-    private static func read(_ data: Data) -> [VZAIJob] {
+    /// One job that can't be read doesn't lose the rest. nil: this isn't a list of jobs at all.
+    private static func read(_ data: Data) -> [VZAIJob]? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         if let all = try? decoder.decode([VZAIJob].self, from: data) { return all }
-        guard let each = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return [] }
+        guard let each = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
         return each.compactMap { one in
             (try? JSONSerialization.data(withJSONObject: one)).flatMap { try? decoder.decode(VZAIJob.self, from: $0) }
         }
@@ -649,17 +653,30 @@ nonisolated enum VZAIPrompt {
         return more + (said.isEmpty ? "" : " " + said) + " No on-screen text or watermarks."
     }
 
+    struct Transition: Identifiable, Equatable, Sendable {
+        var id: String
+        var title: String
+        var say: String
+    }
+
     /// The ready-made transitions (between the last frame of one clip and the first of the next).
-    static let transitions: [(id: String, title: String, say: String)] = [
-        ("zoom", "Cinematic zoom", "A smooth cinematic push-in that carries the camera from the first frame into the last frame."),
-        ("whip", "Whip pan", "A fast whip pan with natural motion blur that lands on the last frame."),
-        ("orbit", "Camera orbit", "The camera orbits the scene in one fluid move, and the scene resolves into the last frame."),
-        ("drone", "Drone fly-through", "A continuous drone shot that rises, flies through the scene and descends into the last frame."),
-        ("match", "Match cut", "A match cut: the main shape and motion of the first frame become those of the last frame."),
-        ("smoke", "Smoke", "Drifting smoke fills the frame and clears to reveal the last frame."),
-        ("morph", "Seamless morph", "The first frame transforms smoothly and continuously into the last frame, with no cut."),
-        ("time", "Time passing", "Time passes — light and shadows sweep across the scene — until it becomes the last frame."),
+    static let transitions: [Transition] = [
+        Transition(id: "zoom", title: "Cinematic zoom", say: "A smooth cinematic push-in that carries the camera from the first frame into the last frame."),
+        Transition(id: "whip", title: "Whip pan", say: "A fast whip pan with natural motion blur that lands on the last frame."),
+        Transition(id: "orbit", title: "Camera orbit", say: "The camera orbits the scene in one fluid move, and the scene resolves into the last frame."),
+        Transition(id: "drone", title: "Drone fly-through", say: "A continuous drone shot that rises, flies through the scene and descends into the last frame."),
+        Transition(id: "match", title: "Match cut", say: "A match cut: the main shape and motion of the first frame become those of the last frame."),
+        Transition(id: "smoke", title: "Smoke", say: "Drifting smoke fills the frame and clears to reveal the last frame."),
+        Transition(id: "morph", title: "Seamless morph", say: "The first frame transforms smoothly and continuously into the last frame, with no cut."),
+        Transition(id: "time", title: "Time passing", say: "Time passes — light and shadows sweep across the scene — until it becomes the last frame."),
     ]
+
+    /// A follow-up said after words that were written by hand (or by Astria): those words are kept as they
+    /// are, and the change is added to them.
+    static func adding(_ change: String, to prompt: String) -> String {
+        let said = sentence(change)
+        return said.isEmpty ? prompt : prompt + " Then adjust that result as follows, changing nothing else: " + said
+    }
 
     static func transition(_ preset: String?, custom: String) -> String {
         let chosen = transitions.first { $0.id == preset }?.say ?? ""

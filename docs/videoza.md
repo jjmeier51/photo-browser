@@ -683,7 +683,7 @@ isolation, member import visibility):
   file states no frame rate; and smaller things (Reverse offered on GIFs, a waveform on a silent clip).
 
 - **Jan 1, 2027, fifth round — AI Director.** Run here: `sh Videoza/tests/ai/run.sh` (**167 checks**, the whole
-  core against written Astria answers — no network, no credit) and the model test, now **222** with AI Director's
+  core against written Astria answers — no network, no credit) and the model test, now **227** with AI Director's
   timeline arithmetic. See `docs/videoza-ai-director.md` §9 for what each covers, and §10 for the order to try
   things in on the iPhone. Nothing was sent to Astria.
 

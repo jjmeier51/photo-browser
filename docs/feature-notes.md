@@ -9972,6 +9972,35 @@ app; nothing overwritten; spending safeguards. **The whole account is `docs/vide
 
 Never run on an iPhone, and nothing was sent to Astria.
 
+**Two read-throughs** (engine; screens) found no compile error and these faults, all fixed:
+
+- *Money.* "Try again" after a failed preparation could send a new-footage request without its reference files
+  (now only a job whose files were gathered can be picked up — `staged`, `canRetry` — and the request is checked
+  again as it is sent); after a relaunch, a tick or an early event could start a second upload of a file iOS was
+  still sending, and the first one finishing would then be taken for the second (nothing starts until
+  `reconcile` is done, early events are kept, and an upload is matched by a token); "Generate again" on a failed
+  row and "Send again" didn't ask (they do); removing a job while its paid request was out would have lost the
+  answer (refused for that moment); two pieces of one long edit could adopt the same prompt when looked for
+  (ids already held are excluded).
+- *Recovery.* A download that finished while the app was closed was fetched twice; no background refresh was
+  asked for when leaving during the upload; background-task windows had no expiry handler; a prompt that never
+  settles, and a lost request, were asked about for ever (a day; about forty looks); an upload refused by the
+  storage is tried once more with a new address; iOS's "finished" could arrive before the handler was stored.
+- *Media.* A re-encoded upright video would have been boxed into a landscape size by the size-named presets
+  (now an explicit render size); HEIF, AVIF and GIF had no content type.
+- *Timeline.* B-roll laid over an AI clip lost the original's sound; reverting one half of a split AI clip
+  brought back the whole original; the video an AI clip depends on wasn't counted as in use; applying a result
+  twice copied it twice.
+- *Screens.* With "Ask before sending" off, Generate gave almost no sign; a stopped uncertain job was labelled
+  as being looked for and could be re-sent; a finished generation said nothing outside the editor (a banner is
+  now shown over any screen); the editor kept playing under the sheet, and "Edit a frame" read a moving playhead
+  (it is paused, and the frame is chosen and shown on the screen); Review's original pane didn't play; sound
+  controls offered choices a placement didn't honour; "Put all on the timeline" broke when a piece had been made
+  again; references added for one kind of job were sent unseen with another; the cost memory never matched the
+  default size; presets and extensions failed with preparation off; hand-edited words silently stopped following
+  the box (now said, with a way back) and were dropped by a follow-up (now kept); new footage sent the project's
+  shape while showing "Auto"; review screens were built for every row.
+
 ### 15.7 Videoza: a soft preview and sliders under the home bar (Jan 1, 2027)
 
 Reported from the iPhone. **Low-quality preview**: a retouched clip was worked at 960 pixels and enlarged — it

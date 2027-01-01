@@ -67,6 +67,9 @@ final class VZAIFormModel {
     var videos: [VZAIPicked] = []
     var sounds: [VZAIPicked] = []
     var imageModel = VZAI.frameModel
+    /// "Edit a frame": the moment of the video (seconds of the file) whose frame is sent — where the playhead
+    /// was when AI Director was opened, and movable on the screen.
+    var frameMoment: Double
     var facts: VZAIMedia.Facts?
     var composing = false
     var busy = false
@@ -91,6 +94,13 @@ final class VZAIFormModel {
         upper = clip.map { VETimeUtil.seconds($0.sourceRange.end) } ?? 0
         self.start = lower
         end = upper
+        // (The playhead, if it is on this clip; else the clip's middle.)
+        var moment = (lower + upper) / 2
+        if let c = clip, let at = session.project.mainStart(of: c.id) {
+            let offset = session.playback.currentTime - at
+            if offset >= 0, offset <= c.timelineDuration { moment = VETimeUtil.seconds(c.sourceTime(atOffset: offset)) }
+        }
+        frameMoment = max(lower, min(upper, moment))
         var list: [VZAIAction] = []
         if clip != nil {
             list = [.edit, .extend]
@@ -106,7 +116,11 @@ final class VZAIFormModel {
         resolution = prefs.resolutions[familyID]
         if let url { Task { [weak self] in let f = await VZAIMedia.facts(of: url); self?.facts = f } }
         clampToFamily()
+        if action == .generate || action == .broll { aspect = canvasAspect() }
     }
+
+    /// Whether this kind of job takes reference pictures and sounds (and so shows the card for them).
+    var takesReferences: Bool { [.generate, .broll, .animate, .edit].contains(action) }
 
     var family: VZAIFamily? { director.catalog.family(familyID) }
     var seconds: Double { max(0, end - start) }
@@ -119,6 +133,9 @@ final class VZAIFormModel {
         let prefs = director.prefs
         if let kept = prefs.families[action.rawValue], director.catalog.family(kept) != nil { familyID = kept }
         ownWords = false
+        // (New footage starts in the project's own shape — shown as chosen, and changeable; "Auto" sends none.)
+        if (action == .generate || action == .broll), aspect == nil { aspect = canvasAspect() }
+        clampToFamily()
         rebuild()
     }
 
@@ -166,9 +183,22 @@ final class VZAIFormModel {
         }
     }
 
+    /// The words with nothing added to them — except where the words *are* a ready-made move (a transition's
+    /// preset) or there are none (an extension with nothing typed), which have to be said somehow.
+    private func plain() -> String {
+        let said = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch action {
+        case .transition:
+            let move = VZAIPrompt.transitions.first { $0.id == preset }?.say ?? ""
+            return [move, said].filter { !$0.isEmpty }.joined(separator: " ")
+        case .extend: return said.isEmpty ? composed() : said
+        default: return said
+        }
+    }
+
     private func rebuild() {
         guard !ownWords else { return }
-        prepared = director.prefs.prepare ? composed() : instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        prepared = director.prefs.prepare ? composed() : plain()
     }
 
     func preparationChanged() { ownWords = false; rebuild() }
@@ -192,7 +222,8 @@ final class VZAIFormModel {
         var r = VZAIRequest()
         r.action = action
         r.family = familyID
-        r.resolution = resolution
+        // (Said outright, so that what a generation cost can be matched with the next one like it.)
+        r.resolution = (family?.resolutions.isEmpty ?? true) ? nil : (resolution ?? family?.defaultResolution)
         r.instructions = [instruction.trimmingCharacters(in: .whitespacesAndNewlines)].filter { !$0.isEmpty }
         r.prompt = prepared.trimmingCharacters(in: .whitespacesAndNewlines)
         r.generateAudio = director.prefs.generateAudio && (family?.generatesAudio ?? false)
@@ -240,8 +271,10 @@ final class VZAIFormModel {
             if r.prompt.isEmpty { out.append("Say what you want, in words.") }
             return out
         }
-        r.images = pictures.map { _ in VZAIAsset(file: "", mime: "image/jpeg") }
-        r.audios = sounds.map { VZAIAsset(file: "", mime: "audio/mp4", seconds: $0.seconds) }
+        if takesReferences {
+            r.images = pictures.map { _ in VZAIAsset(file: "", mime: "image/jpeg") }
+            r.audios = sounds.map { VZAIAsset(file: "", mime: "audio/mp4", seconds: $0.seconds) }
+        }
         return out + r.problems(for: family)
     }
 
@@ -249,7 +282,7 @@ final class VZAIFormModel {
     var costLine: String {
         if action == .frame { return "Astria shows a picture's cost once it is accepted." }
         let length: Double? = action == .edit ? (longest.map { min(seconds, $0) } ?? seconds) : duration.map(Double.init)
-        if let known = director.known(family: familyID, resolution: resolution ?? family?.defaultResolution, seconds: length) {
+        if let known = director.known(family: familyID, resolution: baseRequest().resolution, seconds: length) {
             let each = known.dollars < 1 ? String(format: "%.0f¢", known.dollars * 100) : String(format: "$%.2f", known.dollars)
             return "About \(each) — what \(known.scaled ? "this works out to at the rate" : "the same") your \(known.from) earlier generation\(known.from == 1 ? "" : "s") cost."
         }
@@ -259,12 +292,13 @@ final class VZAIFormModel {
     // MARK: Generate
 
     /// Works out what would be sent and asks before sending (always, when it is more than one generation).
-    func prepareToGenerate() async {
-        guard !busy, problems.isEmpty else { return }
+    /// True when it was sent there and then (no question was asked).
+    @discardableResult func prepareToGenerate() async -> Bool {
+        guard !busy, problems.isEmpty else { return false }
         busy = true
         defer { busy = false }
         let drafts = await makeDrafts()
-        guard !drafts.isEmpty else { if message == nil { message = "That couldn't be made ready." }; return }
+        guard !drafts.isEmpty else { if message == nil { message = "That couldn't be made ready." }; return false }
         if director.prefs.confirm || drafts.count > 1 {
             var lines: [String] = []
             let f = family
@@ -278,15 +312,20 @@ final class VZAIFormModel {
             lines.append(drafts.count > 1 ? "Each piece: " + costLine : costLine)
             if let mc = director.balanceMC { lines.append("Balance: " + VZAICosts.text(mc)) }
             confirming = Confirmation(title: drafts.count > 1 ? "Send \(drafts.count) generations?" : "Send this to Astria?", lines: lines, drafts: drafts)
-        } else {
-            send(drafts)
+            return false
         }
+        return send(drafts) > 0
     }
 
     /// Returns how many were started.
     @discardableResult func send(_ drafts: [VZAIDraft]) -> Int {
         var started = 0
         for d in drafts where director.start(d) != nil { started += 1 }
+        if started == 0 {
+            message = director.notice ?? "That couldn't be started."
+            director.notice = nil
+            return 0
+        }
         var prefs = director.prefs
         prefs.family = familyID
         prefs.families[action.rawValue] = familyID
@@ -300,10 +339,14 @@ final class VZAIFormModel {
         base.request = baseRequest()
         base.audio = director.prefs.audio
         base.cut = director.prefs.cut
+        base.maxSide = director.prefs.maxSide
         base.projectID = session.project.id.uuidString
         base.projectName = session.project.name
-        for p in pictures { base.stages.append(.file(slot: "image", url: p.url, seconds: nil)) }
-        for s in sounds { base.stages.append(.file(slot: "audio", url: s.url, seconds: s.seconds)) }
+        // (Only where the screen shows them: a picture added for one kind of job isn't sent unseen with another.)
+        if takesReferences {
+            for p in pictures { base.stages.append(.file(slot: "image", url: p.url, seconds: nil)) }
+            for s in sounds { base.stages.append(.file(slot: "audio", url: s.url, seconds: s.seconds)) }
+        }
         let frame = VETimeUtil.frame(session.project.settings.frameRate)
         switch action {
         case .edit:
@@ -326,7 +369,7 @@ final class VZAIFormModel {
         case .generate, .broll:
             var d = base
             d.request.duration = duration
-            d.request.aspect = aspect ?? canvasAspect()
+            d.request.aspect = aspect
             for v in videos { d.stages.append(.file(slot: "video", url: v.url, seconds: v.seconds)) }
             d.clipID = clip?.id
             return [d]
@@ -364,10 +407,9 @@ final class VZAIFormModel {
             d.afterClipID = clip.id
             return [d]
         case .frame:
-            guard let clip, let source, let url, let at = session.project.mainStart(of: clip.id) else { return [] }
+            guard let clip, let source, let url else { return [] }
             var d = base
-            let offset = max(0, min(clip.timelineDuration, session.playback.currentTime - at))
-            let moment = VETimeUtil.seconds(clip.sourceTime(atOffset: offset))
+            let moment = frameMoment
             d.stages = [.frame(slot: "first", url: url, at: moment)]
             d.clipID = clip.id; d.mediaID = source.id
             d.sourceStart = moment
@@ -378,10 +420,30 @@ final class VZAIFormModel {
 
 // MARK: - The sheet
 
+/// The sheet. (The form behind it is made once, when the sheet appears — not each time the editor under it
+/// redraws, which is when this view's `init` runs.)
 struct VZAIDirectorSheet: View {
     let session: VEEditorSession
-    @State private var model: VZAIFormModel
+    let start: VZAIStart
+    @State private var model: VZAIFormModel?
+
+    var body: some View {
+        Group {
+            if let model {
+                VZAIDirectorBody(session: session, model: model, onQueue: start == .queue)
+            } else {
+                VZTheme.background.ignoresSafeArea()
+            }
+        }
+        .onAppear { if model == nil { model = VZAIFormModel(session: session, start: start) } }
+    }
+}
+
+struct VZAIDirectorBody: View {
+    let session: VEEditorSession
+    let model: VZAIFormModel
     @State private var tab: Int
+    @State private var path = NavigationPath()
     @State private var loop = VZAILoop()
     @State private var picking: Pick?
     @State private var pickSound = false
@@ -392,15 +454,15 @@ struct VZAIDirectorSheet: View {
 
     enum Pick: String, Identifiable { case first, last, pictures, videos; var id: String { rawValue } }
 
-    init(session: VEEditorSession, start: VZAIStart) {
+    init(session: VEEditorSession, model: VZAIFormModel, onQueue: Bool) {
         self.session = session
-        _model = State(initialValue: VZAIFormModel(session: session, start: start))
-        _tab = State(initialValue: start == .queue ? 1 : 0)
+        self.model = model
+        _tab = State(initialValue: onQueue ? 1 : 0)
     }
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack {
+        NavigationStack(path: $path) {
             Group {
                 if tab == 0 { create } else { VZAIQueueView(session: session, hooks: hooks) }
             }
@@ -424,7 +486,15 @@ struct VZAIDirectorSheet: View {
             Task { await director.refreshBalance() }
         }
         .onDisappear { loop.stop() }
-        .onChange(of: tab) { _, now in if now != 0 { loop.pause() } }
+        .onChange(of: tab) { _, now in
+            if now != 0 { loop.pause() }
+            path = NavigationPath()
+        }
+        .onChange(of: model.action) { _, now in
+            loop.pause()
+            if now == .frame { loop.range(start: model.lower, end: model.upper, show: model.frameMoment) }
+            else if now == .edit { loop.range(start: model.start, end: model.end, show: model.start) }
+        }
         .sheet(item: $picking) { kind in
             VZAIPhotoPicker(videos: kind == .videos, limit: kind == .first || kind == .last ? 1 : 6) { picked in
                 switch kind {
@@ -459,6 +529,7 @@ struct VZAIDirectorSheet: View {
                 guard let made = await VZAIPicks.picture(from: picture) else { return }
                 model.action = .animate
                 model.first = VZAIPicked(url: made.file, seconds: nil, thumb: made.thumb)
+                path = NavigationPath()
                 tab = 0
             }
         })
@@ -476,7 +547,7 @@ struct VZAIDirectorSheet: View {
                     words
                     modelCard
                     settings
-                    if [.generate, .broll, .animate, .edit].contains(model.action) { references }
+                    if model.takesReferences { references }
                     if model.action != .frame { sound }
                     advanced
                 }
@@ -508,7 +579,7 @@ struct VZAIDirectorSheet: View {
             ZStack {
                 Color.black
                 VZAILoopView(player: loop.player)
-                if !loop.isPlaying {
+                if !loop.isPlaying, model.action != .frame {
                     Image(systemName: "play.fill").font(.title2).padding(14).vzGlassOverMedia(Circle())
                 }
             }
@@ -516,7 +587,7 @@ struct VZAIDirectorSheet: View {
             .frame(maxHeight: 300)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
-            .onTapGesture { loop.toggle() }
+            .onTapGesture { if model.action != .frame { loop.toggle() } }
             if model.action == .edit {
                 VZAIRangeBar(lower: model.lower, upper: model.upper, start: $model.start, end: $model.end, least: min(1, model.upper - model.lower)) { movedStart in
                     loop.range(start: model.start, end: model.end, show: movedStart ? model.start : max(model.start, model.end - 0.6))
@@ -537,7 +608,13 @@ struct VZAIDirectorSheet: View {
                     note("This clip is HDR. The models work in standard range: it is sent in standard range, and what comes back is standard range.")
                 }
             } else if model.action == .frame {
-                note("The frame under the playhead is taken from the original video at its full size.")
+                Slider(value: Binding(get: { model.frameMoment }, set: { model.frameMoment = $0; loop.range(start: model.lower, end: model.upper, show: $0) }),
+                       in: model.lower...max(model.lower + 0.05, model.upper))
+                HStack {
+                    Text("Frame at \(Self.clock(model.frameMoment))").font(.caption.monospacedDigit())
+                    Spacer()
+                }
+                note("The frame shown is the one sent — taken from the original video at its full size.")
             } else if model.action == .transition {
                 note("Made between the last frame of this clip and the first frame of the next, as the timeline shows them.")
             }
@@ -586,6 +663,13 @@ struct VZAIDirectorSheet: View {
             }
             TextField(placeholder, text: $model.text, axis: .vertical).lineLimit(2...6)
                 .padding(12).background(VZTheme.raised, in: RoundedRectangle(cornerRadius: 12))
+            if model.ownWords {
+                HStack(alignment: .top, spacing: 8) {
+                    Text("What is sent was changed by hand (or written by Astria) and no longer follows this box.").font(.caption2).foregroundStyle(.orange)
+                    Spacer()
+                    Button("Follow it again") { model.resetWords() }.font(.caption2.weight(.semibold))
+                }
+            }
             DisclosureGroup(isExpanded: $showWords) {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("Prepare my words for the model", isOn: Binding(get: { director.prefs.prepare }, set: { director.prefs.prepare = $0; model.preparationChanged() }))
@@ -752,10 +836,13 @@ struct VZAIDirectorSheet: View {
             HStack {
                 Text("Sound").font(.footnote.weight(.semibold))
                 Spacer()
-                Picker("", selection: Binding(get: { director.prefs.audio }, set: { director.prefs.audio = $0 })) {
-                    ForEach(VZAIAudioMode.allCases) { m in Text(m.title).tag(m) }
+                // (Only an edit has an original whose sound can be kept or mixed; the choice is made again on Review.)
+                if model.action == .edit {
+                    Picker("", selection: Binding(get: { director.prefs.audio }, set: { director.prefs.audio = $0 })) {
+                        ForEach(VZAIAudioMode.allCases) { m in Text(m.title).tag(m) }
+                    }
+                    .labelsHidden()
                 }
-                .labelsHidden()
             }
             if model.family?.generatesAudio == true {
                 Toggle("Have the model make sound", isOn: Binding(get: { director.prefs.generateAudio }, set: { director.prefs.generateAudio = $0 }))
@@ -767,6 +854,12 @@ struct VZAIDirectorSheet: View {
     }
 
     private var soundNote: String {
+        if model.action == .broll { return "B-roll covers the picture only: the sound of what is under it carries on." }
+        if model.action != .edit {
+            return director.prefs.generateAudio && model.family?.generatesAudio == true
+                ? "The new footage comes with the sound the model makes. It can be muted when it is put on the timeline."
+                : "The new footage is silent unless the model is asked to make sound."
+        }
         switch director.prefs.audio {
         case .original: return "The original's own sound plays under the new picture, in step with it. It never leaves the phone unless you choose to send it."
         case .generated: return director.prefs.generateAudio ? "The model's sound is used; the original's is left out." : "Turn on \"Have the model make sound\", or the result will be silent."
@@ -787,6 +880,15 @@ struct VZAIDirectorSheet: View {
                     Text(director.prefs.cut == .exact
                          ? "The stretch is cut on the exact frames and encoded once at the highest quality. The whole of a video is sent as it is, untouched."
                          : "The file's own data, not re-encoded — but it can begin up to a second or two early, at the nearest key frame.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    Picker("Largest size sent", selection: Binding(get: { director.prefs.maxSide ?? 0 }, set: { director.prefs.maxSide = $0 == 0 ? nil : $0 })) {
+                        Text("As it is").tag(0)
+                        Text("4K").tag(3840)
+                        Text("1080p").tag(1920)
+                        Text("720p").tag(1280)
+                    }
+                    .font(.footnote)
+                    Text("Astria takes 100 MB a file. A long 4K stretch can be more: send it smaller, or shorter. (A model works at its own size anyway — the Size chosen above.)")
                         .font(.caption2).foregroundStyle(.secondary)
                     Toggle("Send the clip's sound too", isOn: Binding(get: { director.prefs.sendSound }, set: { director.prefs.sendSound = $0 })).font(.footnote)
                 }
@@ -813,7 +915,7 @@ struct VZAIDirectorSheet: View {
                 }
                 Spacer()
                 Button {
-                    Task { await model.prepareToGenerate() }
+                    Task { if await model.prepareToGenerate() { tab = 1 } }
                 } label: {
                     if model.busy { ProgressView().tint(.white).frame(width: 90) } else { Label("Generate", systemImage: "sparkles").frame(minWidth: 90) }
                 }
