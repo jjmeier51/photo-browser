@@ -107,10 +107,11 @@ nonisolated final class VZAITransfers: NSObject, URLSessionTaskDelegate, URLSess
         let description = "up|\(job)|\(slot)|\(Self.token(ticket.signedID))"
         let prefix = "up|\(job)|\(slot)|"
         let session = self.session
+        let sending = request                    // (as it now is: the closure below may not hold something still changeable)
         // An earlier upload of the same file is stopped first: only one may finish, and it must be this one.
         session.getAllTasks { tasks in
             for t in tasks where t.taskDescription?.hasPrefix(prefix) == true { t.cancel() }
-            let task = session.uploadTask(with: request, fromFile: file)
+            let task = session.uploadTask(with: sending, fromFile: file)
             task.taskDescription = description
             task.resume()
         }
