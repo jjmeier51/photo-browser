@@ -451,6 +451,10 @@ nonisolated struct VZAIJob: Codable, Equatable, Sendable, Identifiable {
     var sendStarted: Date?
     /// How many times a transfer for this job has had to be started again.
     var attempts = 0
+    /// Entries of the prompt's results that were fetched and turned out not to be the result (a picture, for a
+    /// video) — by `VZAIReply.key`, never the address — and the one being fetched now.
+    var rejected: [String]?
+    var fetching: String?
     /// Its files have been gathered on the phone (so it can be picked up again after a failure). Optional, like
     /// every field added after the first build must be: a job saved before a field existed has no value for
     /// it, and a field that isn't optional would make that job unreadable.
@@ -836,6 +840,9 @@ nonisolated enum VZAIReply {
     struct Prompt: Equatable, Sendable {
         var id: Int
         var media: [String] = []
+        /// What each of `media` is said to be, side by side with it: "video", "image", or "" when neither its
+        /// stated type nor its address says.
+        var kinds: [String] = []
         var failure: String?
         var costMC: Int?
         /// nil: Astria didn't say. (`started_training_at`: null until work begins.)
@@ -847,6 +854,18 @@ nonisolated enum VZAIReply {
         var isVideo = false
         var isDone: Bool { !media.isEmpty }
         var isSettled: Bool { isDone || failure != nil }
+
+        /// The addresses worth fetching as this prompt's result, best first. **Astria lists everything a prompt
+        /// made in one array** — and for a video that can be a picture (the first frame the video was made
+        /// from) as well as the video, in no promised order. So for a video: what is said to be a video first,
+        /// then what isn't said to be anything; what is said to be a picture is never the video. `rejected`:
+        /// entries already fetched and found not to be the thing (by `key`), left out.
+        func candidates(video: Bool, rejected: Set<String> = []) -> [String] {
+            let pairs = zip(media, kinds + Array(repeating: "", count: max(0, media.count - kinds.count)))
+                .filter { !rejected.contains(VZAIReply.key(of: $0.0)) }
+            let wanted = video ? "video" : "image", other = video ? "image" : "video"
+            return pairs.filter { $0.1 == wanted }.map(\.0) + pairs.filter { $0.1 != wanted && $0.1 != other }.map(\.0)
+        }
     }
 
     static func prompt(from data: Data) -> Prompt? {
@@ -863,8 +882,11 @@ nonisolated enum VZAIReply {
         var p = Prompt(id: id)
         // (Pictures and videos alike are in `images`: addresses as plain text, or objects with a `url`.)
         for item in (d["images"] as? [Any]) ?? [] {
-            if let s = item as? String, !s.isEmpty { p.media.append(s) }
-            else if let o = item as? [String: Any], let s = o["url"] as? String, !s.isEmpty { p.media.append(s) }
+            if let s = item as? String, !s.isEmpty {
+                p.media.append(s); p.kinds.append(kind(ofAddress: s, stated: nil))
+            } else if let o = item as? [String: Any], let s = o["url"] as? String, !s.isEmpty {
+                p.media.append(s); p.kinds.append(kind(ofAddress: s, stated: (o["content_type"] as? String) ?? (o["mime_type"] as? String)))
+            }
         }
         if let e = d["user_error"] as? String, !e.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { p.failure = e }
         p.costMC = VZAICatalog.number(d["cost_mc"]).map { Int($0) }
@@ -875,6 +897,81 @@ nonisolated enum VZAIReply {
         p.isVideo = VZAICatalog.flag(d["is_video"]) || !p.videoPrompt.isEmpty
         if let when = d["created_at"] as? String { p.createdAt = date(when) }
         return p
+    }
+
+    /// "video" / "image" / "": what an entry is, by its stated type when it has one, else by its address's ending.
+    static func kind(ofAddress address: String, stated: String?) -> String {
+        if let t = stated?.lowercased() {
+            if t.hasPrefix("video/") { return "video" }
+            if t.hasPrefix("image/") { return "image" }
+        }
+        let path = URLComponents(string: address)?.path ?? address
+        let ext = (path as NSString).pathExtension.lowercased()
+        if ["mp4", "mov", "m4v", "webm", "mkv"].contains(ext) { return "video" }
+        if ["jpg", "jpeg", "png", "webp", "gif", "heic", "avif"].contains(ext) { return "image" }
+        return ""
+    }
+
+    /// A short name for an entry that is the same each time the prompt is asked about (its address without
+    /// the signed part, hashed) — so that "this one wasn't it" can be remembered without keeping the address.
+    static func key(of address: String) -> String {
+        let parts = URLComponents(string: address)
+        let stable = (parts?.host ?? "") + (parts?.path ?? address)
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in stable.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return String(hash, radix: 16)
+    }
+
+    /// What a file really is, by its first bytes — whatever it is called and whatever it was said to be.
+    enum Sniffed: String, Equatable, Sendable {
+        case mp4, mov, webm, jpeg, png, webp, gif, text, unknown
+        var isVideo: Bool { self == .mp4 || self == .mov || self == .webm }
+        var isPicture: Bool { self == .jpeg || self == .png || self == .webp || self == .gif }
+        /// The ending a file of this kind must have for the system to open it.
+        var ending: String? {
+            switch self {
+            case .mp4: return "mp4"
+            case .mov: return "mov"
+            case .webm: return "webm"
+            case .jpeg: return "jpg"
+            case .png: return "png"
+            case .webp: return "webp"
+            case .gif: return "gif"
+            case .text, .unknown: return nil
+            }
+        }
+        var words: String {
+            switch self {
+            case .mp4, .mov: return "a video"
+            case .webm: return "a WebM video"
+            case .jpeg, .png, .webp, .gif: return "a picture"
+            case .text: return "a web page or a message, not a file"
+            case .unknown: return "a file of a kind Videoza doesn't know"
+            }
+        }
+    }
+
+    static func sniff(_ head: Data) -> Sniffed {
+        let b = [UInt8](head.prefix(16))
+        guard b.count >= 12 else { return b.isEmpty ? .unknown : (looksLikeText(b) ? .text : .unknown) }
+        if b[4] == 0x66, b[5] == 0x74, b[6] == 0x79, b[7] == 0x70 {                 // "ftyp"
+            return b[8] == 0x71 && b[9] == 0x74 ? .mov : .mp4                       // brand "qt  " is QuickTime
+        }
+        if b[0] == 0x1A, b[1] == 0x45, b[2] == 0xDF, b[3] == 0xA3 { return .webm }
+        if b[0] == 0xFF, b[1] == 0xD8, b[2] == 0xFF { return .jpeg }
+        if b[0] == 0x89, b[1] == 0x50, b[2] == 0x4E, b[3] == 0x47 { return .png }
+        if b[0] == 0x52, b[1] == 0x49, b[2] == 0x46, b[3] == 0x46, b[8] == 0x57, b[9] == 0x45, b[10] == 0x42, b[11] == 0x50 { return .webp }
+        if b[0] == 0x47, b[1] == 0x49, b[2] == 0x46, b[3] == 0x38 { return .gif }
+        // (A QuickTime file that begins with its "moov" / "mdat" / "wide" / "free" box and has no "ftyp".)
+        let box = String(bytes: b[4..<8], encoding: .ascii) ?? ""
+        if ["moov", "mdat", "wide", "free", "skip"].contains(box) { return .mov }
+        return looksLikeText(b) ? .text : .unknown
+    }
+
+    private static func looksLikeText(_ b: [UInt8]) -> Bool {
+        let start = b.drop { $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 || $0 == 0xEF || $0 == 0xBB || $0 == 0xBF }
+        guard let first = start.first else { return false }
+        return first == 0x3C || first == 0x7B || first == 0x5B                        // "<"  "{"  "["
     }
 
     static func prompts(from data: Data) -> [Prompt] {

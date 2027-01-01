@@ -10019,3 +10019,13 @@ slot a third their height. The tool area is now `.fixedSize` (never squeezed), t
 the screen has and scrolls within it, and the picture gives up a little more room while a panel is open. The
 crop screen is protected the same way. And **AI Director has a button in the editor's top bar** — it had been
 only in the bottom tool rows, and wasn't found. Detail: `docs/videoza.md` §6f. Not run on an iPhone.
+
+### 15.9 Videoza AI Director: the first real run, and the download that failed (Jan 1, 2027)
+
+The owner's first AI edit went all the way through at Astria — key, upload, the one paid request, polling — and
+then failed at the download: "isn't a video that can be opened". The code had taken the first entry of the
+prompt's `images` as the video; Astria lists everything a prompt made there, which for a video can include a
+picture. Now the entries are sorted by what they say they are, what is fetched is judged by its own first bytes
+and named for what it is, a picture that arrives for a video job is set aside while the prompt is asked about
+again, and a failure says what came back. Try Again on the failed job fetches the video at no cost. Detail:
+`docs/videoza-ai-director.md` §11. Tested here (180 checks); the fix itself has not been run on the iPhone.

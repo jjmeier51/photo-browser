@@ -44,6 +44,8 @@ confirm for video.
 - `@Video1`, `@Video2`… and `@Audio1`… name the videos and sounds sent, by their order.
 - **Done / failed**: a prompt (`GET /prompts/{id}.json`) is done when `images` is not empty — videos come back
   there too — and failed when it carries `user_error`. Cost is `cost_mc` (thousandths of a cent).
+  **`images` is everything the prompt made, not "the video"** (learned from the first real run, §11): for a video
+  it can hold a picture as well — and the first entry is not promised to be the video.
 - Balance: `GET /users` → `usd_balance_mc`.
 - `Idempotency-Key` on every write: a repeat with the same key is answered with the request already accepted.
 - Astria's own writer of edit prompts: `POST /variate/prompt` (`brief`, `tune_ids`) → `video_prompt`.
@@ -285,3 +287,34 @@ SwiftUI, or Astria itself.
 The numbers most likely to need a second look once real answers are seen: whether `prompt[num_images]=1` and a
 tune in the address suit a video with no first-frame image; what a model's refused length looks like; how fast
 iOS grants background refreshes.
+
+---
+
+## 11. The first real run (Jan 1, 2027) — and what it taught
+
+The owner ran an edit on the iPhone. **The whole path to Astria worked first time** — the key, the cut, the
+direct upload, the one paid request, the polling: Astria made the video. The download then failed with "What came
+back from Astria isn't a video that can be opened."
+
+**Why.** The code took `images[0]` as the result and named the file by the address's ending (or `.mp4`). What
+Astria lists in `images` is *everything the prompt made*; for a video prompt that can include a picture (the
+frame the video starts from), and nothing promises the video comes first. The file fetched wasn't a video; five
+tries fetched the same entry five times.
+
+**What is done now** (`VZAIReply.candidates` / `key` / `sniff`, `VZAIDirector.take` / `finish`; 13 new checks):
+
+- Entries are sorted by what they are *said* to be — a stated `content_type`, else the address's ending: for a
+  video job, videos first, then entries that say nothing; an entry that says it is a picture is never the video.
+- What is fetched is then judged **by its own first bytes** (`sniff`: MP4 / QuickTime / WebM / JPEG / PNG / WebP /
+  GIF / a page of text), not by its name — and the file is named for what it is, since the system opens a file by
+  its ending.
+- A picture that arrives for a video job is not a failure: it is set aside (remembered by a hash of its address
+  without the signed part — never the address) and the prompt is asked about again, for another entry or for the
+  video when Astria lists it ("Astria has the first picture; the video isn't listed yet").
+- A page or a message where a file should be is tried again a few times, then said as that; a WebM (which an
+  iPhone can't open) is said as that. Every failure now says **what** came back and how large it was, so the next
+  surprise names itself.
+- **Try again** on a job that failed this way looks at the prompt afresh — with the new code it takes the video.
+  It costs nothing: the generation already exists at Astria.
+
+Not confirmed even now: what exactly `images` held in that run (the new messages will say, if it happens again).

@@ -120,7 +120,10 @@ Guidance for AI assistants working in this repository.
 > (`VZAIKeychain`), nothing in `AI/` logs, and Photo Browser is not touched or depended on; **(w)** `VZAICore`,
 > `VZAIClient` and `VZAITimeline` are Foundation only and tested on Linux — `sh Videoza/tests/ai/run.sh` and the
 > model test — keep them so; **never test against Astria without the owner's say (it spends their balance).**
-> Not built: an overlay track / masked compositing, a Live Activity. Never run on an iPhone or against Astria.
+> Not built: an overlay track / masked compositing, a Live Activity. **First run on the iPhone against Astria on
+> Jan 1, 2027: the whole path worked up to the download** (`docs/videoza-ai-director.md` §11) — **a prompt's `images`
+> is everything it made, not "the video"**: choose with `VZAIReply.candidates`, judge the file by its own bytes
+> (`sniff`) and name it for what it is, never take `images[0]` or trust an address's ending.
 > **Two faults seen on the iPhone (`docs/videoza.md` §6f):** **(x)** the preview's retouch works at the size the
 > preview draws (`VZFX.side(… shown:)`) — never a fixed small size again — and a proxy is only for a drive that can't
 > deliver the video (`needsProxy`), at 1080p; **(y)** in a tool panel the ✕ / title / ✓ row is **under** the controls

@@ -191,6 +191,29 @@ struct AITests {
         check(bad?.isSettled == true && bad?.isDone == false && bad?.failure == "Input video is too short", "a generation that failed says why")
         check(VZAIReply.prompt(from: Data(#"[{"id": 96}]"#.utf8))?.id == 96 && VZAIReply.prompt(from: Data("<html>".utf8)) == nil, "a list's first item is the prompt; a page is not one")
         check(VZAIReply.prompts(from: Data(#"[{"id": 1}, {"id": 2, "video_prompt": "x"}, "junk"]"#.utf8)).map(\.id) == [1, 2], "a list of prompts is read item by item")
+        // a video's results can hold a picture too (the first frame), in no promised order
+        let mixed = VZAIReply.prompt(from: Data(#"{"id": 97, "images": ["https://mp.example/a/first.jpg?sig=1", "https://mp.example/a/out.mp4?sig=1"]}"#.utf8))!
+        check(mixed.kinds == ["image", "video"] && mixed.candidates(video: true) == ["https://mp.example/a/out.mp4?sig=1"], "of a picture and a video, the video is the video's result — whatever the order")
+        check(mixed.candidates(video: false) == ["https://mp.example/a/first.jpg?sig=1"], "…and the picture is a picture job's")
+        let bare = VZAIReply.prompt(from: Data(#"{"id": 98, "images": ["https://mp.example/x/abc123", {"url": "https://mp.example/x/def456", "content_type": "video/mp4"}, {"url": "https://mp.example/x/ghi789", "content_type": "image/png"}]}"#.utf8))!
+        check(bare.kinds == ["", "video", "image"] && bare.candidates(video: true) == ["https://mp.example/x/def456", "https://mp.example/x/abc123"],
+              "what is said to be a video comes first, then what isn't said to be anything; a stated picture never")
+        let signed = "https://mp.example/x/abc123?X-Amz-Signature=zzz&Expires=9"
+        check(VZAIReply.key(of: signed) == VZAIReply.key(of: "https://mp.example/x/abc123") && VZAIReply.key(of: signed) != VZAIReply.key(of: "https://mp.example/x/def456")
+              && !VZAIReply.key(of: signed).contains("abc"), "an entry is known again whatever its signature, without its address being kept")
+        check(bare.candidates(video: true, rejected: [VZAIReply.key(of: "https://mp.example/x/def456")]) == ["https://mp.example/x/abc123"], "one found not to be it is not fetched again")
+        let onlyPicture = VZAIReply.prompt(from: Data(#"{"id": 99, "images": ["https://mp.example/a/first.png"]}"#.utf8))!
+        check(onlyPicture.candidates(video: true).isEmpty && onlyPicture.isDone, "a video prompt that lists only a picture has no video to fetch yet")
+        // what a file is, by its first bytes
+        func head(_ bytes: [UInt8]) -> Data { Data(bytes + [UInt8](repeating: 0, count: max(0, 16 - bytes.count))) }
+        check(VZAIReply.sniff(head([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D])) == .mp4, "an MP4 is told by its ftyp box")
+        check(VZAIReply.sniff(head([0, 0, 0, 0x14, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20])) == .mov, "…a QuickTime file by its brand")
+        check(VZAIReply.sniff(head([0x1A, 0x45, 0xDF, 0xA3])) == .webm && VZAIReply.sniff(head([0xFF, 0xD8, 0xFF, 0xE0])) == .jpeg
+              && VZAIReply.sniff(head([0x89, 0x50, 0x4E, 0x47])) == .png, "WebM, JPEG and PNG by their first bytes")
+        check(VZAIReply.sniff(Data("RIFF\u{0}\u{0}\u{0}\u{0}WEBPVP8 ".utf8)) == .webp && VZAIReply.sniff(Data("GIF89a..........".utf8)) == .gif, "WebP and GIF")
+        check(VZAIReply.sniff(Data("<!DOCTYPE html><html>".utf8)) == .text && VZAIReply.sniff(Data("  {\"error\": \"expired\"}".utf8)) == .text, "a page or a message is not a file")
+        check(VZAIReply.sniff(Data()) == .unknown && VZAIReply.sniff(head([1, 2, 3, 4, 5, 6, 7, 8])) == .unknown, "anything else is not guessed at")
+        check(VZAIReply.Sniffed.mp4.isVideo && VZAIReply.Sniffed.jpeg.isPicture && !VZAIReply.Sniffed.text.isVideo && VZAIReply.Sniffed.mov.ending == "mov", "each kind knows what it is")
         let ticket = VZAIReply.ticket(from: Data(#"{"signed_id": "abc", "public_url": "https://x", "direct_upload": {"url": "https://store.example/put", "headers": {"Content-Type": "video/mp4", "Content-MD5": "q"}}}"#.utf8))
         check(ticket?.signedID == "abc" && ticket?.url == "https://store.example/put" && ticket?.headers["Content-MD5"] == "q", "where a file goes, and its id")
         check(VZAIReply.ticket(from: Data(#"{"signed_id": "abc", "direct_upload": {"url": "http://plain.example/put"}}"#.utf8)) == nil, "a file is never sent to an address that isn't https")

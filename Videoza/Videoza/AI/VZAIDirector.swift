@@ -531,7 +531,10 @@ final class VZAIDirector {
         guard let job = store.job(id), job.state == .failed || job.state == .cancelled else { return }
         if job.promptID != nil {
             // (Followed afresh: its day of waiting starts again.)
-            change(id) { $0.state = .generating; $0.error = nil; $0.errorKind = nil; $0.nextPoll = Date(); $0.attempts = 0; $0.submittedAt = Date() }
+            change(id) {
+                $0.state = .generating; $0.error = nil; $0.errorKind = nil; $0.nextPoll = Date(); $0.attempts = 0; $0.submittedAt = Date()
+                $0.polls = 0; $0.rejected = nil; $0.fetching = nil
+            }
         } else if job.uncertain || job.sendStarted != nil {
             // (It may have been accepted: it is looked for again — not sent.)
             change(id) { $0.uncertain = true; $0.state = .submitted; $0.error = nil; $0.errorKind = nil; $0.polls = 0; $0.nextPoll = Date() }
@@ -788,21 +791,35 @@ final class VZAIDirector {
             tell(id, "AI Director", "A generation failed: \(why)")
             return
         }
-        if let address = prompt.media.first {
-            let fromAddress = URL(string: address)?.pathExtension.lowercased() ?? ""
-            let known = ["mp4", "mov", "m4v", "webm", "jpg", "jpeg", "png", "webp"]
-            let ext = known.contains(fromAddress) ? fromAddress : (job.isVideo ? "mp4" : "jpg")
-            let dest = folder(of: job).appendingPathComponent("result.\(ext)")
-            change(id) { $0.state = .downloading; $0.error = nil; if let c = prompt.costMC { $0.costMC = c } }
+        // Which of what Astria lists is the result. (It lists everything a prompt made in one array — for a video
+        // that can include the picture it started from — so the first entry is not assumed to be it.)
+        let rejected = Set(job.rejected ?? [])
+        if let address = prompt.candidates(video: job.isVideo, rejected: rejected).first {
+            // (Named for what it turns out to be once it is here — `finish` looks at the file itself.)
+            let dest = folder(of: job).appendingPathComponent("result.part")
+            let key = VZAIReply.key(of: address)
+            change(id) { $0.state = .downloading; $0.error = nil; $0.fetching = key; if let c = prompt.costMC { $0.costMC = c } }
             // (The address is used here and kept nowhere: it is a key to the video.)
             VZAITransfers.shared.download(address, job: id, to: dest)
             return
         }
+        if !prompt.media.isEmpty {
+            // Astria lists something, and none of it is the result.
+            if !job.isVideo {
+                fail(id, "What Astria lists for this isn't a picture.", kind: "result")
+                return
+            }
+            if job.polls > 45 {
+                fail(id, "Astria lists a picture for this generation but no video. If the video is on astria.ai, Try Again looks once more.", kind: "result")
+                return
+            }
+        }
+        let waitingForVideo = !prompt.media.isEmpty
         change(id) {
             $0.state = prompt.started == false ? .queued : .generating
             $0.polls += 1
             $0.nextPoll = Date().addingTimeInterval(VZAIPoll.wait(after: $0.polls))
-            $0.error = nil
+            $0.error = waitingForVideo ? "Astria has the first picture; the video isn't listed yet." : nil
             if let c = prompt.costMC { $0.costMC = c }
             // (A day with no end to it. Astria keeps results 30 days: it can be followed again, or brought in later.)
             if let sent = $0.submittedAt, Date().timeIntervalSince(sent) > 86_400 {
@@ -819,37 +836,88 @@ final class VZAIDirector {
         guard job.state == .downloading else { return }
         let isVideo = job.isVideo
         Task { [weak self] in
+            // What the file **is**, by its first bytes — not by its name, nor by what it was listed as.
+            let looked: (what: VZAIReply.Sniffed, bytes: Int64) = await Task.detached(priority: .userInitiated) {
+                var head = Data()
+                if let handle = try? FileHandle(forReadingFrom: file) {
+                    head = (try? handle.read(upToCount: 32)) ?? Data()
+                    try? handle.close()
+                }
+                return (VZAIReply.sniff(head), VZAIFiles.size(of: file))
+            }.value
+            guard let self else { return }
+            guard self.store.job(id)?.state == .downloading else { return }
+            let what = looked.what
+            let size = ByteCountFormatter.string(fromByteCount: looked.bytes, countStyle: .file)
+
+            if isVideo, what == .webm {
+                try? FileManager.default.removeItem(at: file)
+                self.fail(id, "Astria's result is a WebM video, which an iPhone can't open. It is still at Astria.", kind: "result")
+                return
+            }
+            if (isVideo && what.isPicture) || (!isVideo && what.isVideo) {
+                // Not the result, but a real file: the picture a video was made from, say. It is set aside, and
+                // the prompt is asked about again — for another entry, or for the video when Astria lists it.
+                try? FileManager.default.removeItem(at: file)
+                self.change(id) {
+                    if let key = $0.fetching { $0.rejected = ($0.rejected ?? []) + [key] }
+                    $0.fetching = nil
+                    $0.state = .generating
+                    $0.nextPoll = Date().addingTimeInterval(2)
+                }
+                return
+            }
+            if what == .text {
+                // The address answered with a page or a message (an address gone stale, a check at the door).
+                try? FileManager.default.removeItem(at: file)
+                if (self.store.job(id)?.attempts ?? 9) < 4 {
+                    self.change(id) { $0.attempts += 1; $0.fetching = nil; $0.state = .generating; $0.nextPoll = Date().addingTimeInterval(8) }
+                } else {
+                    self.fail(id, "Astria's address for the result gave back a web page or a message (\(size)), not a file. The result is still at Astria: Try Again fetches it.", kind: "result")
+                }
+                return
+            }
+
+            // Named for what it is (the system opens a file by its ending).
+            let ending = what.ending ?? (isVideo ? "mp4" : "jpg")
+            let named = file.deletingLastPathComponent().appendingPathComponent("result." + ending)
+            if named.path != file.path {
+                try? FileManager.default.removeItem(at: named)
+                try? FileManager.default.moveItem(at: file, to: named)
+            }
+            let kept = FileManager.default.fileExists(atPath: named.path) ? named : file
+
             var facts: VZAIMedia.Facts?
             var sound = false
-            var ok = false
             if isVideo {
-                facts = await VZAIMedia.facts(of: file)
-                ok = (facts?.seconds ?? 0) > 0.05
+                facts = await VZAIMedia.facts(of: kept)
+                if (facts?.seconds ?? 0) <= 0.05 { facts = nil }
                 sound = facts?.hasSound ?? false
             } else {
-                let size: (Int, Int)? = await Task.detached(priority: .userInitiated) {
-                    guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+                let dimensions: (Int, Int)? = await Task.detached(priority: .userInitiated) {
+                    guard let source = CGImageSourceCreateWithURL(kept as CFURL, nil),
                           let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                           let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int else { return nil }
                     return (w, h)
                 }.value
-                if let size { facts = VZAIMedia.Facts(width: size.0, height: size.1); ok = true }
+                if let dimensions { facts = VZAIMedia.Facts(width: dimensions.0, height: dimensions.1) }
             }
-            guard let self else { return }
-            guard ok, let facts else {
-                try? FileManager.default.removeItem(at: file)
-                if (self.store.job(id)?.attempts ?? 9) < 5 {
-                    self.change(id) { $0.attempts += 1; $0.state = .generating; $0.nextPoll = Date().addingTimeInterval(8) }
+            guard self.store.job(id)?.state == .downloading else { return }
+            guard let facts else {
+                try? FileManager.default.removeItem(at: kept)
+                if (self.store.job(id)?.attempts ?? 9) < 2 {
+                    // (Once more: a download cut short looks like this.)
+                    self.change(id) { $0.attempts += 1; $0.fetching = nil; $0.state = .generating; $0.nextPoll = Date().addingTimeInterval(8) }
                 } else {
-                    self.fail(id, "What came back from Astria isn't a \(isVideo ? "video" : "picture") that can be opened.", kind: "result")
+                    self.fail(id, "What came back from Astria is \(what.words) (\(size)) that this iPhone can't open as a \(isVideo ? "video" : "picture"). It is still at Astria.", kind: "result")
                 }
                 return
             }
-            guard self.store.job(id)?.state == .downloading else { return }
             self.change(id) {
-                $0.resultFile = file.lastPathComponent
+                $0.resultFile = kept.lastPathComponent
                 $0.resultSeconds = isVideo ? facts.seconds : nil
                 $0.resultWidth = facts.width; $0.resultHeight = facts.height; $0.resultHasSound = sound
+                $0.fetching = nil
                 $0.state = .ready; $0.finishedAt = Date(); $0.error = nil
             }
             self.tell(id, "AI Director", "\"\(self.store.job(id)?.title ?? "Your generation")\" is ready to look at.")
