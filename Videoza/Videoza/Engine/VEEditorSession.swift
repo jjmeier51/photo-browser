@@ -31,6 +31,16 @@ import AVFoundation
     @ObservationIgnored private var derivedActive = 0
     @ObservationIgnored var coverDirty = false
     @ObservationIgnored var vzGestureOwnsStep = false
+    /// Videoza: the next sound brought in takes the place of the videos' own (Audio ▸ Replace the Sound): it
+    /// starts at the beginning, runs the length of the video, and the clips' own sound is muted.
+    @ObservationIgnored var replaceSoundWithNext = false
+    /// Videoza: the painted-out region the Remove panel is working on (its frame is the one on the preview).
+    var selectedEraseID: String?
+    /// Following a region through the clip: how far along (nil: not under way).
+    var followProgress: Double?
+    @ObservationIgnored var followTask: Task<Void, Never>?
+    @ObservationIgnored var followRun = 0
+    @ObservationIgnored var eraseGestureBase: (region: VZEraseRegion, scale: Double)?
     /// Videoza: the Compare button is held — the selected clip is shown without its effects (nothing is changed).
     var comparing = false { didSet { if comparing != oldValue { rebuildPreview() } } }
     @ObservationIgnored private var rebuildTask: Task<Void, Never>?
@@ -531,11 +541,16 @@ import AVFoundation
     }
 
     func appendSources(_ sources: [VEMediaSource], insertAtPlayhead: Bool) {
+        // (Read and put down before anything else: an import that brings nothing must not leave it set for the next.)
+        let asked = replaceSoundWithNext
+        replaceSoundWithNext = false
         guard !sources.isEmpty else { return }
         let photoDuration = project.settings.defaultPhotoDuration
         let playhead = playback.currentTime
         var firstNewID: String?
-        edit("Add media") { p in
+        let replacing = asked && sources.contains { $0.kind == .audio }
+        var replaced = false
+        edit(replacing ? "Replace sound" : "Add media") { p in
             var insertIndex = p.tracks.main.count
             if insertAtPlayhead {
                 // Nearest cut to the playhead; never splits a clip.
@@ -558,8 +573,23 @@ import AVFoundation
                 case .audio:
                     if p.tracks.audio.isEmpty { p.tracks.audio.append([]) }
                     let lane = 0
-                    let start = p.tracks.audio[lane].map(\.timelineEnd).max() ?? 0
-                    p.tracks.audio[lane].append(VEAudioClip(mediaId: s.id, sourceRange: VERange(start: 0, duration: max(1, s.duration)), timelineStart: max(start, playhead)))
+                    if replacing {
+                        // One sound takes the place: the first of what was brought in, and instead of any
+                        // that an earlier Replace put there (two would play on top of each other).
+                        if replaced { continue }
+                        replaced = true
+                        p.tracks.audio[lane].removeAll { $0.extra["replaces"] == .bool(true) }
+                        var sound = VEAudioClip(mediaId: s.id, sourceRange: VERange(start: 0, duration: max(1, s.duration)), timelineStart: 0)
+                        sound.extra["replaces"] = .bool(true)
+                        sound.loops = true
+                        sound.fadeOut = VETimeUtil.fromSeconds(1.5)
+                        p.tracks.audio[lane].append(sound)
+                        p.settings.muteOriginalAudio = true
+                        continue
+                    }
+                    // Videoza: at the playhead, alongside whatever else is playing there (each sound has its
+                    // own track now; they used to be queued one after another).
+                    p.tracks.audio[lane].append(VEAudioClip(mediaId: s.id, sourceRange: VERange(start: 0, duration: max(1, s.duration)), timelineStart: playhead))
                     continue
                 }
                 if firstNewID == nil { firstNewID = clip.id }
@@ -773,7 +803,9 @@ struct VEImportRequest: Identifiable {
     var insertAtPlayhead: Bool
     /// Videoza: only music and sounds are being asked for.
     var audioOnly = false
-    var id: String { (insertAtPlayhead ? "playhead" : "end") + (audioOnly ? "-audio" : "") }
+    /// Videoza: what is picked takes the place of the videos' own sound (Audio ▸ Replace the Sound).
+    var replaceSound = false
+    var id: String { (insertAtPlayhead ? "playhead" : "end") + (audioOnly ? "-audio" : "") + (replaceSound ? "-replace" : "") }
 }
 
 struct VEImportProgress {

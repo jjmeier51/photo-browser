@@ -181,6 +181,10 @@ nonisolated enum VEExportPreflight {
         let flag = cancelFlag
         let gate = self.gate
         let settings = self.settings
+        // What this export has to get through, for the next one's time guess (`VZExportPace`).
+        let canvas = project.settings.canvas.scaled(to: settings.resolution)
+        let retouched = project.tracks.main.contains { $0.fx?.needsAnalysis == true }
+        let work = Double(max(1, canvas.width * canvas.height)) / 1_000_000 * Double(max(1, settings.frameRate)) * VETimeUtil.seconds(project.duration)
         Task {
             // Asked before the export begins: the question itself takes the app out of "active" for a moment,
             // which would otherwise hold an export that had only just started.
@@ -194,6 +198,8 @@ nonisolated enum VEExportPreflight {
             case .success(let url):
                 outputBytes = store.fileSize(url)
                 fraction = 1
+                // (A very short export is mostly setting up, and says little about the pace.)
+                if elapsed >= 5 { VZExportPace.note(work / max(0.5, elapsed - 2), retouched: retouched) }
                 status = .done(url)
                 if settings.saveToPhotos { Self.saveCopyToPhotos(url) }
                 if away { Self.notify("Export finished", "\(settings.fileName) is ready in Videoza.") }

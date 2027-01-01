@@ -9822,7 +9822,7 @@ how a frame is drawn, the rules for changing it, what was run and what never has
 - **Sending is reading**: no code path on either side writes to a video that is sent. Same drive folder in both apps
   (a marker file proves it) → the videos are named, not copied; otherwise Photo Browser asks before copying into
   the app group's folder.
-- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 88 checks) and this
+- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 165 checks) and this
   app's file work for the hand-over against real folders (`sh Videoza/tests/handoff/run.sh`, 31 checks — sources
   checked untouched). **Never run:** the app itself, in Xcode or on an iPhone.
 
@@ -9871,3 +9871,32 @@ unbuilt in `docs/videoza-performance-research.md`.
 
 The model test has 88 checks. **None of the above has run on an iPhone** — `docs/videoza.md` §9 lists what to
 look at first and what each outcome means.
+
+### 15.3 Videoza after its first build: the two broken layouts, Liquid Glass, and nine more things (Jan 1, 2027)
+
+The owner built Videoza and sent two screenshots — the first time it had run. Home's project covers spilled over
+their tiles and each other; in the editor Close, the project's name and Export were drawn over one another, with
+a black band under the tools. Asked for with them: a sleeker, more CapCut-like design with Liquid Glass; the order
+of several videos chosen before they are sent from Photo Browser; Reorder Clips in the editor; the export's size
+and time said up front; better body, makeup and hair tools; removing unwanted objects (HDR-safe); more audio,
+with the original sound replaceable and thirty generic music tracks; and a change of camera angle. Detail:
+`docs/videoza.md` §5, §6c, §7; design research: `docs/videoza-design-research.md`.
+
+- **The two layouts.** Covers: a picture filled to a frame was in a *stack* with the frame's shape, asked for more
+  room than the frame, and the stack grew — now it is an overlay of the shape, cut to it. Header: on iOS 26 every
+  navigation-bar item becomes a glass capsule of its own and a long title is given no room; the editor now draws
+  its own bar (✕ · name · resolution · Export), which can't overlap. The picture takes the height the rows below
+  leave (it was a fixed 38 %).
+- **Look.** `VZGlass.swift`: glass on the controls that float (iOS 26; the old material before), never on tiles,
+  lists or panels. Tool buttons CapCut's way (symbol over label, a back button pinned at the row's left, Retouch
+  a level down). Home tiles 3:4 with the name over a shade.
+- **Order before sending** (Photo Browser, `VideozaOrderSheet` in `VideozaBridge.swift`): more than one video →
+  a list to drag into order (or Oldest / Newest First, By Name, Reverse), then the send as before. The order is
+  the timeline's: `VideozaSend.plan` → `Handoff.items` → Videoza's intake all keep it. Sending still only reads.
+- **In Videoza**: Reorder Clips; "≈ size · about time" on the export sheet; Remove (with Follow); Camera; body
+  presets and five new body / face values; five new makeup values and four looks; hair by colour, highlights,
+  shine, under-eye; Audio with Replace the Sound, looping, per-sound tracks and thirty generated pieces.
+- **The music** is made by `mac/videoza_music.py` (numpy + ffmpeg): every note from seeded random choices and
+  synthesised instruments, so it is nobody's recording — nothing to license. Never edited by hand.
+
+Tests: model 165, hand-over 51. **None of this round has run on an iPhone.**

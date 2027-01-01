@@ -50,6 +50,41 @@ nonisolated func mtime(_ url: URL) -> Date? { (try? FileManager.default.attribut
         do { try VideozaSend.copy(stopped, progress: { _ in }, stop: { true }) } catch is CancellationError { threw = true }
         check(threw && VideozaLink.handoff(stopped.handoff.id) == nil, "a stopped copy sends nothing")
 
+        // --- several at once: the order chosen is the order handed over ---
+        let turned = VideozaSend.plan([c, b, a], root: drive, local: false, tags: tags)
+        check(turned.urls == [c, b, a], "a plan keeps the videos in the order it was given")
+        check(turned.handoff.items.map(\.rel) == ["Trips/a.mov", "People/Ana/b.mov", "People/Ana/a.mov"], "the hand-off lists them in that order")
+        check(turned.handoff.items.map(\.tags) == [[], ["ana", "2026"], ["beach", "Ana"]], "each still with its own tags")
+        check(turned.handoff.folderRel == "Trips", "the folder offered for the result is the first one's, in the order chosen")
+        try VideozaLink.send(turned.handoff)
+        check(VideozaLink.handoff(turned.handoff.id)?.items.map(\.rel) == turned.handoff.items.map(\.rel), "written down and read back, the order is the same")
+        VideozaLink.finish(inbox: turned.handoff.id)
+
+        // --- the quick orders of the order screen ---
+        let d1 = old, d2 = old.addingTimeInterval(3600), d3 = old.addingTimeInterval(7200)
+        let names = ["clip 10.mov", "clip 2.mov", "Clip 1.mov", "b.mov"]
+        check(VideozaSend.arrange(.byName, names: names, dates: []) == [3, 2, 1, 0], "by name, numbers count as numbers and case doesn't: \(VideozaSend.arrange(.byName, names: names, dates: []))")
+        check(VideozaSend.arrange(.byName, names: ["a.mov", "a.mov", "A.mov"], dates: []).sorted() == [0, 1, 2], "the same name twice is still two videos")
+        check(VideozaSend.arrange(.byName, names: ["a.mov", "b.mov", "a.mov"], dates: []) == [0, 2, 1], "videos of one name keep the order they were in")
+        check(VideozaSend.arrange(.oldestFirst, names: names, dates: [d3, nil, d1, d2]) == [2, 3, 0, 1], "oldest first, the undated one last")
+        check(VideozaSend.arrange(.newestFirst, names: names, dates: [d3, nil, d1, d2]) == [0, 3, 2, 1], "newest first, the undated one still last")
+        check(VideozaSend.arrange(.oldestFirst, names: names, dates: [d2, d1, d2, d1]) == [1, 3, 0, 2]
+              && VideozaSend.arrange(.newestFirst, names: names, dates: [d2, d1, d2, d1]) == [0, 2, 1, 3], "videos of one date keep the order they were in")
+        check(VideozaSend.arrange(.oldestFirst, names: names, dates: [d2]) == [0, 1, 2, 3], "dates not read yet count as none")
+        check(VideozaSend.arrange(.reverse, names: names, dates: []) == [3, 2, 1, 0], "reversed")
+        check(VideozaSend.arrange(.reverse, names: [], dates: []).isEmpty && VideozaSend.arrange(.oldestFirst, names: ["x"], dates: [nil]) == [0], "none, and one")
+        let orders: [VideozaSend.Order] = [.oldestFirst, .newestFirst, .byName, .reverse]
+        check(orders.allSatisfy { VideozaSend.arrange($0, names: names, dates: [d2, nil, d1, d2]).sorted() == [0, 1, 2, 3] }, "every order is every video, once")
+        // what a file says of itself, read only
+        let said = VideozaSend.stat(b)
+        check(said.size == 6 && said.modified == old.addingTimeInterval(60), "a file's size and date are read from it")
+        check(said.date == old.addingTimeInterval(60), "with no capture date a video goes by the earlier of its file dates")
+        check(VideozaSend.Stat(size: 0, created: d1, modified: d2).date == d1 && VideozaSend.Stat(size: 0, created: nil, modified: d2).date == d2
+              && VideozaSend.Stat(size: 0, created: nil, modified: nil).date == nil, "the earlier date, the only date, or none")
+        let gone = VideozaSend.stat(drive.appendingPathComponent("gone.mov"))
+        check(gone.size == 0 && gone.date == nil, "a file that isn't there has no size or date (and isn't made)")
+        check(!fm.fileExists(atPath: drive.appendingPathComponent("gone.mov").path) && mtime(b) == old.addingTimeInterval(60), "reading changed nothing")
+
         // --- a folder kept on the iPhone: copies, and no drive paths ---
         let local = VideozaSend.plan([a], root: drive, local: true, tags: tags)
         check(local.handoff.mode == "copy" && local.handoff.items[0].rel == nil && local.handoff.folderRel == nil && local.handoff.marker == nil,

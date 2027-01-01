@@ -318,6 +318,8 @@ struct VEGizmoState: Equatable {
     var transform: VETransform
     var snapping: Bool
     var haptics: Bool
+    /// The smallest a pinch may make it (Videoza's painted-out regions go far smaller than a clip may).
+    var minScale = 0.05
 }
 
 final class VEPreviewUIView: UIView {
@@ -591,7 +593,7 @@ final class VEPreviewUIView: UIView {
         case .began: begin()
         case .changed:
             guard let w = working else { return }
-            working?.scale = max(0.05, min(10, w.scale * Double(g.scale)))
+            working?.scale = max(gizmo?.minScale ?? 0.05, min(10, w.scale * Double(g.scale)))
             g.scale = 1
             report()
         case .ended, .cancelled, .failed: finish()

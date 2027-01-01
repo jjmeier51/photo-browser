@@ -57,6 +57,17 @@ struct VEExportSheet: View {
         return maxShort > 0 && maxShort < resolution.shortEdge
     }
 
+    /// Whether any clip has a retouch that looks at every frame (which is what makes an export slow).
+    private var retouched: Bool { project.tracks.main.contains { $0.fx?.needsAnalysis == true } }
+
+    private var timeGuess: String {
+        let canvas = project.settings.canvas.scaled(to: resolution)
+        let seconds = VZExportGuess.seconds(video: VETimeUtil.seconds(project.duration), width: canvas.width, height: canvas.height,
+                                            frameRate: frameRate, retouched: retouched, hdr: hdr,
+                                            measured: VZExportPace.measured(retouched: retouched))
+        return VZExportGuess.words(seconds)
+    }
+
     private var is4K60Allowed: Bool {
         // 4K at 50/60 fps needs the newer encoders (NFR-1); approximate "A15 and later" by RAM ≥ 5.5 GB.
         ProcessInfo.processInfo.physicalMemory >= 5_500_000_000
@@ -65,6 +76,26 @@ struct VEExportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                // Videoza: how big and how long, said first and kept up to date as the choices below change.
+                Section {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("≈ " + ByteCountFormatter.string(fromByteCount: report.estimatedBytes, countStyle: .file))
+                                .font(.title3.weight(.bold)).monospacedDigit()
+                            Text("File size").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(timeGuess.prefix(1).uppercased() + timeGuess.dropFirst()).font(.title3.weight(.bold))
+                            Text("To export").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                } footer: {
+                    Text(VZExportPace.measured(retouched: retouched) != nil
+                         ? "The time is judged from how fast this iPhone has exported before."
+                         : "The time is a rule of thumb until this iPhone has exported once; after that it is judged from its own speed.")
+                }
                 Section("Video") {
                     Picker("Resolution", selection: $resolution) {
                         ForEach(VEResolution.allCases, id: \.self) { r in

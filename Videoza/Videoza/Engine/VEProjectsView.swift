@@ -44,19 +44,24 @@ struct VECoverThumb: View {
     let url: URL
     let aspect: Double
     @State private var image: UIImage?
+    var radius: CGFloat = 8
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.16))
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "film").foregroundStyle(.secondary)
+        // The picture is laid *over* the tile's own shape and cut to it. (It used to share a stack with it: a
+        // picture that is filled to a frame asks for more room than the frame, the stack grew to give it, and
+        // covers spilled over their tiles and each other — the home screen's jumbled thumbnails.)
+        RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(white: 0.16))
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "film").font(.title2).foregroundStyle(.secondary)
+                }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .task(id: url) {
             let path = url.path
-            image = await Task.detached(priority: .utility) { UIImage(contentsOfFile: path).map { VEMediaService.resized($0, maxPixel: 240) } }.value
+            image = await Task.detached(priority: .utility) { UIImage(contentsOfFile: path).map { VEMediaService.resized($0, maxPixel: 480) } }.value
         }
     }
 }

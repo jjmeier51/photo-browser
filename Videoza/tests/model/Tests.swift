@@ -227,6 +227,110 @@ nonisolated func check(_ ok: Bool, _ what: String) {
                   != VZBuildKey(structure: base.vzStructure, proxies: true, size: CGSize(width: 10, height: 10)), "proxies on or off is a rebuild")
         }
 
+        // --- the camera, turned ---
+        do {
+            let w = 1920.0, h = 1080.0
+            let still = VZCamera()
+            let q0 = still.corners(width: w, height: h)
+            check(abs(q0[0].x + 960) < 1e-6 && abs(q0[0].y - 540) < 1e-6 && abs(q0[2].x - 960) < 1e-6 && abs(q0[2].y + 540) < 1e-6, "no turn: the corners stay where they are")
+            check(abs(VZCamera.cover(q0, width: w, height: h) - 1) < 1e-9 && abs(still.scale(width: w, height: h) - 1) < 1e-9, "no turn: nothing is enlarged")
+            var up = VZCamera(); up.tilt = 12
+            let q1 = up.corners(width: w, height: h)
+            // Looking further up: the whole picture slides down the frame, and its top — now nearer the middle
+            // of the view — is drawn smaller than its bottom.
+            check(abs(q1[1].x - q1[0].x) < abs(q1[2].x - q1[3].x), "tilting up draws the picture's top narrower than its bottom")
+            check(q1[0].y > 0 && q1[3].y < 0, "…and keeps its middle in the middle")
+            check(abs(q1[0].x + q1[1].x) < 1e-6, "a tilt alone keeps left and right alike")
+            let k1 = VZCamera.cover(q1, width: w, height: h)
+            check(k1 > 0.6 && k1 < 1, "a tilted picture no longer quite covers its frame")
+            let s1 = up.scale(width: w, height: h)
+            // Enlarged by that much, the frame's four corners are inside the picture again.
+            let grown = q1.map { CGPoint(x: $0.x * s1, y: $0.y * s1) }
+            check(VZCamera.cover(grown, width: w, height: h) > 0.999, "enlarged by `scale`, it covers the frame again")
+            var down = VZCamera(); down.tilt = -12
+            let q2 = down.corners(width: w, height: h)
+            check(abs(q2[0].y + q1[3].y) < 1e-6 && abs(q2[0].x - q1[3].x) < 1e-6, "tilting down is tilting up, upside down")
+            var right = VZCamera(); right.pan = 10
+            let q3 = right.corners(width: w, height: h)
+            check(abs(q3[0].y - q3[3].y) > abs(q3[1].y - q3[2].y), "panning right draws the picture's left side taller than its right")
+            check(abs(q3[0].y + q3[3].y) < 1e-6, "a pan alone keeps top and bottom alike")
+            var rolled = VZCamera(); rolled.roll = 90
+            let q4 = rolled.corners(width: 1000, height: 1000)
+            check(abs(q4[0].x - 500) < 1e-6 && abs(q4[0].y - 500) < 1e-6, "a quarter roll clockwise takes the top left corner to the top right")
+            var tight = VZCamera(); tight.zoom = 0.5
+            check(abs(tight.scale(width: w, height: h) - 1.5) < 1e-9 && !tight.isOff, "zoom alone enlarges by itself")
+            var all = VZCamera(); all.tilt = 25; all.pan = -25; all.roll = 20
+            let ka = VZCamera.cover(all.corners(width: w, height: h), width: w, height: h)
+            check(ka > 0.25 && ka < 0.9, "the furthest turn still leaves a good part of the frame to fill")
+            check(try dec.decode(VZCamera.self, from: enc.encode(all)) == all, "the camera round-trips")
+            check(try dec.decode(VZCamera.self, from: Data("{\"tilt\": 4}".utf8)).tilt == 4, "a camera with only a tilt opens")
+        }
+
+        // --- something painted out ---
+        do {
+            var r = VZEraseRegion(); r.x = 0.2; r.y = 0.3
+            check(r.center(at: 5_000_000).x == 0.2 && r.center(at: 0).y == 0.3, "without a track a region stays put")
+            r.track = [VZTrackPoint(t: 1_000_000, x: 0.2, y: 0.3), VZTrackPoint(t: 2_000_000, x: 0.4, y: 0.5), VZTrackPoint(t: 4_000_000, x: 0.8, y: 0.5)]
+            check(r.center(at: 0).x == 0.2 && r.center(at: 9_000_000).x == 0.8, "a track is held at its ends")
+            check(abs(r.center(at: 1_500_000).x - 0.3) < 1e-9 && abs(r.center(at: 1_500_000).y - 0.4) < 1e-9, "…and followed between its points")
+            check(abs(r.center(at: 3_000_000).x - 0.6) < 1e-9, "…whatever their spacing")
+            check(abs(r.anchor.x - (0.2 + 0.4 + 0.8) / 3) < 1e-9 && VZEraseRegion().anchor.x == 0.5, "a followed region's side is chosen from the middle of where it goes")
+            var edge = VZEraseRegion(); edge.w = 0.2; edge.h = 0.2
+            check(edge.direction(centerX: 0.12, centerY: 0.5).dx == 1, "hard against the left edge, the fill comes from the right")
+            check(edge.direction(centerX: 0.9, centerY: 0.5).dx == -1, "…against the right edge, from the left")
+            check(edge.direction(centerX: 0.5, centerY: 0.95).dy == -1, "…at the foot, from above")
+            edge.from = "down"
+            check(edge.direction(centerX: 0.1, centerY: 0.1).dy == 1 && edge.direction(centerX: 0.1, centerY: 0.1).dx == 0, "a side that is asked for is used")
+            var fx = VZClipFX(); fx.erase = [r]; fx.camera.tilt = 3
+            let back = try dec.decode(VZClipFX.self, from: enc.encode(fx))
+            check(back == fx && back.erase.first?.track.count == 3 && !fx.isIdentity, "regions, their tracks and the camera round-trip with the clip")
+            check(!fx.needsAnalysis, "neither needs a frame looked at")
+            check(try dec.decode(VZClipFX.self, from: Data("{}".utf8)).erase.isEmpty, "an older clip has nothing painted out")
+        }
+
+        // --- more body, makeup and hair ---
+        do {
+            var s = VZShape(); s.thighs = 0.4
+            check(s.hasBody && s.hasExtra && !s.hasFace, "thighs are a body value of Videoza's own")
+            var j = VZShape(); j.jaw = 0.3
+            check(j.hasFace && j.hasExtra && !j.hasBody, "a slimmer face is a face value")
+            check(Set(VZShape.fields.map(\.0)).count == VZShape.fields.count && VZShape.fields.count == 25, "every shape value has one name")
+            check(Set(VZShape.body.map(\.id)).count == VZShape.body.count && Set(VZShape.face.map(\.id)).count == VZShape.face.count, "every slider has its own id")
+            for p in VZShape.presets { for name in p.values.keys { check(VZShape.fields.contains { $0.0 == name }, "preset \(p.id) names a real value (\(name))") } }
+            var faced = VZShape(); faced.eyes = 0.5; faced.slim = 0.9
+            let hour = faced.applying(VZShape.presets.first { $0.id == "hourglass" }!)
+            check(hour.eyes == 0.5 && hour.slim == 0 && hour.waist == 0.55 && hour.hips == -0.3, "a body preset replaces the body and keeps the face")
+            check(faced.applying(VZShape.presets[0]).hasBody == false, "\"As shot\" clears the body")
+            check(abs(faced.applying(VZShape.presets.first { $0.id == "slim" }!, strength: 0.5).waist - 0.15) < 1e-9, "a preset at half strength is half")
+            var m = VZMakeup(); m.highlight = 0.4
+            check(!m.isZero && m.classicIsZero && !m.extraIsZero, "highlighter alone is makeup")
+            check(try dec.decode(VZMakeup.self, from: enc.encode(m)) == m, "the new makeup round-trips")
+            check(VZMakeup.looks.count >= 12 && Set(VZMakeup.looks.map(\.id)).count == VZMakeup.looks.count, "looks have their own ids")
+            var k = VZSkin(); k.streak = 0.5; k.shine = 0.2; k.underEye = 0.3
+            let kBack = try dec.decode(VZSkin.self, from: enc.encode(k))
+            check(!k.isZero && k.touchesHair && kBack == k, "hair highlights, shine and under-eye round-trip")
+            var hairOnly = VZClipFX(); hairOnly.skin.shine = 0.5
+            check(hairOnly.needsFace && hairOnly.needsPerson, "hair shine needs the face and the person found")
+        }
+
+        // --- sound that starts again, and the export's guess ---
+        do {
+            var a = VEAudioClip(mediaId: "m", sourceRange: VERange(start: 0, duration: VETimeUtil.second), timelineStart: 0)
+            check(!a.loops, "a sound plays once unless told")
+            a.loops = true
+            let again = try dec.decode(VEAudioClip.self, from: enc.encode(a))
+            check(again.loops && again == a, "a looping sound round-trips")
+            a.loops = false
+            check(a.extra["loop"] == nil, "…and leaves nothing behind when turned off")
+            let plain = VZExportGuess.seconds(video: 60, width: 1920, height: 1080, frameRate: 30, retouched: false, hdr: false, measured: nil)
+            let shaped = VZExportGuess.seconds(video: 60, width: 1920, height: 1080, frameRate: 30, retouched: true, hdr: false, measured: nil)
+            let big = VZExportGuess.seconds(video: 60, width: 3840, height: 2160, frameRate: 60, retouched: false, hdr: false, measured: nil)
+            check(plain > 10 && plain < 60 && shaped > plain * 2 && big > plain * 7, "the guess grows with a retouch, with size and with frame rate")
+            check(abs(VZExportGuess.seconds(video: 10, width: 1000, height: 1000, frameRate: 30, retouched: true, hdr: true, measured: 30) - 12) < 1e-9, "a measured pace is what is used")
+            check(VZExportGuess.words(4) == "a few seconds" && VZExportGuess.words(42) == "about 40 seconds" && VZExportGuess.words(200) == "about 3 minutes"
+                  && VZExportGuess.words(60 * 47) == "about 45 minutes", "the time is said the way a person would")
+        }
+
         // --- the hand-off, as files ---
         let item = VideozaLink.Item(name: "a.mov", rel: "People/Ana/a.mov", file: nil, size: 123, created: Date(timeIntervalSince1970: 1_700_000_000),
                                     modified: Date(timeIntervalSince1970: 1_700_000_100), tags: ["beach", "Ana"])

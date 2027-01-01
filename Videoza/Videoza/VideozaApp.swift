@@ -40,6 +40,8 @@ enum VZTheme {
     static let background = Color(red: 0.035, green: 0.035, blue: 0.05)
     static let surface = Color(white: 0.11)
     static let raised = Color(white: 0.17)
+    /// The editor's own chrome — the rows under the picture — a step up from the picture's black.
+    static let chrome = Color(red: 0.055, green: 0.055, blue: 0.07)
     static var gradient: LinearGradient {
         LinearGradient(colors: [accent, accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
     }

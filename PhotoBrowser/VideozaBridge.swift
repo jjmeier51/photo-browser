@@ -11,6 +11,10 @@ import UIKit
 /// folder the two apps share. **Nothing here ever writes to a video that is sent**: no rename, no metadata, no
 /// tag change — sending is reading.
 ///
+/// **Several at once are put in order first** (`VideozaOrderSheet`): the order they are sent in is the order
+/// they arrive on Videoza's timeline, so the person drags them into it (or takes a quick order — oldest first,
+/// by name…) before anything is handed over. Ordering is reading too: the list is the only thing that changes.
+///
 /// **A finished video coming back** (`photobrowser://videoza/receive?id=…`, or found waiting when the app
 /// comes forward): a sheet shows it and asks which folder it goes in — the folder its clips came from is
 /// offered first. It is then placed through `DriveWriter` (a move when both apps are on this drive, a copy
@@ -84,6 +88,54 @@ nonisolated enum VideozaSend {
         return VideozaSendPlan(handoff: handoff, urls: urls, shared: shared, bytes: bytes, free: free)
     }
 
+    // MARK: The order of a send
+
+    /// The quick orders the order screen offers.
+    nonisolated enum Order: Sendable { case oldestFirst, newestFirst, byName, reverse }
+
+    /// A file's size and dates as the file system has them — read, never set.
+    nonisolated struct Stat: Sendable, Equatable {
+        var size: Int64
+        var created: Date?
+        var modified: Date?
+        /// What a video with no capture date of its own is ordered by: the earlier of the file's two dates (a
+        /// copy is "created" the day it was copied, and brings its modification date with it).
+        var date: Date? {
+            guard let created, let modified else { return created ?? modified }
+            return min(created, modified)
+        }
+    }
+
+    static func stat(_ url: URL) -> Stat {
+        let rv = try? url.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
+        return Stat(size: Int64(rv?.fileSize ?? 0), created: rv?.creationDate, modified: rv?.contentModificationDate)
+    }
+
+    /// The videos as they stand now — `names[i]`, `dates[i]` — put in `order`: which of them comes first, second…
+    /// (positions into the lists given; always every one of them, once).
+    ///
+    /// Names compare the way Files lists them ("clip 2" before "clip 10"). By date, a video with no date at all
+    /// goes after the dated ones whichever way the order runs, and videos that tie keep the order they were in.
+    static func arrange(_ order: Order, names: [String], dates: [Date?]) -> [Int] {
+        let all = Array(names.indices)
+        func date(_ i: Int) -> Date? { i < dates.count ? dates[i] : nil }
+        switch order {
+        case .reverse:
+            return all.reversed()
+        case .byName:
+            return all.sorted { a, b in
+                let c = names[a].localizedStandardCompare(names[b])
+                return c == .orderedSame ? a < b : c == .orderedAscending
+            }
+        case .oldestFirst, .newestFirst:
+            let dated = all.filter { date($0) != nil }.sorted { a, b in
+                guard let da = date(a), let db = date(b), da != db else { return a < b }
+                return order == .oldestFirst ? da < db : da > db
+            }
+            return dated + all.filter { date($0) == nil }
+        }
+    }
+
     /// Copies the videos into the hand-off's folder (on this iPhone, in the apps' shared folder). The originals
     /// are opened for reading only.
     static func copy(_ plan: VideozaSendPlan, progress: @Sendable (Double) -> Void, stop: @Sendable () -> Bool) throws {
@@ -105,7 +157,17 @@ extension Library {
     // MARK: Sending
 
     /// Send these videos (and photos) to Videoza. Nothing about them is changed.
+    ///
+    /// Several: the order they go in is the order of Videoza's timeline, so it is asked first
+    /// (`VideozaOrderSheet`, which carries on with `sendToVideozaInOrder`). One has no order to ask about.
     func sendToVideoza(_ urls: [URL]) {
+        guard rootURL != nil, !urls.isEmpty else { return }
+        guard urls.count > 1 else { sendToVideozaInOrder(urls); return }
+        ModalPresenter.present(VideozaOrderSheet(urls: urls).environment(self))
+    }
+
+    /// The send itself, with `urls` in the order they are to arrive on the timeline.
+    func sendToVideozaInOrder(_ urls: [URL]) {
         guard let root = rootURL, !urls.isEmpty else { return }
         var carried: [String: [String]] = [:]
         for url in urls { carried[url.path] = tags[url.path] ?? [] }
@@ -266,6 +328,237 @@ nonisolated enum VideozaReceive {
 }
 
 // MARK: - Screens
+
+/// Asked before several videos are sent: the order they will arrive in on Videoza's timeline.
+///
+/// A list that is always in its reordering state (the handles are there without an Edit button): drag a row,
+/// take a video out of this send with its red button, or take a quick order from the menu. **Send** closes the
+/// sheet and carries on with `Library.sendToVideozaInOrder` — the same send as before, with this order.
+/// Nothing here writes to a video: sizes, dates and lengths are read (off the main actor), nothing else.
+struct VideozaOrderSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var model: VideozaOrderModel
+
+    init(urls: [URL]) {
+        _model = State(initialValue: VideozaOrderModel(urls))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
+                        HStack(spacing: 12) {
+                            Text("\(index + 1)")
+                                .font(.callout.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.secondary).frame(minWidth: 22)
+                            VideozaOrderThumb(entry: model.facts[row.id]?.entry)
+                                .frame(width: 52, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                // (Nothing until it has been read — no stand-in that then changes.)
+                                if let line = model.line(for: row.id) {
+                                    Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .onMove { from, to in model.move(from, to) }
+                    .onDelete(perform: removal)
+                } header: {
+                    Text("Drag to set the order")
+                } footer: {
+                    Text("The first one starts the timeline, and the rest follow top to bottom. The order can still be changed in Videoza (Reorder Clips). Nothing about the videos themselves is changed.")
+                }
+            }
+            .environment(\.editMode, .constant(.active))     // handles always visible; drag to reorder
+            .navigationTitle("Order for Videoza")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button { arrange(.oldestFirst) } label: { Label("Oldest First", systemImage: "arrow.up.to.line") }
+                        Button { arrange(.newestFirst) } label: { Label("Newest First", systemImage: "arrow.down.to.line") }
+                        Button { arrange(.byName) } label: { Label("By Name", systemImage: "textformat") }
+                        Button { arrange(.reverse) } label: { Label("Reverse", systemImage: "arrow.up.arrow.down") }
+                    } label: {
+                        Label("Order", systemImage: "arrow.up.arrow.down.circle")
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button { send() } label: {
+                    Text(model.rows.count == 1 ? "Send to Videoza" : "Send \(model.rows.count) to Videoza").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .padding().background(.bar)
+            }
+        }
+        .task { await model.read() }
+    }
+
+    /// Taking a video out of this send — not offered for the last one left (Cancel sends nothing).
+    private var removal: ((IndexSet) -> Void)? {
+        model.rows.count > 1 ? { model.remove($0) } : nil
+    }
+
+    private func arrange(_ order: VideozaSend.Order) {
+        Haptics.selection()
+        withAnimation { model.arrange(order) }
+    }
+
+    private func send() {
+        let urls = model.rows.map(\.url)
+        let library = self.library
+        Haptics.medium()
+        dismiss()
+        // The copy question may follow as a sheet of its own, and this one has to be gone first (one modal
+        // at a time — presented while this is still closing, it would be taken down with it).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { library.sendToVideozaInOrder(urls) }
+    }
+}
+
+/// What the order screen holds: the videos in the order they stand, and what has been read of each.
+@MainActor @Observable final class VideozaOrderModel {
+    /// `id` is the video's place in the list as it was given — two rows never share one, whatever they name.
+    struct Row: Identifiable {
+        let id: Int
+        let url: URL
+    }
+
+    struct Facts {
+        /// The file as a folder listing would describe it (its real size and date), so its thumbnail and its
+        /// cached date and length are the ones the grid already made.
+        var entry: Entry
+        var fileDate: Date?
+        /// The capture date inside the file, and its length — once `read`.
+        var captured: Date?
+        var seconds: Double = 0
+        var read = false
+        var date: Date? { captured ?? fileDate }
+    }
+
+    var rows: [Row]
+    var facts: [Int: Facts] = [:]
+    /// Every capture date is in.
+    private var allRead = false
+    /// A by-date order taken while capture dates were still being read: done again once they are all in,
+    /// unless the person has moved something since.
+    private var again: VideozaSend.Order?
+    private var started = false
+
+    init(_ urls: [URL]) {
+        rows = urls.enumerated().map { Row(id: $0.offset, url: $0.element) }
+    }
+
+    func move(_ from: IndexSet, _ to: Int) {
+        rows.move(fromOffsets: from, toOffset: to)
+        again = nil
+    }
+
+    func remove(_ offsets: IndexSet) {
+        guard rows.count - offsets.count >= 1 else { return }
+        rows.remove(atOffsets: offsets)
+        again = nil
+    }
+
+    func arrange(_ order: VideozaSend.Order) {
+        let now = rows
+        let places = VideozaSend.arrange(order, names: now.map { $0.url.lastPathComponent },
+                                         dates: now.map { facts[$0.id]?.date })
+        rows = places.map { now[$0] }
+        again = (order == .oldestFirst || order == .newestFirst) && !allRead ? order : nil
+    }
+
+    /// A row's second line — its length and its date — from what has been read so far (nil: nothing yet).
+    func line(for id: Int) -> String? {
+        guard let f = facts[id], f.read else { return nil }
+        var parts: [String] = []
+        if f.seconds.isFinite, f.seconds > 0 {
+            let t = Int(f.seconds.rounded())
+            parts.append(String(format: "%d:%02d", t / 60, t % 60))
+        }
+        if let date = f.date { parts.append(date.formatted(date: .abbreviated, time: .shortened)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Reads each file's size and dates, then — a few at a time, each read time-boxed by `MetadataLoader` —
+    /// its capture date and length. All of it off the main actor: a slow drive must not hold the list.
+    func read() async {
+        guard !started else { return }
+        started = true
+        let start = rows
+        let urls = start.map(\.url)
+        let stats = await Task.detached(priority: .userInitiated) { urls.map { VideozaSend.stat($0) } }.value
+        var work: [(id: Int, entry: Entry)] = []
+        for (row, stat) in zip(start, stats) {
+            let entry = Entry(url: row.url, name: row.url.lastPathComponent, kind: classify(url: row.url, isDirectory: false),
+                              size: stat.size, modified: stat.modified ?? .distantPast)
+            facts[row.id] = Facts(entry: entry, fileDate: stat.date)
+            work.append((row.id, entry))
+        }
+        let batch = work
+        let reader = Task.detached(priority: .utility) { [weak self] in
+            guard let self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                var idx = 0
+                let maxConcurrent = 4
+                func next() {
+                    guard idx < batch.count, !Task.isCancelled else { return }
+                    let item = batch[idx]; idx += 1
+                    group.addTask {
+                        guard !Task.isCancelled else { return }
+                        let captured = await MetadataLoader.captureDate(for: item.entry)
+                        let seconds = item.entry.kind == .video ? await MetadataLoader.mediaSpec(for: item.entry).duration : 0
+                        await self.note(item.id, captured: captured, seconds: seconds)
+                    }
+                }
+                for _ in 0..<min(maxConcurrent, batch.count) { next() }
+                while await group.next() != nil { next() }
+            }
+        }
+        await withTaskCancellationHandler {
+            await reader.value
+        } onCancel: {
+            reader.cancel()
+        }
+        guard !Task.isCancelled else { return }
+        allRead = true
+        if let again { withAnimation { arrange(again) } }
+    }
+
+    private func note(_ id: Int, captured: Date?, seconds: Double) {
+        facts[id]?.captured = captured
+        facts[id]?.seconds = seconds
+        facts[id]?.read = true
+    }
+}
+
+/// A square, lazily-loaded thumbnail for one row of the order list — the grid's own, from `Thumbnailer`.
+private struct VideozaOrderThumb: View {
+    /// Nil until the file's size and date have been read (they are part of the thumbnail's cache key).
+    let entry: Entry?
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.quaternary)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: entry?.kind.systemImage ?? "film").foregroundStyle(.secondary)
+            }
+        }
+        .task(id: entry?.id) {
+            guard let entry, entry.kind == .image || entry.kind == .video else { return }
+            image = await Thumbnailer.shared.thumbnail(for: entry, size: CGSize(width: 120, height: 120), scale: 2)
+        }
+    }
+}
 
 /// Asked before videos are copied to Videoza (it can't read them where they are).
 struct VideozaCopySheet: View {

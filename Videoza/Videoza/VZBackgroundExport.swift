@@ -67,3 +67,22 @@ import BackgroundTasks
         task.setTaskCompleted(success: success)
     }
 }
+
+/// How fast this iPhone exports — megapixels of video a second — remembered from the exports it has made, so
+/// the export sheet can say how long the next one will take (`VZExportGuess`). Kept apart for projects with a
+/// retouch that looks at every frame, which are several times slower.
+@MainActor enum VZExportPace {
+    private static func key(_ retouched: Bool) -> String { retouched ? "videoza.pace.retouched" : "videoza.pace.plain" }
+
+    static func measured(retouched: Bool) -> Double? {
+        let v = UserDefaults.standard.double(forKey: key(retouched))
+        return v > 1 ? v : nil
+    }
+
+    /// One more export's pace, leaning on what was known (a single odd export doesn't swing the guess).
+    static func note(_ pace: Double, retouched: Bool) {
+        guard pace.isFinite, pace > 1, pace < 5000 else { return }
+        let next = measured(retouched: retouched).map { $0 * 0.6 + pace * 0.4 } ?? pace
+        UserDefaults.standard.set(next, forKey: key(retouched))
+    }
+}

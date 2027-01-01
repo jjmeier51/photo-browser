@@ -258,23 +258,35 @@ nonisolated enum VECompositionBuilder {
         // Independent audio lanes (Phase 2 populates them; built here so the schema is honoured).
         var laneTracks: [AVMutableCompositionTrack] = []
         for lane in project.tracks.audio {
-            let t = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!
-            laneTracks.append(t)
             for a in lane {
                 guard !options.muteAll, let source = project.source(a.mediaId) else { continue }
                 let url = store.resolve(source.path, package: package)
                 guard fm.fileExists(atPath: url.path),
                       let asset = try? await VEAssetCache.shared.asset(for: url),
                       let srcAudio = try? await asset.loadTracks(withMediaType: .audio).first else { continue }
-                // Anything past the main track's end is not rendered (TL-18).
-                let visible = min(a.timelineDuration, max(0, total - a.timelineStart))
+                // Videoza: a track of its own for every sound. (They used to share their lane's track, and a
+                // track has one set of volume settings: with two sounds in a lane, one's volume and fades
+                // were the other's.)
+                let t = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)!
+                laneTracks.append(t)
+                // Anything past the main track's end is not rendered (TL-18). A sound that loops (Videoza)
+                // runs to that end, starting again each time it finishes.
+                let once = a.timelineDuration
+                let visible = a.loops ? max(0, total - a.timelineStart) : min(once, max(0, total - a.timelineStart))
                 guard visible > 0 else { continue }
-                let srcDur = VETime((Double(visible) * max(0.01, a.rate)).rounded())
-                let range = CMTimeRange(start: VETimeUtil.cm(a.sourceRange.start), duration: VETimeUtil.cm(srcDur))
                 let at = VETimeUtil.cm(a.timelineStart)
                 do {
-                    try t.insertTimeRange(range, of: srcAudio, at: at)
-                    if abs(a.rate - 1) > 0.0001 { t.scaleTimeRange(CMTimeRange(start: at, duration: range.duration), toDuration: VETimeUtil.cm(visible)) }
+                    var placed: VETime = 0
+                    while placed < visible {
+                        let piece = min(once, visible - placed)
+                        let srcDur = VETime((Double(piece) * max(0.01, a.rate)).rounded())
+                        let range = CMTimeRange(start: VETimeUtil.cm(a.sourceRange.start), duration: VETimeUtil.cm(max(1, srcDur)))
+                        let here = VETimeUtil.cm(a.timelineStart + placed)
+                        try t.insertTimeRange(range, of: srcAudio, at: here)
+                        if abs(a.rate - 1) > 0.0001 { t.scaleTimeRange(CMTimeRange(start: here, duration: range.duration), toDuration: VETimeUtil.cm(piece)) }
+                        placed += piece
+                        if piece < 1000 { break }                     // (never spin on a sliver)
+                    }
                     let params = AVMutableAudioMixInputParameters(track: t)
                     params.audioTimePitchAlgorithm = a.keepPitch ? .spectral : .varispeed
                     let vol = Float(a.muted ? 0 : a.volume)

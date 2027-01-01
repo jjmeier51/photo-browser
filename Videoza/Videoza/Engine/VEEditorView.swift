@@ -25,12 +25,17 @@ struct VEEditorView: View {
     @State private var closing = false
     @State private var stickerSheet: VZStickerSheet?
     @State private var showAudio = false
+    /// The clip's tool bar is showing its Retouch tools (one level down).
+    @State private var retouchLevel = false
+    @State private var showReorder = false
 
     private var doc: VEDocument { session.document }
     private var project: VEProject { session.project }
 
     var body: some View {
         NavigationStack {
+            VStack(spacing: 0) {
+            topBar
             GeometryReader { geo in
                 let landscape = geo.size.width > geo.size.height && geo.size.width > 700
                 Group {
@@ -43,11 +48,14 @@ struct VEEditorView: View {
                             VStack(spacing: 0) { preview; transport }
                                 .frame(width: geo.size.width * 0.55)
                             Divider()
-                            VStack(spacing: 0) { timeline; toolArea }
+                            VStack(spacing: 0) { timeline; Spacer(minLength: 0); toolArea }
                         }
                     } else {
                         VStack(spacing: 0) {
-                            preview.frame(height: fullScreen ? geo.size.height - 60 : max(200, geo.size.height * 0.38))
+                            // The picture takes whatever the rows below leave (it was a fixed 38 % of the
+                            // height, which on a tall iPhone left a black band under the tools).
+                            // It is never squeezed below a usable size: a tall tool panel scrolls instead (`VEToolSheet`).
+                            preview.frame(minHeight: 200, maxHeight: .infinity).layoutPriority(1)
                             transport
                             if !fullScreen {
                                 timeline
@@ -57,42 +65,23 @@ struct VEEditorView: View {
                     }
                 }
             }
-            .background(Color.black.ignoresSafeArea())
-            .navigationTitle(project.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarBackground(Color(white: 0.08), for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { close() }.disabled(closing)
-                }
-                ToolbarItem(placement: .principal) {
-                    Button { renameDraft = project.name; showRename = true } label: {
-                        Text(project.name).font(.headline).lineLimit(1)
-                    }
-                    .disabled(doc.readOnly)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    HStack(spacing: 10) {
-                        Button { showSettings = true } label: {
-                            Text(project.settings.resolution.rawValue).font(.caption.bold())
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(Color(white: 0.2), in: Capsule())
-                        }
-                        Button("Export") { showExport = true }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(project.duration <= 0 || doc.readOnly)
-                    }
-                }
             }
+            .background(Color.black.ignoresSafeArea())
+            // Videoza: its own top bar (below), not the navigation bar's. On iOS 26 the system puts each bar item
+            // in a glass capsule of its own and gives a long title no room: Close, the project's name and Export
+            // were drawn over one another.
+            .toolbar(.hidden, for: .navigationBar)
         }
         .preferredColorScheme(.dark)
         .onAppear { session.start() }
         .sheet(item: $session.showImport) { req in
-            VEImportPicker(session: session, mode: .add(insertAtPlayhead: req.insertAtPlayhead), audioOnly: req.audioOnly)
+            VEImportPicker(session: session, mode: .add(insertAtPlayhead: req.insertAtPlayhead), audioOnly: req.audioOnly, replaceSound: req.replaceSound)
         }
         .sheet(isPresented: $showExport) { VEExportSheet(session: session) { _ in showExport = false } }
         .sheet(isPresented: $showAudio) { VZAudioSheet(session: session) }
+        .sheet(isPresented: $showReorder) { VZReorderSheet(session: session) }
+        // (Also when the selected clip itself has gone — an undo — with its id left behind.)
+        .onChange(of: session.selectedClip?.id) { _, id in if id == nil { retouchLevel = false } }
         .modifier(VZStickerSheets(session: session, sheet: $stickerSheet))
         .sheet(isPresented: $showSettings) { VEProjectSettingsSheet(session: session) }
         .sheet(isPresented: $session.showCoverSheet) { VECoverSheet(session: session) }
@@ -132,6 +121,49 @@ struct VEEditorView: View {
         }
     }
 
+    // MARK: Top bar
+
+    /// Close · the project's name · resolution · Export — CapCut's arrangement. The name takes what is left
+    /// between the buttons and is cut in its middle when it doesn't fit; nothing can be drawn over anything else.
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            VZRoundButton(symbol: "xmark", label: "Close the project") { close() }
+                .disabled(closing)
+            Button { renameDraft = project.name; showRename = true } label: {
+                HStack(spacing: 4) {
+                    Text(project.name).font(.subheadline.weight(.semibold)).lineLimit(1).truncationMode(.middle)
+                    if !doc.readOnly { Image(systemName: "pencil").font(.caption2).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .disabled(doc.readOnly)
+            .accessibilityLabel("Project \(project.name)")
+            .accessibilityHint("Rename")
+            Button { showSettings = true } label: {
+                HStack(spacing: 3) {
+                    Text(project.settings.resolution.rawValue)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .font(.caption.weight(.bold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).frame(height: 30)
+                .vzGlass(Capsule(), interactive: true, fallback: AnyShapeStyle(VZTheme.raised))
+                // (A 30-point pill with a 44-point touch.)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Project settings, \(project.settings.resolution.rawValue)")
+            Button("Export") { showExport = true }
+                .buttonStyle(VZPrimaryCapsule())
+                .disabled(project.duration <= 0 || doc.readOnly)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(Color.black)
+    }
+
     // MARK: Preview
 
     private var preview: some View {
@@ -141,7 +173,8 @@ struct VEEditorView: View {
                               if session.playback.previewPixelSize != px { session.playback.previewPixelSize = px; session.rebuildPreview() }
                           },
                           onTransform: { t, phase in
-                              if session.selectedOverlayID != nil { session.overlayTransform(t, phase: phase) } else { session.canvasTransform(t, phase: phase) }
+                              if tool == .vz(.erase) { session.eraseTransform(t, phase: phase) }
+                              else if session.selectedOverlayID != nil { session.overlayTransform(t, phase: phase) } else { session.canvasTransform(t, phase: phase) }
                           },
                           onTapCanvas: { tapCanvas() },
                           zoomLocked: zoomLocked, zoomReset: zoomReset,
@@ -156,9 +189,11 @@ struct VEEditorView: View {
                         Button { zoomReset += 1; zoomLocked = false } label: {
                             Label(String(format: "%.1f×", Double(previewZoom)), systemImage: "xmark")
                                 .font(.caption2.bold().monospacedDigit())
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .background(.ultraThinMaterial, in: Capsule())
+                                .padding(.horizontal, 9).padding(.vertical, 6)
+                                .contentShape(Capsule())
                         }
+                        .buttonStyle(.plain)
+                        .vzGlassOverMedia(Capsule(), interactive: true)
                         .accessibilityLabel("Show the whole picture")
                     }
                     Button {
@@ -167,9 +202,12 @@ struct VEEditorView: View {
                     } label: {
                         Image(systemName: zoomLocked ? "plus.magnifyingglass" : "magnifyingglass")
                             .font(.caption.bold())
-                            .padding(7)
-                            .background(zoomLocked ? AnyShapeStyle(VZTheme.accent) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+                            .frame(width: 32, height: 32)
+                            .contentShape(Circle())
                     }
+                    .buttonStyle(.plain)
+                    .modifier(VZGlassSurface(shape: Circle(), overMedia: true, tint: zoomLocked ? VZTheme.accent : nil, interactive: true,
+                                             fallback: AnyShapeStyle(zoomLocked ? VZTheme.accent : Color.black.opacity(0.5))))
                     .accessibilityLabel(zoomLocked ? "Gestures zoom the picture" : "Zoom the picture")
                 }
                 .foregroundStyle(.white)
@@ -178,12 +216,12 @@ struct VEEditorView: View {
             VStack {
                 HStack {
                     if session.playback.usesProxy {
-                        Text("Proxy").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.ultraThinMaterial, in: Capsule())
+                        Text("Proxy").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3)
+                            .vzGlassOverMedia(Capsule())
                     }
                     if project.settings.hdr {
-                        Text("HDR").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.ultraThinMaterial, in: Capsule())
+                        Text("HDR").font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3)
+                            .vzGlassOverMedia(Capsule())
                     }
                     if session.playback.isBuilding { ProgressView().controlSize(.small) }
                     Spacer()
@@ -222,6 +260,8 @@ struct VEEditorView: View {
     }
 
     private var gizmoState: VEGizmoState? {
+        // The Remove panel: the frame is the region being painted out (moved and sized like anything else).
+        if tool == .vz(.erase) { return session.eraseGizmo() }
         // A selected text or sticker has the frame (and the gestures); its picture's size is its "source".
         if let o = session.selectedOverlay {
             guard tool == nil || tool == .vz(.overlay),
@@ -296,8 +336,10 @@ struct VEEditorView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .background(Color(white: 0.08))
+        .background(VZTheme.chrome)
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 0.5) }
         .animation(.easeInOut(duration: 0.15), value: tool)
+        .animation(.easeInOut(duration: 0.15), value: retouchLevel)
     }
 
     /// Closes the open tool sheet. A named method rather than an inline `{ tool = nil }`: inside
@@ -307,17 +349,19 @@ struct VEEditorView: View {
         tool = nil
     }
 
-    /// Selects the clip under the playhead (the first, with none there) and opens a clip tool on it.
-    private func onClip(_ t: VETool) {
+    /// Selects the clip under the playhead (the first, with none there) and opens a clip tool on it (nil: only
+    /// selects, which brings up the clip's tools).
+    private func onClip(_ t: VETool?) {
         if session.selectedClip == nil {
             guard let clip = project.mainClip(at: session.playback.currentTime)?.clip ?? project.tracks.main.first else {
                 session.toast = "Add a video first."
+                retouchLevel = false
                 return
             }
             session.selectedClipID = clip.id
         }
         session.selectedOverlayID = nil
-        tool = t
+        if let t { tool = t }
     }
 
     /// Text or a caption at the playhead, with its panel open. Not on an empty project: there is nothing for
@@ -329,35 +373,50 @@ struct VEEditorView: View {
         tool = .vz(.overlay)
     }
 
+    /// One row of tools. With `back`, a round button at its left end that goes up a level — where CapCut has
+    /// its chevron — and stays put while the tools scroll.
+    private func toolRow<Content: View>(back: (() -> Void)? = nil, @ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 0) {
+            if let back {
+                VZRoundButton(symbol: "chevron.left", size: 36, label: "Back", action: back)
+                    .padding(.leading, 10).padding(.trailing, 4)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) { content() }
+                    .padding(.horizontal, back == nil ? 8 : 4)
+            }
+        }
+        .frame(height: 70)
+    }
+
     /// Nothing selected: the project's tools, in CapCut's order.
     private var topToolBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                toolButton("Add", "plus.square") { session.showImport = VEImportRequest(insertAtPlayhead: false) }
-                toolButton("Edit", "scissors") {
-                    if let hit = project.mainClip(at: session.playback.currentTime) { session.selectedClipID = hit.clip.id }
-                }
-                toolButton("Sound", "music.note") { showAudio = true }
-                // (The panel's undo step is opened first, so the new text is part of it: ✕ takes it away again.)
-                toolButton("Text", "textformat") { addWords(caption: false) }
-                toolButton("Caption", "captions.bubble") { addWords(caption: true) }
-                Menu {
-                    // (Each a tick later: a sheet presented straight from a menu's button can be swallowed.)
-                    Button { DispatchQueue.main.async { stickerSheet = .pack } } label: { Label("Stickers, Sayings and Logos", systemImage: "face.smiling") }
-                    Button { DispatchQueue.main.async { stickerSheet = .cheeky } } label: { Label("Cheeky Pack", systemImage: "heart") }
-                    Button { DispatchQueue.main.async { stickerSheet = .maker } } label: { Label("Make a Sticker…", systemImage: "wand.and.stars") }
-                } label: { toolLabel("Stickers", "face.smiling") }
-                .disabled(doc.readOnly || project.duration <= 0)
-                toolButton("Filters", "camera.filters") { onClip(.filter) }
-                toolButton("Adjust", "slider.horizontal.3") { onClip(.vz(.adjust)) }
-                toolButton("Retouch", "sparkles") { onClip(.vz(.face)) }
-                toolButton("Ratio", "aspectratio") { tool = .ratio }
-                toolButton("Cover", "photo.on.rectangle") { session.showCoverSheet = true }
-                toolButton("Settings", "gearshape") { showSettings = true }
+        toolRow {
+            toolButton("Add", "plus.square") { session.showImport = VEImportRequest(insertAtPlayhead: false) }
+            toolButton("Edit", "scissors") {
+                if let hit = project.mainClip(at: session.playback.currentTime) { session.selectedClipID = hit.clip.id }
+                else if let first = project.tracks.main.first { session.selectedClipID = first.id }
             }
-            .padding(.horizontal, 8).padding(.vertical, 8)
+            toolButton("Audio", "music.note") { showAudio = true }
+            // (The panel's undo step is opened first, so the new text is part of it: ✕ takes it away again.)
+            toolButton("Text", "textformat") { addWords(caption: false) }
+            toolButton("Caption", "captions.bubble") { addWords(caption: true) }
+            Menu {
+                // (Each a tick later: a sheet presented straight from a menu's button can be swallowed.)
+                Button { DispatchQueue.main.async { stickerSheet = .pack } } label: { Label("Stickers, Sayings and Logos", systemImage: "face.smiling") }
+                Button { DispatchQueue.main.async { stickerSheet = .cheeky } } label: { Label("Cheeky Pack", systemImage: "heart") }
+                Button { DispatchQueue.main.async { stickerSheet = .maker } } label: { Label("Make a Sticker…", systemImage: "wand.and.stars") }
+            } label: { toolLabel("Stickers", "face.smiling") }
+            .disabled(doc.readOnly || project.duration <= 0)
+            toolButton("Retouch", "sparkles") { retouchLevel = true; onClip(nil) }
+            toolButton("Filters", "camera.filters") { onClip(.filter) }
+            toolButton("Adjust", "slider.horizontal.3") { onClip(.vz(.adjust)) }
+            toolButton("Reorder", "arrow.up.arrow.down") { showReorder = true }
+                .disabled(project.tracks.main.count < 2)
+            toolButton("Ratio", "aspectratio") { tool = .ratio }
+            toolButton("Cover", "photo.on.rectangle") { session.showCoverSheet = true }
+            toolButton("Settings", "gearshape") { showSettings = true }
         }
-        .frame(height: 72)
     }
 
     /// A clip selected.
@@ -368,71 +427,70 @@ struct VEEditorView: View {
             guard let c = clip else { return false }
             return !isStill && project.source(c.mediaId)?.hasAudio == true && !c.audioExtracted
         }()
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                toolButton("Split", "scissors") { session.split() }.disabled(!session.canSplit)
-                if !isStill { toolButton("Speed", "gauge.with.needle") { tool = .speed } }
-                if hasSound { toolButton("Volume", "speaker.wave.2") { tool = .volume } }
-                if hasSound { toolButton("Fade", "waveform.path.ecg") { tool = .vz(.fade) } }
-                if isStill { toolButton("Duration", "timer") { tool = .duration } }
-                toolButton("Delete", "trash") { session.deleteSelected() }
-                toolButton("Face", "face.smiling") { tool = .vz(.face) }
-                toolButton("Body", "figure.stand") { tool = .vz(.body) }
-                toolButton("Makeup", "paintbrush.pointed") { tool = .vz(.makeup) }
-                toolButton("Skin & Hair", "comb") { tool = .vz(.skin) }
-                toolButton("Contort", "tornado") { tool = .vz(.contort) }
-                toolButton("Lens", "camera.aperture") { tool = .vz(.lens) }
-                toolButton("Background", "person.and.background.dotted") { tool = .vz(.backdrop) }
-                toolButton("Edit", "crop.rotate") { tool = .edit }
-                toolButton("Filters", "camera.filters") { tool = .filter }
-                toolButton("Adjust", "slider.horizontal.3") { tool = .vz(.adjust) }
-                toolButton("Opacity", "circle.lefthalf.filled") { tool = .opacity }
-                if !isStill { toolButton("Freeze", "snowflake") { session.freezeFrame() } }
-                toolButton("Copy", "plus.square.on.square") { session.duplicateSelected() }
-                toolButton("Canvas", "rectangle.on.rectangle") { tool = .canvas }
-                toolButton("Done", "checkmark") { session.selectedClipID = nil }
+        return Group {
+            if retouchLevel {
+                // One level down: the tools that follow the person in the frame.
+                toolRow(back: { retouchLevel = false }) {
+                    toolButton("Body", "figure.stand") { tool = .vz(.body) }
+                    toolButton("Face", "face.smiling") { tool = .vz(.face) }
+                    toolButton("Makeup", "paintbrush.pointed") { tool = .vz(.makeup) }
+                    toolButton("Skin & Hair", "comb") { tool = .vz(.skin) }
+                    toolButton("Contort", "tornado") { tool = .vz(.contort) }
+                    toolButton("Background", "person.and.background.dotted") { tool = .vz(.backdrop) }
+                }
+            } else {
+                toolRow(back: { session.selectedClipID = nil }) {
+                    toolButton("Split", "scissors") { session.split() }.disabled(!session.canSplit)
+                    if !isStill { toolButton("Speed", "gauge.with.needle") { tool = .speed } }
+                    if hasSound { toolButton("Volume", "speaker.wave.2") { tool = .volume } }
+                    if hasSound { toolButton("Fade", "waveform.path.ecg") { tool = .vz(.fade) } }
+                    if isStill { toolButton("Duration", "timer") { tool = .duration } }
+                    toolButton("Retouch", "sparkles") { retouchLevel = true }
+                    toolButton("Remove", "eraser") { tool = .vz(.erase) }
+                    toolButton("Camera", "camera.viewfinder") { tool = .vz(.camera) }
+                    toolButton("Filters", "camera.filters") { tool = .filter }
+                    toolButton("Adjust", "slider.horizontal.3") { tool = .vz(.adjust) }
+                    toolButton("Crop", "crop.rotate") { tool = .edit }
+                    toolButton("Lens", "camera.aperture") { tool = .vz(.lens) }
+                    toolButton("Opacity", "circle.lefthalf.filled") { tool = .opacity }
+                    toolButton("Canvas", "rectangle.on.rectangle") { tool = .canvas }
+                    if !isStill { toolButton("Freeze", "snowflake") { session.freezeFrame() } }
+                    toolButton("Copy", "plus.square.on.square") { session.duplicateSelected() }
+                    toolButton("Reorder", "arrow.up.arrow.down") { showReorder = true }
+                        .disabled(project.tracks.main.count < 2)
+                    toolButton("Delete", "trash", tint: .red) { session.deleteSelected() }
+                }
             }
-            .padding(.horizontal, 8).padding(.vertical, 8)
         }
-        .frame(height: 72)
     }
 
     /// A text or sticker selected.
     private var overlayToolBar: some View {
         let o = session.selectedOverlay
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                toolButton(o?.kind == .text ? "Edit" : "Timing", o?.kind == .text ? "character.cursor.ibeam" : "timer") { tool = .vz(.overlay) }
-                toolButton("Copy", "plus.square.on.square") { if let id = o?.id { session.duplicateOverlay(id) } }
-                toolButton("To Front", "square.3.layers.3d.top.filled") { if let id = o?.id { session.reorderOverlay(id, toFront: true) } }
-                toolButton("To Back", "square.3.layers.3d.bottom.filled") { if let id = o?.id { session.reorderOverlay(id, toFront: false) } }
-                toolButton("Delete", "trash") { if let id = o?.id { session.deleteOverlay(id) } }
-                toolButton("Done", "checkmark") { session.selectedOverlayID = nil }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 8)
+        return toolRow(back: { session.selectedOverlayID = nil }) {
+            toolButton(o?.kind == .text ? "Edit" : "Timing", o?.kind == .text ? "character.cursor.ibeam" : "timer") { tool = .vz(.overlay) }
+            toolButton("Copy", "plus.square.on.square") { if let id = o?.id { session.duplicateOverlay(id) } }
+            toolButton("To Front", "square.3.layers.3d.top.filled") { if let id = o?.id { session.reorderOverlay(id, toFront: true) } }
+            toolButton("To Back", "square.3.layers.3d.bottom.filled") { if let id = o?.id { session.reorderOverlay(id, toFront: false) } }
+            toolButton("Delete", "trash", tint: .red) { if let id = o?.id { session.deleteOverlay(id) } }
         }
-        .frame(height: 72)
     }
 
-    private func toolLabel(_ title: String, _ symbol: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 18))
-            Text(title).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
+    /// A tool: its symbol over its name, CapCut's way — 21-point symbol, a small label, a 44-point touch.
+    private func toolLabel(_ title: String, _ symbol: String, tint: Color = .white) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 21, weight: .regular)).frame(height: 24)
+            Text(title).font(.system(size: 10.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(width: 64, height: 54)
-        .foregroundStyle(.white)
+        .frame(width: 62, height: 56)
+        .foregroundStyle(tint)
+        .contentShape(Rectangle())
     }
 
-    private func toolButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 18))
-                Text(title).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(width: 64, height: 54)
-        }
-        .foregroundStyle(.white)
-        .disabled(doc.readOnly)
+    private func toolButton(_ title: String, _ symbol: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+        Button(action: action) { toolLabel(title, symbol, tint: tint) }
+            .buttonStyle(VZToolPress())
+            .disabled(doc.readOnly)
     }
 
     // MARK: Overlays
@@ -441,7 +499,8 @@ struct VEEditorView: View {
         Group {
             if let t = session.toast {
                 Text(t).font(.footnote).multilineTextAlignment(.center)
-                    .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .vzGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.bottom, 90).padding(.horizontal)
                     .transition(.opacity)
                     // (Keyed on the message count: the same words posted again get their full four seconds.)
@@ -495,7 +554,7 @@ struct VEToolSheet: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Button { session.comparing = false; session.cancelTool(); onDismiss() } label: { Image(systemName: "xmark").font(.headline) }
+                VZRoundButton(symbol: "xmark", size: 34, label: "Cancel") { session.comparing = false; session.cancelTool(); onDismiss() }
                 Spacer()
                 Text(title).font(.subheadline.bold())
                 if case .vz(let t) = tool, t.changesLook {
@@ -513,10 +572,19 @@ struct VEToolSheet: View {
                         .accessibilityHint("Hold to see the clip without its effects")
                 }
                 Spacer()
-                Button { session.comparing = false; session.confirmTool(); onDismiss() } label: { Image(systemName: "checkmark").font(.headline) }
+                Button { session.comparing = false; session.confirmTool(); onDismiss() } label: {
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 34, height: 34).background(VZTheme.gradient, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Done")
             }
             .padding(.horizontal, 16)
-            content
+            // A panel is as tall as what it holds, up to a limit; past that it scrolls. (Remove's and Makeup's
+            // would otherwise take the room the picture needs — and Remove is worked on the picture.)
+            ScrollView(.vertical, showsIndicators: false) { content }
+                .frame(maxHeight: 232)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 10)
         .frame(minHeight: 72)

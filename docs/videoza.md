@@ -146,6 +146,20 @@ bitrates or a number, a file name, an estimated size.
 | **Sound** | Mute every clip's own sound; music and sounds from the drive or Files under the video, each with volume, start, fades, mute. |
 | **Export** | As above, plus **tags** (shown, removable, addable), sharpening for what an upscale enlarges, the cover inside the file, and the three ways out. |
 
+**Added Jan 1, 2027 (second round — the first build on an iPhone):**
+
+| Tool | What it is |
+|---|---|
+| **Remove** | Paints something out of a clip on every frame (`VZEraseRegion`, §6c): a frame dragged over it on the video, round or box, filled **from nearby** (the picture from beside it, matched to its surroundings) or **smooth**; **Follow from Here** tracks a moving thing through the clip. On the graphics chip, in the video's own light — HDR stays HDR. |
+| **Camera** | The camera turned after the fact (`VZCamera`, §6c): up / down, left / right, level, zoom — the change of perspective a turn makes, worked out exactly from the frame, enlarged to fill. Presets for a clip shot from above or below. |
+| **Body** (more) | Seven whole-figure **presets** (Slimmer, Hourglass, Taller, Athletic, Curvier, Petite, As shot) to start from; new sliders **Tummy, Shoulders, Thighs, Calves, Feet** (`VZShapeExtra` — Videoza's own, added to the photo editor's mesh). A face or body missed for a frame is **held** from the last one found (up to 0.45 s) instead of the shaping snapping off and on. |
+| **Face** (more) | **Slim face** (the jaw drawn in). |
+| **Makeup** (more) | **Foundation, Contour, Highlighter, Gloss, Bright eyes** (`VZMakeupExtra`), and four more looks (Glam, Dewy, Sculpted, No-makeup). |
+| **Skin & Hair** (more) | **Under-eye**; hair **Highlights** (a second colour toward the ends) and **Shine**; and the hair is now found **by its own colour**, read from above the forehead, so a collar or a shoulder of another colour is left alone. |
+| **Audio** | Replaces Sound (`VZAudio.swift`): **Replace the Sound** (the clips' own sound muted, one piece run under the whole video, looping, faded out); **thirty pieces of music that come with the app** (`Music/`, made by `mac/videoza_music.py`); every sound on its own track with volume, start, skip, length, speed (pitch kept or not), fades, **repeat**, mute; all clips' volume together. |
+| **Reorder** | Every clip as a row to drag into order (`VZReorderSheet`); one undo step. |
+| **Export** (more) | **"≈ 84 MB · about 40 seconds"** at the top of the sheet, kept up to date — the time from how fast this iPhone exported before (`VZExportPace`), a rule of thumb until it has. |
+
 **Every shape slider says which way is which** under its two ends ("smaller … bigger", "thicker … slimmer"), so
 nobody has to try one to find out. One value is turned round from the photo editor's: there a positive `nose` is a
 *smaller* nose; in Videoza `nose` is a size like eyes and lips (`VZRetouchRender` flips it on the way in — keep
@@ -263,6 +277,48 @@ a pinch still resizes *that*, so the **magnifier button** on the preview gives t
 (`zoomLocked`); inside a retouch panel nothing has a frame, so a pinch zooms straight away. A closer look is
 drawn with more pixels (the preview size reported is scaled by the zoom, up to the usual 1920 cap).
 
+## 6c. Remove, Camera, and the tools added to Body, Makeup and Hair (Jan 1, 2027)
+
+The order of a clip's first stage is now: **things painted out → lens correction → retouch → contort → camera
+angle**, then crop, filter and Adjust as before. All of the new drawing is Core Image's own filters on the
+graphics chip (`VZMoreRender.swift`): nothing is read back, nothing is clamped to standard range, so **an HDR clip
+stays HDR through every one of them**.
+
+**Remove** (`VZEraseRender`). The photo editor's object removal copies real patches of the photo into the hole on
+the processor — a second or so a picture, and a different answer for every frame, which on video is a shimmer. So
+video gets its own, steady way:
+
+- **From nearby** (the default): the picture from just beside the region is moved over it (which side:
+  `from`, or the side with the most room; how far: `reach`), and its light and colour are eased to the hole's
+  surroundings — both are blurred right down and the moved picture is *multiplied* by how they differ. Real
+  texture, the same on every frame.
+- **Smooth**: the surroundings flowed in (`flow`: the picture with the hole cut out, blurred at five widths —
+  a blur spreads only what is there — the sharper laid over the wider). Right for a plain wall, sky, skin.
+
+It is good at something small against a fairly even background — a sign, a switch, a mark, a logo, a blemish — and
+poor at something large against detail, where only a real content-aware fill (or a generative one) would do. A
+region's place is fractions of the clip's own frame; **Follow from Here** (`VZTracker`: Vision's object tracker
+over the file's frames, read once, from the playhead to the clip's end) keeps where the thing went as a `track`
+by source time, so it holds through trims, speed changes and splits. On the preview the region is the selection
+frame (`eraseGizmo` / `eraseTransform`): dragged and pinched like a clip.
+
+**Camera** (`VZCamera`). A camera that only turns sees the same scene through a different window, and that window
+can be worked out exactly from the frame (a homography) — no depth, nothing invented. The picture's middle is
+kept in the middle (a bare turn slides the whole picture away: a 12° tilt by a third of its height), so what is
+left is the change of perspective; the corners that swing in are hidden by enlarging just enough (`cover`, found
+by bisection), plus or minus Zoom. It cannot show what the camera never saw, and it cannot move the camera
+*sideways* — that needs to know how far away everything is (the Mac's Reframe does it for photos, from depth).
+
+**Body and face** (`VZShapeExtra`). The photo editor's mesh has no shoulders, tummy, thighs, calves or jaw; these
+are added to it — same conventions (a positive value draws in toward the part's own middle) — from the same pose
+and face landmarks. Thighs and calves are tubes along hip → knee and knee → ankle, strongest at the limb's edge
+and nothing at its middle line or its joints.
+
+**Hair** (`hairMask`). There is still no hair matte for video. The mask is now *where hair can be* (inside the
+person, round and well below the head, not skin, not the face) **and** *what this person's hair looks like*: the
+colour is averaged from the band above the forehead and only what is near it is kept — except close to the head,
+where the shape is trusted by itself. All on the chip (an area average and a difference; no read-back).
+
 ## 6b. Export (Jan 1, 2027)
 
 **Leaving the app no longer ends an export.** iOS takes the graphics chip and the video encoder from an app the
@@ -318,6 +374,17 @@ unsupported encoder key is an exception that ends the app. They are listed in
 - **The export must be able to stop at any frame and carry on** (§6b): nothing in `VEExportService.encode` may
   assume it runs to the end, and nothing that needs the graphics chip or the video encoder may be started while
   `VEExportGate.isHeld`. Never go back to cancelling on a background-time expiry.
+- **The editor has its own top bar** (`VEEditorView.topBar`); the navigation bar is hidden. Don't put its items
+  back in `.toolbar` — on iOS 26 each becomes a glass capsule and a long project name is drawn over its
+  neighbours (the first build's jumbled header).
+- **A picture that is filled to a frame goes in an `.overlay` of the frame's shape, then `.clipShape`** — never
+  in a stack with it (`VECoverThumb`): a filled picture asks for more room than its frame and the stack grows.
+- **Glass** (`VZGlass.swift`) only on controls that float — top-bar buttons, badges over the video, a tool row's
+  back button, the toast; never on tiles, the timeline, lists or panels, and never glass on glass
+  (`docs/videoza-design-research.md`).
+- Anything new in a clip's first stage must work in **linear, extended-range light** (no 8-bit rasters, no
+  clamping to 0…1 on the way) — that is what keeps HDR clips HDR through Remove and Camera.
+- The music in `Videoza/Videoza/Music/` is **generated** (`python3 mac/videoza_music.py`); never edit it by hand.
 - The mesh kernel is trusted only through `VZKernels.meshWorks`; if `vzMesh`'s arguments change, `meshOnChip`
   and the trial change with it.
 - Change `VideozaLink.swift` only in ways the other app's older build survives (new fields optional).
@@ -329,7 +396,7 @@ unsupported encoder key is an exception that ends the app. They are listed in
 On Linux, with the Swift 6.2 toolchain and the app's own compiler flags (Swift 5 mode, default main-actor
 isolation, member import visibility):
 
-- **`Videoza/tests/model/run.sh` — 88 checks, all passing.** The engine's model with Videoza's additions, the
+- **`Videoza/tests/model/run.sh` — 165 checks, all passing.** The engine's model with Videoza's additions, the
   notes and the hand-off format are compiled from the app's own source files and run: a project with every effect
   and overlays survives save → load byte for byte; a document without Videoza's keys opens; sparse and
   future-shaped effects keep their values; the result's tags are the used sources' union; a clip removed takes its
@@ -394,7 +461,43 @@ isolation, member import visibility):
   kernel and its trial, the zoom's gestures, the HDR reading, the pause and resume of an export and the join of
   its stretches all need an iPhone.
 
+- **Jan 1, 2027, second round — after the first build on an iPhone** (two screenshots: project covers spilling
+  over their tiles on Home; Close, the project's name and Export drawn over one another in the editor, and a
+  black band under the tools). Both layouts are fixed (§7's two rules say how). Run here: the model test, now
+  **165 checks** — the camera's arithmetic (no turn changes nothing; a tilt narrows the top and keeps the middle;
+  enlarged by `scale` the frame is covered again; a roll of 90° takes a corner where it should), a region's
+  track (held at its ends, followed between), which side a fill comes from at each edge, the body presets,
+  the new makeup / hair values, looping sounds, and the export's time guess; the hand-over test, now **51**
+  (with the order of several videos: by date, by name, reversed, kept through the hand-over). The thirty music
+  tracks were generated and checked by their generator (they decode, none clips, none is silent, no two alike) —
+  **nobody has listened to them**. Everything else in this round is untried: see §9.
+  An independent read-through of this round found no compile errors and eight behaviour bugs, all fixed: a tall
+  tool panel squeezed the picture to almost nothing (panels now scroll past a limit and the picture keeps a
+  minimum height); a second Replace the Sound stacked on the first; a cancelled picker left "replace" armed for
+  the next sound added; the Feet slider ran backwards; a pinch couldn't make a painted-out region small; a
+  stopped Follow could end a newer one; a followed region's fill could swap sides mid-clip; and the Retouch
+  level of the tool bar could be left open behind a clip that had gone.
+
 ## 9. What has never been run — and where trouble is likeliest
+
+**From the second round of Jan 1, 2027:**
+
+- **Home and the editor's header** — the two layouts from the screenshots. If covers still spill, or the header
+  is still crowded, a screenshot says more than anything else.
+- **Remove** — if a "from nearby" fill comes out too dark or too bright, the two pictures handed to
+  `CIDivideBlendMode` in `VZEraseRender.fill` are the wrong way round for this iOS (Apple's wording on which is
+  divided by which is ambiguous): swap them. Otherwise the fill's look is the unknown: whether "from nearby" matches its surroundings, and whether the
+  frame on the video sits exactly over the patch (with a lens correction or a camera angle on the clip they can
+  sit slightly apart — §6c). Follow has never tracked anything.
+- **Camera** — which way each slider turns the picture is by arithmetic, not by eye.
+- **Shoulders / Tummy / Thighs / Calves / Slim face** — strengths are guesses; they may need to be stronger or
+  gentler, and thighs depend on the knees being found.
+- **Contour / Highlighter / Gloss / Bright eyes / Under-eye** — placed from landmarks by proportion; likely to
+  need nudging on real faces.
+- **Hair by colour** — may take too little on hair lit very unevenly, or too much on clothes the hair's colour.
+- **The music** — synthesised, never heard by anyone: it may simply not be good enough.
+- **Replace the Sound, looping** — a sound's joins when it starts again; two sounds now play together rather
+  than one after the other.
 
 **From Jan 1, 2027, in the order to look at them on the first run:**
 

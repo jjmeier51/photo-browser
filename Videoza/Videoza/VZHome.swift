@@ -165,24 +165,31 @@ struct VZHome: View {
         }
     }
 
+    /// A project: its cover filling a 3:4 tile, with its length, name and age over a shade at the foot.
     private func card(_ p: VEProjectSummary) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VECoverThumb(url: p.coverURL, aspect: p.canvas?.aspect ?? (16.0 / 9.0))
-                .frame(height: 150).frame(maxWidth: .infinity)
-                .overlay(alignment: .bottomTrailing) {
-                    Text(VETimeUtil.format(p.duration, fps: 30)).font(.caption2.monospacedDigit().bold())
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(.black.opacity(0.6), in: Capsule()).padding(6)
+        VECoverThumb(url: p.coverURL, aspect: p.canvas?.aspect ?? (16.0 / 9.0), radius: 18)
+            .aspectRatio(3.0 / 4.0, contentMode: .fit)
+            .overlay(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text("\(p.clipCount) clip\(p.clipCount == 1 ? "" : "s") · \(p.modifiedAt.formatted(.relative(presentation: .named)))")
+                        .font(.caption2).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                    if p.unreadable {
+                        Label("Needs recovery", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.yellow)
+                    }
                 }
-            Text(p.name).font(.subheadline.bold()).lineLimit(1)
-            Text("\(p.clipCount) clip\(p.clipCount == 1 ? "" : "s") · \(p.modifiedAt.formatted(.relative(presentation: .named)))")
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            if p.unreadable {
-                Label("Needs recovery", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.yellow)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10).padding(.top, 26).padding(.bottom, 10)
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom))
             }
-        }
-        .padding(8)
-        .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Text(VETimeUtil.format(p.duration, fps: 30)).font(.caption2.monospacedDigit().weight(.semibold))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: Capsule()).padding(8)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
+            .foregroundStyle(.white)
     }
 
     private var workspaceMenu: some View {

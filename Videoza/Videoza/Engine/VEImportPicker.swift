@@ -18,6 +18,9 @@ struct VEImportPicker: View {
     /// Videoza: opened from Sound ▸ Add Music or a Sound — only audio files are offered (a video picked there
     /// by mistake used to land on the timeline), and there is no Photos tab.
     var audioOnly = false
+    /// Videoza: the sound picked replaces the videos' own (set on the session only once something *is* picked,
+    /// so a picker that is cancelled leaves nothing armed).
+    var replaceSound = false
     @Environment(\.dismiss) private var dismiss
     @State private var tab = 0
     @State private var selected: [URL] = []
@@ -116,6 +119,7 @@ struct VEImportPicker: View {
         guard !urls.isEmpty else { return }
         switch mode {
         case .add(let atPlayhead):
+            session.replaceSoundWithNext = replaceSound
             session.importURLs(urls, insertAtPlayhead: atPlayhead)
         case .relink(let id, _):
             if let u = urls.first { session.relink(sourceID: id, to: u) }

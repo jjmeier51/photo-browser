@@ -40,6 +40,9 @@ nonisolated enum VZFX {
     /// Stage 1 (see above). `image` is the oriented frame with its origin at (0,0).
     static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool, rough: Bool = false) -> CIImage {
         var img = image
+        // Things painted out go first, on the frame as it was shot: their places are fractions of that frame
+        // (and of the frames a followed region was tracked through).
+        if !fx.erase.isEmpty { img = VZEraseRender.apply(fx.erase, to: img, time: time) }
         if !fx.lens.isOff { img = VZLensRender.apply(fx.lens, to: img) }
         if fx.needsAnalysis {
             // What is found in a frame is found in the frame as the lens correction left it, so the looks kept
@@ -48,6 +51,8 @@ nonisolated enum VZFX {
             img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, fast: fast, hdr: hdr, rough: rough)
         }
         if !fx.warps.isEmpty { img = VZWarpRender.apply(fx.warps, to: img) }
+        // The camera's angle last: it turns the finished picture, retouch and all.
+        if !fx.camera.isOff { img = VZCameraRender.apply(fx.camera, to: img) }
         return img
     }
 
@@ -273,6 +278,10 @@ nonisolated struct VZLook: @unchecked Sendable {
     /// Whether a face / a body was looked for in this frame (so "not found" can be told from "not asked").
     var askedFace = false
     var askedBody = false
+    /// The source time at which the face / the body here was really found. When a frame's own search finds
+    /// nothing, the last one found is kept for a moment (`VZAnalyzer.hold`) — these say how old it is.
+    var faceSeen: VETime?
+    var bodySeen: VETime?
 }
 
 /// Finds the face, the body and the person's outline in frames, on the device (Vision), and remembers them.
@@ -294,6 +303,10 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
     /// The person-outline request is kept from frame to frame while they follow one another: it is the kind
     /// that steadies itself over a run of frames, and making one anew for every frame costs time. A jump
     /// (a scrub, another clip) starts a fresh one so nothing of the old place is carried over.
+    /// How long a face or body that is no longer found is still used (source time, microseconds).
+    static let hold: VETime = 450_000
+    /// …and a face for less: makeup is painted where the face was, and must not linger after it has gone.
+    static let faceHold: VETime = 220_000
     private let visionLock = NSLock()
     private var personRequest: VNGeneratePersonSegmentationRequest?
     private var personAt: (key: String, time: VETime)?
@@ -348,10 +361,23 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
         if face { found.face = FaceDetect.detect(in: small) }
         if person { found.person = personMask(small, buffer: buffer, key: key, time: time) }
 
+        if found.body != nil { found.bodySeen = time }
+        if found.face != nil { found.faceSeen = time }
         // Frames that follow one another: lean on the one before, so landmarks don't jump about.
         if let (t0, prev) = before, time > t0, time - t0 < 250_000 {
-            found.body = Self.mix(prev.body, found.body, 0.55)
-            found.face = Self.mix(prev.face, found.face, 0.55)
+            // A frame in which the face or the body is missed — a turn of the head, a blur, an arm across —
+            // keeps the last one found, for up to `hold`. Without this the shaping snapped off for that one
+            // frame and back on the next: the flicker that made a retouch look worst.
+            if body, found.body == nil, let seen = prev.bodySeen, time - seen <= Self.hold {
+                found.body = prev.body; found.bodySeen = seen
+            } else {
+                found.body = Self.mix(prev.body, found.body, 0.55)
+            }
+            if face, found.face == nil, let seen = prev.faceSeen, time - seen <= Self.faceHold {
+                found.face = prev.face; found.faceSeen = seen
+            } else {
+                found.face = Self.mix(prev.face, found.face, 0.55)
+            }
         }
         lock.lock()
         kept[id] = found
@@ -468,7 +494,20 @@ nonisolated enum VZRetouchRender {
         if !fx.backdrop.isOff, let person { img = backdrop(fx.backdrop, image: img, person: person) }
         if !fx.skin.isZero { img = skin(fx.skin, image: img, look: look, person: person) }
         if !fx.makeup.isZero, let face = look.face {
-            img = MakeupRenderer.apply(img, makeup: recipe(fx.makeup), face: face).cropped(to: e)
+            // Foundation goes under the colour; contour, highlighter, gloss and the eyes over it.
+            if !fx.makeup.extraIsZero {
+                var under = VZMakeup(); under.foundation = fx.makeup.foundation; under.strength = fx.makeup.strength
+                img = VZMakeupExtra.apply(under, to: img, face: face, skin: skinMask(img, person: person),
+                                          polygons: { polygons($0, over: e, feather: $1) })
+            }
+            if !fx.makeup.classicIsZero {
+                img = MakeupRenderer.apply(img, makeup: recipe(fx.makeup), face: face).cropped(to: e)
+            }
+            if !fx.makeup.extraIsZero {
+                var over = fx.makeup; over.foundation = 0
+                img = VZMakeupExtra.apply(over, to: img, face: face, skin: skinMask(img, person: person),
+                                          polygons: { polygons($0, over: e, feather: $1) })
+            }
         }
         if !fx.shape.isZero, look.body != nil || look.face != nil {
             img = reshape(fx.shape, image: img, look: look, person: person, fast: fast, hdr: hdr)
@@ -529,29 +568,105 @@ nonisolated enum VZRetouchRender {
                 kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: mouth,
             ]).cropped(to: e)
         }
-        if s.hair > 0, let face = look.face, let person, let mask = hairMask(face: face, person: person, image: img) {
-            img = recolour(img, mask: mask, to: s.hairColor, amount: s.hair)
+        if s.underEye > 0, let face = look.face {
+            // The hollow under each eye lightened and warmed a little — a soft shape just below the eye, on skin only.
+            var under: CIImage?
+            for eye in [face.leftEye, face.rightEye] {
+                guard let eye else { continue }
+                let cx = e.minX + eye.x * e.width, cy = e.minY + (1 - eye.y) * e.height
+                let fw = CGFloat(face.width) * e.width, fh = CGFloat(face.height) * e.height
+                let patch = VZMakeupExtra.soft(cx, cy - fh * 0.085, fw * 0.24, fh * 0.1, edge: 0.8, extent: e)
+                under = under.map { patch.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: $0]) } ?? patch
+            }
+            if var under {
+                if let skin = skinMask(img, person: person) { under = both(under, skin, e) }
+                let lifted = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: 0.35 * s.underEye])
+                    .applyingFilter("CITemperatureAndTint", parameters: ["inputNeutral": CIVector(x: 6500, y: 0),
+                                                                           "inputTargetNeutral": CIVector(x: 6500 - 300 * s.underEye, y: 0)])
+                img = lifted.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: under.cropped(to: e),
+                ]).cropped(to: e)
+            }
+        }
+        if s.touchesHair, let face = look.face, let person, let mask = hairMask(face: face, person: person, image: img) {
+            if s.hair > 0 { img = recolour(img, mask: mask, to: s.hairColor, amount: s.hair) }
+            if s.streak > 0, let c = face.center {
+                // Highlights: the second colour, coming in from about the chin's height downward — the ends of the hair.
+                let cy = e.minY + (1 - c.y) * e.height, fh = CGFloat(face.height) * e.height
+                let lower = CIFilter(name: "CILinearGradient", parameters: [
+                    "inputPoint0": CIVector(x: 0, y: cy + fh * 0.15), "inputPoint1": CIVector(x: 0, y: cy - fh * 0.85),
+                    "inputColor0": CIColor.black, "inputColor1": CIColor.white,
+                ])?.outputImage?.cropped(to: e)
+                if let lower { img = recolour(img, mask: both(mask, lower, e), to: s.streakColor, amount: s.streak) }
+            }
+            if s.shine > 0 {
+                // Shine: the hair's own lighter strands lifted (its shadows left), so it reads as gloss, not as grey.
+                let glossy = img.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1 + 0.35 * s.shine, kCIInputSaturationKey: 1 + 0.1 * s.shine,
+                                                                    kCIInputBrightnessKey: 0.03 * s.shine])
+                img = glossy.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: img, kCIInputMaskImageKey: scaled(mask, by: s.shine),
+                ]).cropped(to: e)
+            }
         }
         return img
     }
 
+    /// The skin, as a mask, inside the person's outline (nil when the skin can't be told).
+    private static func skinMask(_ image: CIImage, person: CIImage?) -> CIImage? {
+        guard var mask = SkinRecolor.skinMaskImage(for: image) else { return nil }
+        if let person { mask = both(mask, person, image.extent) }
+        return mask
+    }
+
     /// Where the hair is, as nearly as it can be told without a hair matte (iOS gives one only for a photo as
-    /// it is taken): the person's outline, round and below the head, less the skin and the face itself.
-    /// Clothes at the shoulders that fall inside can take some of the colour.
+    /// it is taken). Two things are put together:
+    /// - **where hair can be**: inside the person's outline, round and below the head — well below, for long
+    ///   hair — and not skin, and not the face's own middle;
+    /// - **what this person's hair looks like**: its colour is read from the band just above the forehead
+    ///   (always hair, unless the head is shaved or covered), and only what is near that colour is kept. So a
+    ///   collar, a shoulder or a scarf that falls inside the first shape is left alone when it isn't the hair's
+    ///   colour — which the shape alone could not tell.
+    /// The reading is done on the graphics chip (an average, then how far each pixel is from it); nothing is
+    /// read back.
     private static func hairMask(face: FaceLandmarks, person: CIImage, image: CIImage) -> CIImage? {
         let e = image.extent
         guard let c = face.center, face.width > 0, face.height > 0 else { return nil }
         let cx = e.minX + c.x * e.width
         let cy = e.minY + (1 - c.y) * e.height
         let w = CGFloat(face.width) * e.width, h = CGFloat(face.height) * e.height
-        // A soft ellipse round the head (a little lower than its middle: hair falls).
-        let around = ellipse(center: CGPoint(x: cx, y: cy - 0.1 * h), rx: 1.15 * w, ry: 1.5 * h, soft: 0.25, over: e)
+        // Round the head, and down past the shoulders for hair that falls.
+        let around = ellipse(center: CGPoint(x: cx, y: cy - 0.45 * h), rx: 1.3 * w, ry: 2.1 * h, soft: 0.25, over: e)
         // The face's own middle: eyes, nose, mouth — never hair.
         let core = ellipse(center: CGPoint(x: cx, y: cy - 0.05 * h), rx: 0.46 * w, ry: 0.56 * h, soft: 0.3, over: e)
         var mask = both(around, person, e)
         mask = both(mask, core.applyingFilter("CIColorInvert"), e)
         if let skin = SkinRecolor.skinMaskImage(for: image) {
             mask = both(mask, skin.applyingFilter("CIColorInvert"), e)
+        }
+        // The hair's own colour, from just above the forehead, weighted by the mask so far.
+        let top = face.faceTop.map { e.minY + (1 - CGFloat($0)) * e.height } ?? (cy + 0.5 * h)
+        let band = CGRect(x: cx - 0.32 * w, y: top + 0.02 * h, width: 0.64 * w, height: 0.3 * h).intersection(e)
+        if band.width >= 2, band.height >= 2 {
+            let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: e)
+            let sampled = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: clear, kCIInputMaskImageKey: mask])
+            let average = sampled.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: band)])
+                .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                                                              "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+                .clampedToExtent().cropped(to: e)
+            // How far each pixel is from that colour (the largest of the three differences), turned into a
+            // mask: white when close, black by about a third of the range away.
+            let far = image.applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: average])
+                .applyingFilter("CIMaximumComponent")
+            let near = far.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: -4.2, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: -4.2, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: -4.2, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBiasVector": CIVector(x: 1.35, y: 1.35, z: 1.35, w: 1),
+            ]).applyingFilter("CIColorClamp").cropped(to: e)
+            // Close to the head the shape is trusted by itself (hair there can be lit very differently from
+            // the band above the forehead); further away the colour has to agree.
+            let close = ellipse(center: CGPoint(x: cx, y: cy + 0.05 * h), rx: 0.95 * w, ry: 1.0 * h, soft: 0.35, over: e)
+            let agrees = near.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: close]).cropped(to: e)
+            mask = both(mask, agrees, e)
         }
         return mask.applyingGaussianBlur(sigma: max(1, Double(e.width) * 0.003)).cropped(to: e)
     }
@@ -574,12 +689,16 @@ nonisolated enum VZRetouchRender {
         var s = BodyShape()
         s.slim = shape.slim; s.waist = shape.waist; s.hips = shape.hips; s.butt = shape.butt; s.legs = shape.legs
         s.height = shape.height; s.arms = shape.arms; s.breasts = shape.breasts; s.ankles = shape.ankles
-        s.feet = shape.feet; s.neck = shape.neck; s.torso = shape.torso
+        // (`feet`, like `nose` below, runs the other way in the photo editor — up is smaller there.)
+        s.feet = -shape.feet; s.neck = shape.neck; s.torso = shape.torso
         // (The photo editor's `nose` runs the other way — up is smaller; Videoza's is a size like eyes and lips.)
         s.head = shape.head; s.forehead = shape.forehead; s.eyes = shape.eyes; s.nose = -shape.nose
         s.ears = shape.ears; s.chin = shape.chin; s.lips = shape.lips; s.smile = shape.smile
         let marks = EditLandmarks(body: look.body, face: look.face)
-        guard let field = BodyWarp.field(for: s, landmarks: marks, imageAspect: e.width / e.height) else { return image }
+        // The photo editor's mesh (nil when none of its own values is set), then Videoza's own values on it.
+        var field = BodyWarp.field(for: s, landmarks: marks, imageAspect: e.width / e.height) ?? ReshapeField()
+        VZShapeExtra.add(shape, to: &field, body: look.body, face: look.face, aspect: Double(e.width / e.height))
+        guard !field.isZero else { return image }
         // On the graphics chip: the frame never leaves it, and only the person moves (the outline is applied
         // there too, softened to about a mesh square as the other way's is).
         if warpsOnChip {
