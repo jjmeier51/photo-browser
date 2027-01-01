@@ -97,21 +97,35 @@ struct VEExportSheet: View {
                          : "The time is a rule of thumb until this iPhone has exported once; after that it is judged from its own speed.")
                 }
                 Section("Video") {
-                    Picker("Resolution", selection: $resolution) {
-                        ForEach(VEResolution.allCases, id: \.self) { r in
-                            Text(upscales(r) ? "\(r.label) · upscales" : r.label).tag(r)
+                    // Stepped, all the choices in view (CapCut's export is three such rows).
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Resolution").font(.footnote).foregroundStyle(.secondary)
+                        Picker("Resolution", selection: $resolution) {
+                            ForEach(VEResolution.allCases, id: \.self) { r in Text(r.label).tag(r) }
+                        }
+                        .pickerStyle(.segmented)
+                        if upscales(resolution) {
+                            Text("Larger than the footage: it is enlarged.").font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                     if enlarges {
                         Toggle("Sharpen what is enlarged", isOn: $sharpenUpscale)
                     }
-                    Picker("Frame rate", selection: $frameRate) {
-                        ForEach([24, 25, 30, 50, 60], id: \.self) { f in
-                            if f <= 30 || resolution != .p2160 || is4K60Allowed { Text("\(f) fps").tag(f) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Frames a second").font(.footnote).foregroundStyle(.secondary)
+                        Picker("Frame rate", selection: $frameRate) {
+                            ForEach([24, 25, 30, 50, 60], id: \.self) { f in
+                                if f <= 30 || resolution != .p2160 || is4K60Allowed { Text("\(f)").tag(f) }
+                            }
                         }
+                        .pickerStyle(.segmented)
                     }
-                    Picker("Quality", selection: $quality) {
-                        ForEach(VEExportQuality.allCases, id: \.self) { Text($0.label).tag($0) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Quality").font(.footnote).foregroundStyle(.secondary)
+                        Picker("Quality", selection: $quality) {
+                            ForEach(VEExportQuality.allCases, id: \.self) { Text($0 == .recommended ? "Standard" : $0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
                     if quality == .custom {
                         HStack {
@@ -179,7 +193,7 @@ struct VEExportSheet: View {
                         Label(w, systemImage: "exclamationmark.triangle").foregroundStyle(.yellow).font(.footnote)
                     }
                 } footer: {
-                    Text("Keep Videoza open while exporting — iOS stops the encoder after about 30 seconds in the background. When it's done you choose where it goes: Photo Browser, Photos or Files.")
+                    Text("You don't have to wait here: hide the export and carry on, or leave Videoza — Settings says how an export goes on while the app is out of sight on this iPhone. When it's done you choose where it goes: Photo Browser, Photos or Files.")
                 }
             }
             .navigationTitle("Export")
@@ -190,7 +204,16 @@ struct VEExportSheet: View {
                     Button("Export") { startExport() }.disabled(!report.ok || fileName.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .onAppear { if !loaded { loaded = true; restoreDefaults(); refreshPreflight() } }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                restoreDefaults(); refreshPreflight()
+                // An export of this project that is still going (its screen was hidden): back to it. (Only when
+                // the sheet first appears — appearing again as the progress screen closes must not reopen it.)
+                if let going = VZExportCenter.shared.item(for: session.document.packageURL), going.job.isRunning || going.job.isQueued {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if job == nil { job = going.job } }
+                }
+            }
             .onChange(of: resolution) { _, _ in
                 // Videoza: 50 and 60 fps aren't offered at 4K on smaller iPhones — a 60 chosen before the
                 // resolution was raised mustn't stay selected behind a picker that no longer lists it.
@@ -203,10 +226,16 @@ struct VEExportSheet: View {
             .onChange(of: codecChoice) { _, _ in refreshPreflight() }
             .onChange(of: hdr) { _, _ in refreshPreflight() }
             .fullScreenCover(item: $job) { j in
-                VEExportProgressView(job: j, project: project, session: session, tags: tags) { url in
+                VEExportProgressView(job: j, project: project, package: session.document.packageURL, store: session.store, tags: tags,
+                                     onHide: { job = nil; dismiss() }) { url in
                     job = nil
                     onShowInBrowser(url)
-                } onDone: { job = nil; dismiss() }
+                } onDone: {
+                    // Seen and dealt with here: it needn't also wait on Home.
+                    VZExportCenter.shared.clear(job: j)
+                    job = nil
+                    dismiss()
+                }
                 .interactiveDismissDisabled(true)
             }
         }
@@ -264,7 +293,9 @@ struct VEExportSheet: View {
         Task {
             await session.regenerateCover()      // the cover goes into the file: make sure it's the current one
             await session.document.saveNow()     // PRJ-2: save before every export
-            j.start(project: session.project, package: session.document.packageURL, store: session.store)
+            // Handed to the app's queue, not run by this sheet: it goes on when the sheet is hidden, when the
+            // project is closed and while another is edited; behind another export, it waits its turn.
+            VZExportCenter.shared.add(j, project: session.project, package: session.document.packageURL, store: session.store, tags: tags)
         }
     }
 }
@@ -275,8 +306,12 @@ extension VEExportJob: Identifiable {}
 struct VEExportProgressView: View {
     let job: VEExportJob
     let project: VEProject
-    let session: VEEditorSession
+    /// Where the project lives (not the editor: this is shown from Home too, with the project closed).
+    let package: URL
+    let store: VEDriveStore
     let tags: [String]
+    /// Shown while the export is under way: leave the screen, the export goes on (nil: no such button).
+    var onHide: (() -> Void)? = nil
     var onShowInBrowser: (URL) -> Void
     var onDone: () -> Void
     @State private var saver = VZSaver()
@@ -319,7 +354,8 @@ struct VEExportProgressView: View {
             } else {
                 RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.15)).frame(height: 160).overlay(ProgressView())
             }
-            Text(job.status == .preparing ? "Preparing…"
+            Text(job.isQueued ? "Waiting for another export to finish"
+                 : job.status == .preparing ? "Preparing…"
                  : job.status == .finishing ? "Finishing…"
                  : job.status == .paused ? "Paused at \(Int(job.fraction * 100))%"
                  : "Exporting \(Int(job.fraction * 100))%")
@@ -331,6 +367,7 @@ struct VEExportProgressView: View {
                 if let r = job.remaining { Text("About \(format(r)) left") }
             }
             .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            .opacity(job.isQueued ? 0 : 1)            // (nothing has been timed yet while it waits its turn)
             // Videoza: only the two times are remade on each tick. The whole column used to be — and the
             // "cancel?" question hangs off the Cancel button in it, so it could flicker or close by itself.
             .id(tick)
@@ -338,13 +375,21 @@ struct VEExportProgressView: View {
             Text(job.status == .paused
                  ? "Carries on from here as soon as Videoza is in front again."
                  : job.runsInBackground
-                   ? "You can leave Videoza — the export carries on, and its progress shows on the Lock Screen."
-                   : "You can leave Videoza. The export waits where it is and carries on when you come back — iOS doesn't let an app make video in the background.")
+                   ? (job.backgroundHasChip
+                      ? "You can leave Videoza — the export carries on, with its progress on the Lock Screen and in the Dynamic Island."
+                      : "You can leave Videoza — the export carries on, more slowly while it is out of sight, with its progress on the Lock Screen.")
+                   : "You can leave Videoza. The export waits where it is and carries on when you come back.")
                 .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Button("Cancel", role: .destructive) {
-                if job.fraction > 0.1 { confirmCancel = true } else { job.cancel() }
+            HStack(spacing: 12) {
+                if let onHide {
+                    // The export belongs to the app, not to this screen: carry on editing, or close the project.
+                    Button("Hide") { onHide() }.buttonStyle(.borderedProminent)
+                }
+                Button("Cancel", role: .destructive) {
+                    if job.fraction > 0.1 { confirmCancel = true } else { job.cancel() }
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
             .confirmationDialog("Cancel the export? The partial file will be deleted.", isPresented: $confirmCancel, titleVisibility: .visible) {
                 Button("Cancel Export", role: .destructive) { job.cancel() }
                 Button("Keep Exporting", role: .cancel) {}
@@ -366,7 +411,7 @@ struct VEExportProgressView: View {
                 Text(tags.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
             }
             VStack(spacing: 8) {
-                Button { saver.toPhotoBrowser(url, session: session, tags: tags) } label: {
+                Button { saver.toPhotoBrowser(url, project: project, package: package, tags: tags) } label: {
                     Label(saver.sentToPhotoBrowser ? "Handed to Photo Browser" : "Save to Photo Browser", systemImage: saver.sentToPhotoBrowser ? "checkmark" : "folder.badge.plus").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -396,7 +441,7 @@ struct VEExportProgressView: View {
         .sheet(isPresented: $showFiles) {
             VZFilesExporter(url: url) { saved in saver.note = saved ? "Saved to Files." : nil }
         }
-        .task(id: url) { await VZSaver.mark(url, tags: tags, store: session.store) }
+        .task(id: url) { await VZSaver.mark(url, tags: tags, store: store) }
     }
 
     private func failure(_ e: VEError) -> some View {

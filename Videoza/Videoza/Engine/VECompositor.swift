@@ -38,14 +38,20 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
     private static let sharedSDR = makeContext(hdr: false)
     private static let sharedHDR = makeContext(hdr: true)
 
-    private static func makeContext(hdr: Bool) -> CIContext {
+    /// The same two drawn on the processor: for an export that iOS lets run on in the background *without*
+    /// the graphics chip (`VZRenderMode`). Made only if ever wanted.
+    private static let softSDR = makeContext(hdr: false, software: true)
+    private static let softHDR = makeContext(hdr: true, software: true)
+
+    private static func makeContext(hdr: Bool, software: Bool = false) -> CIContext {
         var options: [CIContextOption: Any] = [.cacheIntermediates: false, .name: hdr ? "VideoEditor.HDR" : "VideoEditor"]
+        if software { options[.useSoftwareRenderer] = true }
         if hdr {
             // Linear, extended-range working space: values above 1.0 are the HDR highlights.
             options[.workingFormat] = CIFormat.RGBAh
             if let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) { options[.workingColorSpace] = linear }
         }
-        if let device = MTLCreateSystemDefaultDevice() { return CIContext(mtlDevice: device, options: options) }
+        if !software, let device = MTLCreateSystemDefaultDevice() { return CIContext(mtlDevice: device, options: options) }
         return CIContext(options: options)
     }
 
@@ -124,7 +130,9 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         let image = Self.compose(instruction: instruction, at: request.compositionTime, renderSize: renderSize) { trackID in
             request.sourceFrame(byTrackID: trackID).map { CIImage(cvPixelBuffer: $0) }
         }
-        ciContext.render(image, to: out, bounds: bounds, colorSpace: colorSpace)
+        // (An export with the app away and no chip to draw on: the processor's context. Never the preview.)
+        let context = VZRenderMode.isSoftware && !instruction.fast ? (hdr ? Self.softHDR : Self.softSDR) : ciContext
+        context.render(image, to: out, bounds: bounds, colorSpace: colorSpace)
         request.finish(withComposedVideoFrame: out)
     }
 

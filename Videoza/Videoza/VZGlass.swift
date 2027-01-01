@@ -5,10 +5,14 @@ import SwiftUI
 /// is the model: the same calls, under Videoza's own names so the two apps don't share the file.)
 ///
 /// **Where it goes** (Apple's guidance, and `docs/videoza-design-research.md`): on the few controls that float
-/// over content — the editor's top bar buttons, the badges and the magnifier over the preview, a tool bar's back
-/// button, toasts. **Not** on the content itself: project tiles, the timeline, the rows of a list, a panel's
-/// sliders. Glass is never laid on glass. Over the video the *clear* kind is used, with a dark tint so white
-/// symbols stay legible on a bright frame; elsewhere the regular kind. Tint is kept for the one primary action.
+/// over content. In the editor that means **over the video only** — the badges, the magnifier, the toast — in
+/// the *clear* kind with a dark layer beneath. The editor's own rows (top bar, transport, tools, panels) are
+/// opaque chrome with nothing behind them to show through, so their buttons are solid: glass there would only
+/// be a grey disc, and Apple asks that the clear and regular kinds never share a screen. Elsewhere (Home, the
+/// sheets) the system's own bars and sheets bring the regular kind by themselves. **Never** on the content:
+/// project tiles, the timeline, a list's rows, a panel's sliders; never glass on glass; neighbours in one
+/// `VZGlassGroup`. Tint is kept for a control that is *on* (the magnifier, locked) — Export, the one primary
+/// action, is a solid capsule of the accent.
 struct VZGlassSurface<S: Shape>: ViewModifier {
     let shape: S
     var overMedia = false
@@ -18,7 +22,13 @@ struct VZGlassSurface<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            content.glassEffect(glass, in: shape)
+            if overMedia {
+                // Apple's own arrangement for glass over a picture: the clear kind, with a dark layer *beneath*
+                // it (not a tint in it), so what is on it stays legible on a bright frame.
+                content.glassEffect(glass, in: shape).background(Color.black.opacity(0.32), in: shape)
+            } else {
+                content.glassEffect(glass, in: shape)
+            }
         } else {
             content.background(fallback, in: shape)
         }
@@ -27,7 +37,7 @@ struct VZGlassSurface<S: Shape>: ViewModifier {
     @available(iOS 26.0, *)
     private var glass: Glass {
         var g: Glass = overMedia ? .clear : .regular
-        if let tint = tint ?? (overMedia ? Color.black.opacity(0.28) : nil) { g = g.tint(tint) }
+        if let tint { g = g.tint(tint) }
         if interactive { g = g.interactive() }
         return g
     }
@@ -61,10 +71,10 @@ struct VZGlassGroup<Content: View>: View {
     }
 }
 
-/// A round glass button with one symbol — the editor's Close, a tool bar's Back.
+/// A round button with one symbol — the editor's Close, a tool bar's Back, a panel's ✕.
 struct VZRoundButton: View {
     let symbol: String
-    var size: CGFloat = 38
+    var size: CGFloat = 40
     var label: String
     let action: () -> Void
 
@@ -74,9 +84,10 @@ struct VZRoundButton: View {
                 .frame(width: size, height: size)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(VZToolPress())
         .foregroundStyle(.white)
-        .vzGlass(Circle(), interactive: true, fallback: AnyShapeStyle(VZTheme.raised))
+        // (Solid: these sit on the editor's opaque rows — see the note above.)
+        .background(VZTheme.raised, in: Circle())
         .accessibilityLabel(label)
     }
 }

@@ -64,6 +64,8 @@ Glass is "best reserved for the navigation layer that floats above the content";
 
 ## Ranked changes
 
+**Status: all twelve are built** (1, 3, 5, 6 and part of 7 on Jan 1, 2027; the rest the day after — `docs/videoza.md` §7 and §8). One was built differently from how it reads: for 4 and 8, the editor's own rows (top bar, transport, tools, panels) are opaque, so their buttons are **solid**, and the only glass on the editor's screen is the clear kind over the video — which satisfies "never both on one screen" more simply than mixing them carefully. None of it has been seen on a device.
+
 1. **Own top bar, four separate pieces** — ends the overlap [13][17].
 2. **Export is the only tinted control in the editor**, since "when every element is tinted, nothing stands out" [10].
 3. **Home: equal tiles with the cover cut to the tile, and no glass on them** — tiles are content [11].

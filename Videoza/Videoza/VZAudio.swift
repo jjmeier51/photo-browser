@@ -265,3 +265,47 @@ extension VEEditorSession {
         if document.inTransaction { document.updateTransaction(change); rebuildPreview() } else { edit("Volume of all clips", change) }
     }
 }
+
+/// The music strip under the timeline: each sound as a bar over the stretch of the video it plays through
+/// (all the way to the end when it repeats), in the music's own colour. A tap opens Audio.
+struct VZAudioLane: View {
+    let session: VEEditorSession
+    var onTap: () -> Void
+
+    static let tint = Color(red: 0.16, green: 0.72, blue: 0.55)
+
+    var body: some View {
+        let sounds = session.project.tracks.audio.flatMap { $0 }
+        let whole = max(1, Double(session.project.duration))
+        if !sounds.isEmpty {
+            GeometryReader { geo in
+                let w = geo.size.width - 16
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(sounds.prefix(3).enumerated()), id: \.element.id) { i, a in
+                        let start = min(Double(a.timelineStart), whole)
+                        let end = a.loops ? whole : min(whole, Double(a.timelineEnd))
+                        HStack(spacing: 3) {
+                            Image(systemName: a.muted ? "speaker.slash.fill" : "music.note").font(.system(size: 9, weight: .bold))
+                            Text(session.project.source(a.mediaId)?.displayName ?? "Sound").font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if a.loops { Image(systemName: "repeat").font(.system(size: 8, weight: .bold)) }
+                        }
+                        .padding(.horizontal, 5)
+                        .frame(width: max(14, w * CGFloat((end - start) / whole)), height: 18, alignment: .leading)
+                        .background(Self.tint.opacity(a.muted ? 0.35 : 0.8), in: RoundedRectangle(cornerRadius: 5))
+                        .offset(x: 8 + w * CGFloat(start / whole), y: CGFloat(i) * 20 + 3)
+                    }
+                    Rectangle().fill(Color.white).frame(width: 1.5)
+                        .offset(x: 8 + w * CGFloat(Double(session.playback.currentTime) / whole))
+                }
+            }
+            .frame(height: CGFloat(min(3, sounds.count)) * 20 + 6)
+            .background(Color(white: 0.06))
+            .foregroundStyle(.white)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+            .accessibilityLabel("\(sounds.count) sound\(sounds.count == 1 ? "" : "s"). Opens Audio.")
+        }
+    }
+}
+

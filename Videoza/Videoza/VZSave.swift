@@ -23,13 +23,13 @@ import Photos
 
     // MARK: Photo Browser
 
-    func toPhotoBrowser(_ url: URL, session: VEEditorSession, tags: [String]) {
+    /// (By the project as it was exported and its folder — not the editor, which may have been closed since:
+    /// an export is reached from Home too.)
+    func toPhotoBrowser(_ url: URL, project: VEProject, package: URL, tags: [String]) {
         guard !busy else { return }
         busy = true
         note = nil
         let workspace = VZWorkspace.shared
-        let project = session.project
-        let package = session.document.packageURL
         let root = workspace.root
         let marker = workspace.kind == .drive ? workspace.marker : nil
         Task {

@@ -338,12 +338,32 @@ Apple's words, "there is no way to reliably pick up where you left off"). So:
 A notification says when it pauses ("open Videoza and it carries on") and, if the app is away, when it finishes.
 Elapsed time and the time-left guess leave out the time spent waiting.
 
-**Where iOS allows it, the export runs on out of sight** (`VZBackgroundExport.swift`): on iOS 26 and later a
-*continued processing task* is asked for — progress on the Lock Screen — but only where
-`BGTaskScheduler.supportedResources` offers the graphics chip, and it only works in an app built with the
-**Background GPU Access** capability, which is *not* in `Videoza.entitlements` (an entitlement the signing
-profile lacks stops the build). Developers report no iPhone offering it so far; some iPads do. The export never
-depends on it.
+**With the app out of sight (rewritten Jan 1, 2027 (third round) — `VZBackgroundExport.swift`).** From iOS 26 an app can ask
+for a *continued processing task* for work the person has just started; iOS shows its progress as a Live Activity
+(Lock Screen, Dynamic Island, with a way to stop it) and lets it run on. Videoza asks for one at the start of
+every export, and takes the best of three ways when the app is left (`VEExportJob.resignedActive`):
+
+| | When | What happens |
+|---|---|---|
+| **With the chip** | the task was granted with the graphics chip — the device offers it (`BGTaskScheduler.supportedResources`, asked at run time: Apple publishes no list) and the app carries the **Background GPU Access** entitlement (now in `Videoza.entitlements`) | the export carries on at full speed |
+| **On the processor** | the task was granted without the chip, and the project has no retouch and no lens correction | frames are drawn by Core Image's software renderer while the app is away (`VZRenderMode`, a second pair of contexts in `VECompositor`) — several times slower — and on the chip again the moment the app returns |
+| **Held** | no task (iOS 17–25, or iOS refused); a project with a retouch and no chip (finding the face and body needs it, and a frame drawn without them would be *wrong*); or the processor's way failing | as before: stopped at a frame, what is made kept, carried on when the app is in front |
+
+A task that iOS ends — the person stopping it from the Lock Screen, or iOS short of resources; the two can't be
+told apart — *holds* the export rather than losing it. Force-quitting the app ends it. The Live Activity's second
+line is the percentage and the time left. *Settings ▸ Exporting* says which of the three this iPhone gets.
+
+**If the build fails with a signing error naming Background GPU Access**: add the capability under the target's
+Signing & Capabilities (which registers it for the app's identifier), or delete the key from
+`Config/Videoza.entitlements` — exports then use the second and third ways.
+
+**The exports are the app's, not the editor's** (`VZExportCenter`). Export hands the job to a queue that lives for
+the life of the app: the progress screen has **Hide** (carry on editing, or close the project — the export goes
+on), a second export asked for meanwhile waits its turn, the editor's Export button shows the percentage while
+its project is exporting, and **Home lists every export** — under way, waiting, or finished — where a finished
+one keeps its three ways out (Photo Browser, Photos, Files) until it is cleared. What is exported is the project
+as it was when Export was pressed (a copy of the document), so editing meanwhile doesn't change it. A project
+can't be deleted while it is exporting.
 
 **Faster**: the mesh warp on the chip and the single small drawing for the lookers (above) are where most of the
 time went in a retouched export; the two Core Image contexts are shared; and the file is no longer "optimised for
@@ -371,6 +391,10 @@ unsupported encoder key is an exception that ends the app. They are listed in
 - **A change that is only a look must not rebuild the player** (§6, `VZLive`): a new per-clip look goes in
   `VZLiveLook`, `vzLooks` and `vzStructure`'s blanking; anything that changes *when* something plays, or the
   sound, stays structure. Anything that shows the document goes through `rebuildPreview()`.
+- **No export frame may be drawn on the graphics chip while the app is in the background without the chip's
+  grant** — it comes out as garbage, silently. Anything new in `VEExportJob`'s leaving-and-returning code has to
+  keep that: the chip only with `backgroundHasChip`, else the processor (`VZRenderMode`, never for a retouched
+  project) or the hold.
 - **The export must be able to stop at any frame and carry on** (§6b): nothing in `VEExportService.encode` may
   assume it runs to the end, and nothing that needs the graphics chip or the video encoder may be started while
   `VEExportGate.isHeld`. Never go back to cancelling on a background-time expiry.
@@ -478,7 +502,30 @@ isolation, member import visibility):
   stopped Follow could end a newer one; a followed region's fill could swap sides mid-clip; and the Retouch
   level of the tool bar could be left open behind a clip that had gone.
 
+- **Jan 1, 2027 (third round) — background export, the export queue, and the rest of the design research** (§6b; the design
+  list in `videoza-design-research.md`, all twelve now built: the glass rule — clear over the video only, solid
+  on the editor's rows — the transport in CapCut's order, a music strip under the timeline with text and stickers
+  above it, 22-point tool symbols over 11-point labels, stepped export controls). Tests unchanged (165 / 51) and
+  passing; every file parses; an independent read-through of the export changes was made and its findings fixed —
+  no compile errors, eleven behaviour bugs, among them: a task taken back with the app away could let one frame
+  be drawn on the chip; a stretch lost in the background could end the export instead of holding it; the first
+  export (whose notification question leaves the app inactive for a moment) and a queued one whose turn came in
+  the background never asked iOS for a task; an export cancelled while its project was being saved stayed in the
+  queue for good; every job was kept alive for ever by its own finish callback; and a tool panel on a short
+  iPhone was pushed off the screen by the two timeline strips (they now step aside while a panel is open).
+  **None of it has run**: whether this iPhone is offered the chip in the background, whether the processor's way
+  is let work at all (the encoder may be refused there — then it holds), and how the Live Activity looks are all
+  to be seen on a device.
+
 ## 9. What has never been run — and where trouble is likeliest
+
+**From Jan 1, 2027 (third round) (background export):**
+
+- **Does it build?** The new entitlement is the likeliest thing to stop it — see §6b for the two ways out.
+- **Settings ▸ Exporting** says what this iPhone offers. Start an export, go to the Home Screen: a Live Activity
+  should appear. Come back after a while: the percentage should have moved (with the chip), moved a little (on
+  the processor), or say Paused (held) — and in every case the finished video must be whole.
+- **Two exports at once**: the second should say it is waiting, and start when the first ends.
 
 **From the second round of Jan 1, 2027:**
 

@@ -9900,3 +9900,25 @@ with the original sound replaceable and thirty generic music tracks; and a chang
   synthesised instruments, so it is nobody's recording — nothing to license. Never edited by hand.
 
 Tests: model 165, hand-over 51. **None of this round has run on an iPhone.**
+
+### 15.4 Videoza: exporting in the background, an export queue, and the design research built out (Jan 1, 2027 (third round))
+
+Asked for: the ideas in `docs/videoza-design-research.md` committed, and exports that carry on in the background
+(iOS 26's continued processing task, with the Background GPU Access capability). Detail: `docs/videoza.md` §6b.
+
+- **Background export.** A continued-processing task is asked for at the start of every export on iOS 26 — with
+  the graphics chip where the device offers it (asked at run time), without it otherwise — and the entitlement
+  is in `Videoza.entitlements`. Leaving the app: with the chip the export carries on; without it a plain project
+  carries on on the processor (`VZRenderMode`), slower; a retouched project, an older iOS, or a refusal holds at a
+  frame and resumes (the stretches of §15.2 are the checkpoints). The Live Activity shows percentage and time
+  left; notifications say paused, finished, saved to Photos.
+- **A queue** (`VZExportCenter`): an export no longer belongs to the editor. Hide the progress screen and keep
+  editing or close the project; queue another; Home lists them all and a finished one keeps its ways out there.
+- **Design.** The last of the research's twelve changes: glass only over the video (clear, with a dark layer
+  beneath — Apple's arrangement) and solid controls on the editor's opaque rows, neighbours in one container;
+  the transport row in CapCut's order; text and stickers above the main track and a music strip below; larger
+  tool symbols and labels; stepped Resolution / Frames / Quality on the export sheet; Export the one tinted
+  control.
+
+What cannot be promised: iOS may pause a background export when the iPhone is short of resources, and a
+force-quit ends it. **Not run on an iPhone** — including whether the build signs with the new entitlement.

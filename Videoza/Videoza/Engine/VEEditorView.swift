@@ -148,17 +148,28 @@ struct VEEditorView: View {
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
                 .font(.caption.weight(.bold)).foregroundStyle(.white)
-                .padding(.horizontal, 10).frame(height: 30)
-                .vzGlass(Capsule(), interactive: true, fallback: AnyShapeStyle(VZTheme.raised))
-                // (A 30-point pill with a 44-point touch.)
+                .padding(.horizontal, 11).frame(height: 32)
+                .background(VZTheme.raised, in: Capsule())
+                // (A 32-point pill with a 44-point touch.)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Project settings, \(project.settings.resolution.rawValue)")
-            Button("Export") { showExport = true }
+            if let going = VZExportCenter.shared.item(for: doc.packageURL), going.job.isRunning || going.job.isQueued {
+                // An export of this project is under way (its screen hidden): how far, and a way back to it.
+                Button { showExport = true } label: {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.mini).tint(.white)
+                        Text(going.job.isQueued ? "Waiting" : "\(Int(going.job.fraction * 100))%").monospacedDigit()
+                    }
+                }
                 .buttonStyle(VZPrimaryCapsule())
-                .disabled(project.duration <= 0 || doc.readOnly)
+            } else {
+                Button("Export") { showExport = true }
+                    .buttonStyle(VZPrimaryCapsule())
+                    .disabled(project.duration <= 0 || doc.readOnly)
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .background(Color.black)
@@ -181,6 +192,7 @@ struct VEEditorView: View {
                           onZoom: { z in if abs(z - previewZoom) > 0.01 { previewZoom = z } })
             // Looking closer: the magnifier gives two-finger gestures to the view (they otherwise resize what is
             // selected); once zoomed, the badge says how far and puts the whole picture back.
+            VZGlassGroup {
             VStack {
                 Spacer()
                 HStack(spacing: 6) {
@@ -212,6 +224,7 @@ struct VEEditorView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(8)
+            }
             }
             VStack {
                 HStack {
@@ -278,26 +291,45 @@ struct VEEditorView: View {
 
     private var transport: some View {
         let p = session.playback
-        return HStack(spacing: 18) {
-            Text("\(VETimeUtil.format(p.currentTime, fps: p.frameRate)) / \(VETimeUtil.format(project.duration, fps: p.frameRate))")
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                .frame(minWidth: 110, alignment: .leading)
-            Spacer()
-            Button { session.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!doc.canUndo || tool != nil)
-            Button { session.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!doc.canRedo || tool != nil)
-            Button { p.step(-1) } label: { Image(systemName: "backward.frame") }
-            Button { p.togglePlay() } label: { Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").font(.title2) }
+        // CapCut's row: the time at the left, Play in the very middle (with a frame step either side of it),
+        // Undo, Redo and Full Screen at the right. Two layers, so Play is centred on the row whatever the
+        // widths of what sits at its ends.
+        return ZStack {
+            HStack(spacing: 4) {
+                Text("\(VETimeUtil.format(p.currentTime, fps: p.frameRate)) / \(VETimeUtil.format(project.duration, fps: p.frameRate))")
+                    .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 120)
+                transportButton("arrow.uturn.backward", "Undo") { session.undo() }.disabled(!doc.canUndo || tool != nil)
+                transportButton("arrow.uturn.forward", "Redo") { session.redo() }.disabled(!doc.canRedo || tool != nil)
+                transportButton(fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                fullScreen ? "Leave full screen" : "Full screen") { withAnimation(.spring(duration: 0.22)) { fullScreen.toggle() } }
+            }
+            HStack(spacing: 6) {
+                transportButton("backward.frame", "Back one frame") { p.step(-1) }
+                Button { p.togglePlay() } label: {
+                    Image(systemName: p.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 26)).frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
                 .disabled(project.duration <= 0)
-            Button { p.step(1) } label: { Image(systemName: "forward.frame") }
-            Spacer()
-            Button { withAnimation { fullScreen.toggle() } } label: {
-                Image(systemName: fullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .accessibilityLabel(p.isPlaying ? "Pause" : "Play")
+                transportButton("forward.frame", "Forward one frame") { p.step(1) }
             }
         }
-        .font(.body)
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(Color(white: 0.1))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .frame(height: 46)
+        .background(VZTheme.chrome)
         .highPriorityGesture(undoSwipe)
+    }
+
+    private func transportButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            // (34 wide: on a 375-point iPhone the row's ends and its middle then keep clear of one another.)
+            Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 34, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(VZToolPress())
+        .accessibilityLabel(label)
     }
 
     /// PRJ-4: three-finger swipes mirror undo / redo. SwiftUI can't count fingers, so a horizontal
@@ -312,11 +344,14 @@ struct VEEditorView: View {
     // MARK: Timeline
 
     private var timeline: some View {
+        // CapCut's stack: text and stickers above the main track, music below it — one colour per kind.
+        // With a tool panel open the two strips step aside: on a short iPhone the panel needs their room.
         VStack(spacing: 0) {
+            if tool == nil { VZOverlayLane(session: session) }
             VETimeline(model: session.timelineModel, playhead: session.playback.currentTime, isPlaying: session.playback.isPlaying,
                        thumbsRevision: session.thumbsRevision, provider: session.thumbs, delegate: session)
                 .frame(minHeight: 120, maxHeight: 170)
-            VZOverlayLane(session: session)
+            if tool == nil { VZAudioLane(session: session) { showAudio = true } }
         }
     }
 
@@ -476,13 +511,14 @@ struct VEEditorView: View {
         }
     }
 
-    /// A tool: its symbol over its name, CapCut's way — 21-point symbol, a small label, a 44-point touch.
+    /// A tool: its symbol over its name, CapCut's way — a 22-point symbol over an 11-point label (Apple's
+    /// smallest text size; CapCut's own labels are criticised as too small), 64 points wide.
     private func toolLabel(_ title: String, _ symbol: String, tint: Color = .white) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 21, weight: .regular)).frame(height: 24)
-            Text(title).font(.system(size: 10.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+            Image(systemName: symbol).font(.system(size: 22, weight: .regular)).frame(height: 26)
+            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(width: 62, height: 56)
+        .frame(width: 64, height: 58)
         .foregroundStyle(tint)
         .contentShape(Rectangle())
     }
@@ -500,7 +536,7 @@ struct VEEditorView: View {
             if let t = session.toast {
                 Text(t).font(.footnote).multilineTextAlignment(.center)
                     .padding(.horizontal, 14).padding(.vertical, 10)
-                    .vzGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .vzGlassOverMedia(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.bottom, 90).padding(.horizontal)
                     .transition(.opacity)
                     // (Keyed on the message count: the same words posted again get their full four seconds.)
@@ -573,8 +609,8 @@ struct VEToolSheet: View {
                 }
                 Spacer()
                 Button { session.comparing = false; session.confirmTool(); onDismiss() } label: {
-                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 34, height: 34).background(VZTheme.gradient, in: Circle())
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                        .frame(width: 34, height: 34).background(Color.white, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Done")

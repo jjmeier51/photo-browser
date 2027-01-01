@@ -4,6 +4,12 @@
 <dict>
 	<!-- The folder Videoza and Photo Browser share (the same group Photo Browser and its Share
 	     Extension already use): hand-offs of videos one way, finished videos the other. -->
+	<!-- Background GPU Access: lets an export keep drawing on the graphics chip while Videoza is out of
+	     sight, on the devices that offer it (VZBackgroundExport.swift). If signing fails naming this
+	     capability, add "Background GPU Access" under Signing & Capabilities in Xcode — or delete this key,
+	     and exports fall back to the processor or wait for the app to come back. -->
+	<key>com.apple.developer.background-tasks.continued-processing.gpu</key>
+	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.jayymei.PhotoBrowser</string>

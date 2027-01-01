@@ -135,8 +135,17 @@ nonisolated enum VEExportPreflight {
     private(set) var thumbnail: UIImage?
     private(set) var outputBytes: Int64 = 0
     /// Videoza: iOS has agreed to let this export run on with the app out of sight (a "continued processing"
-    /// task, with the graphics chip — see `VZBackgroundExport`). Where it hasn't, the export waits instead.
+    /// task — see `VZBackgroundExport`). Where it hasn't, the export waits instead.
     private(set) var runsInBackground = false
+    /// …and with the graphics chip. Without it the frames are drawn on the processor while the app is away
+    /// (`VZRenderMode`) — slower, and only for a project with no retouch to look for in each frame.
+    private(set) var backgroundHasChip = false
+    /// Waiting its turn behind another export (`VZExportCenter`).
+    var isQueued = false
+    /// Whether the project can only be drawn on the chip: a retouch that looks at every frame, or a lens
+    /// correction (its own kernel is untried on the processor's renderer).
+    private var needsChip = false
+    @ObservationIgnored var onFinish: (() -> Void)?
     /// Time spent waiting (not in front), left out of "elapsed" and of the time-left guess.
     private var waited: TimeInterval = 0
     private var waitingSince: Date?
@@ -151,6 +160,8 @@ nonisolated enum VEExportPreflight {
     /// because the type only exists from iOS 26).
     @ObservationIgnored var systemTask: AnyObject?
     @ObservationIgnored var systemTitle = ""
+    /// A task has been asked of iOS for this export and not yet ended (so it isn't asked for twice).
+    @ObservationIgnored var askedForTask = false
 
     init(settings: VEExportSettings, duration: VETime) {
         self.settings = settings
@@ -170,20 +181,31 @@ nonisolated enum VEExportPreflight {
         cancelFlag.cancel()
         gate.release()
         if status == .preparing || status == .paused { status = .cancelled }
+        // (One that never started has nothing running to end it.)
+        if isQueued { isQueued = false; onFinish?() }
     }
+
+    /// True while the export can't go on where it is: the app is away and nothing lets it carry on there.
+    var waitsForTheApp: Bool { status == .paused }
 
     /// Runs the export. Leaving the app no longer ends it (EXP-7 used to cancel it when the few minutes iOS
     /// allows ran out): see `VEExportService` and `resignedActive` below.
     func start(project: VEProject, package: URL, store: VEDriveStore) {
         startedAt = Date()
+        isQueued = false
         UIApplication.shared.isIdleTimerDisabled = true
         watchTheApp()
+        // Begun with the app already away (its turn came up in the queue there): it waits like any other.
+        if UIApplication.shared.applicationState != .active { resignedActive() }
+        VZRenderMode.softwareFailed = false
         let flag = cancelFlag
         let gate = self.gate
         let settings = self.settings
         // What this export has to get through, for the next one's time guess (`VZExportPace`).
         let canvas = project.settings.canvas.scaled(to: settings.resolution)
         let retouched = project.tracks.main.contains { $0.fx?.needsAnalysis == true }
+        needsChip = project.tracks.main.contains { ($0.fx?.needsAnalysis ?? false) || !($0.fx?.lens.isOff ?? true) }
+        systemTitle = "Exporting \(settings.fileName)"
         let work = Double(max(1, canvas.width * canvas.height)) / 1_000_000 * Double(max(1, settings.frameRate)) * VETimeUtil.seconds(project.duration)
         Task {
             // Asked before the export begins: the question itself takes the app out of "active" for a moment,
@@ -208,10 +230,13 @@ nonisolated enum VEExportPreflight {
                 if away, !flag.isCancelled { Self.notify("Export didn't finish", "Open Videoza to see what went wrong.") }
             }
             VZBackgroundExport.end(for: self, success: { if case .done = status { return true } else { return false } }())
+            VZRenderMode.setSoftware(false)
+            VZRenderMode.setAway(false)
             observers.forEach { NotificationCenter.default.removeObserver($0) }
             observers.removeAll()
             UIApplication.shared.isIdleTimerDisabled = false
             endBackgroundTask()
+            onFinish?()
         }
     }
 
@@ -235,7 +260,14 @@ nonisolated enum VEExportPreflight {
     /// written: a moment later, in the background, iOS has taken it away. (If the app doesn't go anywhere after
     /// all, the export carries straight on and the only cost is that the file is joined from two parts.)
     private func resignedActive() {
-        guard isRunning, !runsInBackground else { return }
+        guard isRunning else { return }
+        if runsInBackground {
+            // iOS lets it run on. With the chip, as it is; without, on the processor — unless a retouch needs
+            // the chip to look at each frame, or the processor's way has already failed once in this export.
+            if backgroundHasChip { VZRenderMode.setAway(true); return }
+            if !needsChip, !VZRenderMode.softwareFailed { VZRenderMode.setSoftware(true); VZRenderMode.setAway(true); return }
+        }
+        VZRenderMode.setAway(true)
         gate.hold()
         if waitingSince == nil { waitingSince = Date() }
         // A little time to close the stretch under way, which iOS allows.
@@ -248,13 +280,19 @@ nonisolated enum VEExportPreflight {
 
     private func wentAway() {
         away = true
-        guard isRunning, !runsInBackground else { return }
+        guard isRunning, gate.isHeld else { return }
         Self.notify("Export paused at \(Int(fraction * 100))%",
                     "iOS doesn't let Videoza make video in the background. Open it and the export carries on from where it stopped.")
     }
 
     private func cameBack() {
         away = false
+        // (In this order: once "away" is off, nothing can take a new hold — `hold(if:)` — and then any hold
+        // there is, is let go below.)
+        VZRenderMode.setAway(false)
+        VZRenderMode.setSoftware(false)
+        // An export whose turn came while the app was away couldn't ask iOS for leave to run on; ask now.
+        if isRunning, !isQueued, systemTask == nil { VZBackgroundExport.begin(for: self, title: systemTitle) }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
         if let since = waitingSince { waited += Date().timeIntervalSince(since); waitingSince = nil }
         gate.release()
@@ -262,12 +300,24 @@ nonisolated enum VEExportPreflight {
     }
 
     /// iOS has granted (true) or taken back (false) the right to run on out of sight.
-    func systemTaskChanged(granted: Bool) {
+    func systemTaskChanged(granted: Bool, chip: Bool = false) {
         runsInBackground = granted
-        // Granted while the export was being held for leaving the front: it needn't wait any longer.
+        backgroundHasChip = granted && chip
+        let gone = UIApplication.shared.applicationState != .active
+        // Taken back with the app away: held *first*, and the processor's way left on until the app is back —
+        // turned off first, a frame being drawn at that moment would go to the chip, which it may not use.
+        if !granted, gone { gate.hold() } else if !granted { VZRenderMode.setSoftware(false) }
+        // Granted while the export was being held for leaving the front: it needn't wait any longer — if
+        // there is a way for it to draw where the app now is (the chip, or the processor for a plain project).
         if granted, gate.isHeld {
-            if let since = waitingSince { waited += Date().timeIntervalSince(since); waitingSince = nil }
-            gate.release()
+            let away = UIApplication.shared.applicationState != .active
+            let onProcessor = away && !backgroundHasChip
+            if !onProcessor || (!needsChip && !VZRenderMode.softwareFailed) {
+                if onProcessor { VZRenderMode.setSoftware(true) }
+                if let since = waitingSince { waited += Date().timeIntervalSince(since); waitingSince = nil }
+                gate.release()
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
+            }
         }
         // Taken back while the app is away: hold, like any other time the app isn't in front.
         if !granted, isRunning, UIApplication.shared.applicationState != .active {
@@ -279,11 +329,15 @@ nonisolated enum VEExportPreflight {
 
     private func apply(_ u: VEExportService.Update) {
         switch u {
-        case .status(let s): if isRunning { status = s }
+        case .status(let s):
+            if isRunning { status = s }
+            // (A wait the export took by itself — the processor's way failing — is left out of the times too.)
+            if s == .paused, waitingSince == nil { waitingSince = Date() }
+            if s == .exporting, !gate.isHeld, let since = waitingSince { waited += Date().timeIntervalSince(since); waitingSince = nil }
         case .progress(let f, let frames):
             fraction = max(fraction, f)
             framesWritten = max(framesWritten, frames)
-            VZBackgroundExport.progress(for: self, fraction: fraction)
+            VZBackgroundExport.progress(for: self, fraction: fraction, remaining: remaining)
         case .thumbnail(let img): thumbnail = img
         }
     }
@@ -309,6 +363,13 @@ nonisolated enum VEExportPreflight {
                 PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url)
             }, completionHandler: { _, error in
                 if let error { VELog.export.error("Photos copy failed: \(error.localizedDescription)") }
+                else {
+                    // (Said when it is done: a person who has left the app wants to know the video is in Photos.)
+                    let content = UNMutableNotificationContent()
+                    content.title = "Saved to Photos"
+                    content.body = url.lastPathComponent
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "Videoza.photos", content: content, trigger: nil))
+                }
             })
         }
     }
@@ -438,6 +499,14 @@ nonisolated final class VEExportGate: @unchecked Sendable {
 
     var isHeld: Bool { condition.lock(); defer { condition.unlock() }; return held }
     func hold() { condition.lock(); held = true; condition.unlock() }
+    /// Holds only if `still` is true at that moment — asked under the gate's own lock, so a `release` that
+    /// arrives at the same time can't be followed by a hold nobody will ever undo. Returns whether it held.
+    @discardableResult func hold(if still: () -> Bool) -> Bool {
+        condition.lock(); defer { condition.unlock() }
+        guard still() else { return false }
+        held = true
+        return true
+    }
     func release() { condition.lock(); held = false; condition.broadcast(); condition.unlock() }
     /// Blocks while held. Returns early when `cancel` is set (whoever sets it calls `release` too).
     func waitWhileHeld(cancel: VECancelFlag) {
@@ -593,6 +662,13 @@ nonisolated enum VEExportService {
                 stumbles = 0
             case .lost(let why):
                 try? FileManager.default.removeItem(at: url)
+                // Lost while the frames were being drawn on the processor with the app away: iOS didn't let
+                // that way work after all (most likely the encoder). It isn't tried again in this export;
+                // the stretch is made again when the app is in front.
+                let onProcessor = VZRenderMode.failSoftwareIfOn()
+                // …and a stretch lost for any reason while the app is away waits for it to come back rather
+                // than being counted as a fault. (Held only if the app is *still* away — see `hold(if:)`.)
+                if gate.hold(if: { VZRenderMode.isAway }) || onProcessor { continue }
                 // Held: iOS took the encoder before the stretch could be closed — it is made again on return.
                 // Not held: a real fault; tried once more, then reported.
                 if !gate.isHeld {
@@ -786,7 +862,7 @@ nonisolated enum VEExportService {
                 let frames = state.bumpFrames()
                 if frames % 10 == 0 { update(.progress(min(0.99, pts / total), frames)) }
                 // Live thumbnail about once a second (EXP-6).
-                if frames % max(1, settings.frameRate) == 0, let pb = CMSampleBufferGetImageBuffer(sb) {
+                if frames % max(1, settings.frameRate) == 0, !VZRenderMode.isSoftware, let pb = CMSampleBufferGetImageBuffer(sb) {
                     let ci = CIImage(cvPixelBuffer: pb)
                     let scale = 240 / max(ci.extent.width, ci.extent.height)
                     let small = ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale))

@@ -17,6 +17,8 @@ struct VZHome: View {
     @State private var renameDraft = ""
     @State private var deleteTarget: VEProjectSummary?
     @State private var message: String?
+    /// An export opened from the list here (its progress, or — finished — its three ways out).
+    @State private var shownExport: VZExportCenter.Item?
 
     private let columns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
 
@@ -32,6 +34,7 @@ struct VZHome: View {
                     hero
                     if workspace.driveMissing { missingDrive }
                     if !waiting.isEmpty { inbox }
+                    exports
                     projectsSection
                 }
                 .padding(16)
@@ -54,6 +57,15 @@ struct VZHome: View {
             VZEditorHost(launch: l)
         }
         .sheet(isPresented: $showSettings) { VZSettingsView() }
+        .fullScreenCover(item: $shownExport) { item in
+            VEExportProgressView(job: item.job, project: item.project, package: item.package, store: item.store, tags: item.tags,
+                                 onHide: { shownExport = nil }) { _ in
+                shownExport = nil
+            } onDone: {
+                VZExportCenter.shared.clear(item.id)
+                shownExport = nil
+            }
+        }
         // One importer for the whole screen (a second one on the same view would never show).
         .fileImporter(isPresented: $pickDrive, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { workspace.useDrive(url) }
@@ -104,6 +116,61 @@ struct VZHome: View {
             .font(.footnote).foregroundStyle(.secondary)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// The exports under way, waiting, or finished and not yet cleared (`VZExportCenter`): an export no longer
+    /// needs its project open, so this is where it is watched and — when done — sent on.
+    @ViewBuilder private var exports: some View {
+        let center = VZExportCenter.shared
+        if !center.items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("Exports").font(.title3.bold())
+                    Spacer()
+                    if center.items.contains(where: { !$0.job.isRunning && !$0.job.isQueued }) {
+                        Button("Clear Finished") { center.clearFinished() }.font(.footnote)
+                    }
+                }
+                ForEach(center.items) { item in
+                    Button { shownExport = item } label: { exportRow(item) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func exportRow(_ item: VZExportCenter.Item) -> some View {
+        let job = item.job
+        let going = job.isRunning || job.isQueued
+        let line: String = {
+            if job.isQueued { return "Waiting its turn" }
+            switch job.status {
+            case .done: return "Finished — tap to save or share"
+            case .failed(let e): return e.title
+            case .cancelled: return "Cancelled"
+            case .paused: return "Paused at \(Int(job.fraction * 100))% — carries on while Videoza is open"
+            case .finishing: return "Finishing…"
+            default: return "\(Int(job.fraction * 100))%" + (job.remaining.map { " · " + VZExportGuess.words($0) + " left" } ?? "")
+            }
+        }()
+        return HStack(spacing: 12) {
+            Group {
+                if case .done = job.status { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                else if going { Image(systemName: "square.and.arrow.up.circle.fill").foregroundStyle(VZTheme.accent) }
+                else { Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.yellow) }
+            }
+            .font(.title2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if going, !job.isQueued { ProgressView(value: job.fraction).tint(VZTheme.accent) }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .padding(12)
+        .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var inbox: some View {
@@ -264,6 +331,10 @@ struct VZHome: View {
 
     private func delete(_ p: VEProjectSummary) {
         deleteTarget = nil
+        guard !VZExportCenter.shared.isBusy(p.packageURL) else {
+            message = "“\(p.name)” is being exported. Wait for it to finish, or cancel the export, before deleting the project."
+            return
+        }
         let store = workspace.store
         Task {
             do { try await Task.detached { try VEProjectCatalog.delete(p.packageURL, store: store) }.value }
@@ -296,6 +367,26 @@ struct VZSettingsView: View {
                     LabeledContent("In use", value: VZRetouchRender.warpsOnChip ? "Graphics chip" : "Photo editor's method")
                 } header: { Text("Retouch") } footer: {
                     Text("Many times faster in the preview and the export, and what lets a slider be followed as it moves. It is tried on a test picture first and only used if it moves it correctly; otherwise — or with this off — the photo editor's own, slower method is used. Turn it off if a shaped body or face ever looks wrong.")
+                }
+                Section {
+                    LabeledContent("With Videoza out of sight", value: {
+                        switch VZBackgroundExport.support {
+                        case .withChip: return "Carries on"
+                        case .withoutChip: return "Carries on, slower"
+                        case .needsNewerSystem: return "Waits for you"
+                        }
+                    }())
+                } header: { Text("Exporting") } footer: {
+                    Text({
+                        switch VZBackgroundExport.support {
+                        case .withChip:
+                            return "This iPhone lets an export keep using its graphics chip while you use other apps: it carries on at full speed, with its progress on the Lock Screen and in the Dynamic Island. iOS can still pause it when the iPhone is short of resources — it then picks up where it stopped when you open Videoza. Force-quitting Videoza ends it."
+                        case .withoutChip:
+                            return "This iPhone doesn't offer its graphics chip to apps in the background, so an export carries on more slowly while Videoza is out of sight, and at full speed again when you come back. A project with a body, face, makeup or background retouch needs the chip for every frame: it waits instead, and carries on where it stopped."
+                        case .needsNewerSystem:
+                            return "Carrying on in the background needs iOS 26 or later. On this version an export waits when you leave Videoza and carries on where it stopped when you come back."
+                        }
+                    }())
                 }
                 Section {
                     Picker("Text and stickers on HDR video", selection: $hdrOverlays) {
