@@ -504,7 +504,7 @@ struct VEEditorView: View {
                     toolButton("Lens", "camera.aperture") { tool = .vz(.lens) }
                     toolButton("Opacity", "circle.lefthalf.filled") { tool = .opacity }
                     toolButton("Canvas", "rectangle.on.rectangle") { tool = .canvas }
-                    if !isStill {
+                    if clip?.kind == .video {
                         toolButton(session.selectedPlaysBackwards ? "Forwards" : "Reverse",
                                    session.selectedPlaysBackwards ? "forward.fill" : "backward.fill") { session.toggleReverse() }
                     }

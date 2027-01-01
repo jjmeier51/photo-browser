@@ -479,7 +479,12 @@ nonisolated enum VEProjectCatalog {
         let cover = VEDriveLayout.cover(pkg)
         if fm.fileExists(atPath: cover.path) { try? store.coordinatedCopy(from: cover, to: VEDriveLayout.cover(dst)) }
         // Derived caches aren't copied; drop their references so they rebuild.
-        for i in p.media.indices { p.media[i].derived = VEDerived() }
+        // (…except a video's reversed copy, which is in `media/derived` and came over with `media`.)
+        for i in p.media.indices {
+            let reversed = p.media[i].derived.reversed
+            p.media[i].derived = VEDerived()
+            p.media[i].derived.reversed = reversed
+        }
         try store.saveDocument(try VEJSON.encoder.encode(p), to: VEDriveLayout.document(dst), backupName: "project.json.bak")
         try store.ensurePackageLayout(dst)
         return dst

@@ -357,15 +357,20 @@ final class VETimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDel
             // Bounds in timeline time.
             var lo: VETime, hi: VETime
             let original = originalClip(for: t.id) ?? cur
+            // (A clip playing backwards is drawn end-first: its left edge is the end of its stretch of the
+            // video and its right edge the start, so each handle has the room the *other* one has forwards.)
+            let rate = max(0.01, original.rate)
+            let unbounded: VETime = 2 * 3600 * VETimeUtil.second
+            let bounded = original.sourceDuration > 0
+            let before: VETime = bounded ? VETime(Double(original.sourceStart) / rate) : unbounded
+            let after: VETime = bounded
+                ? max(0, VETime(Double(original.sourceDuration - original.sourceStart) / rate) - original.duration) : unbounded
+            let turned = original.reversed && bounded
             switch t.side {
             case .left:
-                let minStart: VETime = original.sourceDuration > 0 ? -VETime(Double(original.sourceStart) / max(0.01, original.rate)) : -(2 * 3600 * VETimeUtil.second)
-                lo = minStart; hi = original.duration - frame
+                lo = -(turned ? after : before); hi = original.duration - frame
             case .right:
-                lo = -(original.duration - frame)
-                hi = original.sourceDuration > 0
-                    ? VETime(Double(original.sourceDuration - original.sourceStart) / max(0.01, original.rate)) - original.duration
-                    : 2 * 3600 * VETimeUtil.second
+                lo = -(original.duration - frame); hi = turned ? before : after
             }
             var delta = max(lo, min(hi, rawDelta))
             // Snap the moving edge to the playhead and other clip edges (TL-1).
@@ -622,9 +627,11 @@ final class VEClipView: UIView {
             var x: CGFloat = 0
             while x < b.width {
                 let offset = VETimeUtil.fromSeconds(Double(x / pointsPerSecond))
-                let srcTime = m.sourceStart + (m.kind == .video || m.kind == .gif ? VETime(Double(offset) * m.rate) : 0)
+                let along = m.kind == .video || m.kind == .gif ? VETime(Double(offset) * m.rate) : 0
+                // (Backwards: from the end of the clip's stretch of the video toward its start.)
+                let srcTime = m.reversed ? max(m.sourceStart, m.sourceStart + VETime(Double(m.duration) * m.rate) - along) : m.sourceStart + along
                 let slot = CGRect(x: x, y: 0, width: slotW, height: b.height)
-                if slot.intersects(rect), let img = provider.frame(mediaID: m.mediaID, sourceTime: m.reversed ? max(0, m.sourceDuration - srcTime) : srcTime) {
+                if slot.intersects(rect), let img = provider.frame(mediaID: m.mediaID, sourceTime: srcTime) {
                     let s = max(slot.width / img.size.width, slot.height / img.size.height)
                     let w = img.size.width * s, h = img.size.height * s
                     ctx.saveGState(); ctx.clip(to: slot)

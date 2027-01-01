@@ -51,7 +51,7 @@ nonisolated enum VZFX {
             // What is found in a frame is found in the frame as the lens correction left it, so the looks kept
             // for a clip are kept per correction: changing it must not leave faces where they used to be.
             let looked = fx.lens.isOff ? key : "\(key)|\(fx.lens.amount)|\(fx.lens.zoom)"
-            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, fast: fast, hdr: hdr, rough: rough)
+            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, frame: shotTime ?? time, fast: fast, hdr: hdr, rough: rough)
         }
         if !fx.warps.isEmpty { img = VZWarpRender.apply(fx.warps, to: img) }
         // The camera's angle last: it turns the finished picture, retouch and all.
@@ -325,7 +325,8 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
     /// "no face in this frame" line. nil: nothing has been looked at yet.
     func latest(for clip: String) -> VZLook? {
         lock.lock(); defer { lock.unlock() }
-        return last.first { $0.key == clip || $0.key.hasPrefix(clip + "|") }?.value.1
+        // (A clip playing backwards keeps its looks under its id and "<".)
+        return last.first { $0.key == clip || $0.key.hasPrefix(clip + "|") || $0.key.hasPrefix(clip + "<") }?.value.1
     }
 
     /// The frame drawn once, small, into a buffer of its own. The three lookers used to be handed the frame's
@@ -347,8 +348,12 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
 
     /// `image`: the frame (any size, origin at 0,0). `key`: the clip. `time`: the frame's time in its source.
     /// `fine`: the person's outline at Vision's best (`fineOutline`; several times slower — exports only).
-    func look(at image: CIImage, key: String, time: VETime, face: Bool, body: Bool, person: Bool, fine: Bool = false) -> VZLook {
-        let bucket = time / 20_000                      // 1/50 s: one entry per frame at any usual rate
+    /// `time` runs forwards as the clip plays — it is what consecutive frames are told by, for the steadying.
+    /// `frame` is the frame's own time in the video, which is what a look is *remembered* under: for a clip
+    /// playing backwards the two differ, and after a trim or a split the same `time` is another frame.
+    func look(at image: CIImage, key: String, time: VETime, frame: VETime? = nil, face: Bool, body: Bool, person: Bool,
+              fine: Bool = false) -> VZLook {
+        let bucket = (frame ?? time) / 20_000           // 1/50 s: one entry per frame at any usual rate
         let id = "\(key)|\(bucket)|\(face ? 1 : 0)\(body ? 1 : 0)\(person ? 1 : 0)\(fine ? 1 : 0)"
         lock.lock()
         if let hit = kept[id] { lock.unlock(); return hit }
@@ -401,7 +406,8 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
         lock.lock()
         kept[id] = found
         order.append(id)
-        if order.count > 60 { kept[order.removeFirst()] = nil }      // (each holds a person mask)
+        // (Each holds a person mask — a large one at the fine size, and an export goes forwards only.)
+        while order.count > (fine ? 6 : 60) { kept[order.removeFirst()] = nil }
         last[key] = (time, found)
         if last.count > 16 { last = [key: (time, found)] }
         lock.unlock()
@@ -505,7 +511,8 @@ nonisolated enum VZRetouchRender {
     nonisolated(unsafe) static var fineOutline = UserDefaults.standard.bool(forKey: "videoza.fineOutline")
     static var warpsOnChip: Bool { fastWarp && VZKernels.meshWorks }
 
-    static func apply(_ fx: VZClipFX, to image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool, rough: Bool = false) -> CIImage {
+    static func apply(_ fx: VZClipFX, to image: CIImage, key: String, time: VETime, frame: VETime? = nil, fast: Bool, hdr: Bool,
+                      rough: Bool = false) -> CIImage {
         let full = image.extent
         guard !full.isInfinite, !full.isNull, full.width >= 16, full.height >= 16 else { return image }
 
@@ -516,7 +523,7 @@ nonisolated enum VZRetouchRender {
         let e = CGRect(x: 0, y: 0, width: img.extent.width.rounded(.down), height: img.extent.height.rounded(.down))
         img = img.cropped(to: e)
 
-        let look = VZAnalyzer.shared.look(at: img, key: key, time: time,
+        let look = VZAnalyzer.shared.look(at: img, key: key, time: time, frame: frame,
                                           face: fx.needsFace, body: fx.needsBody, person: fx.needsPerson || !fx.shape.isZero,
                                           fine: !fast && fineOutline && !fx.backdrop.isOff)
         let person = look.person.map { stretch($0, over: e) }

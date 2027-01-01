@@ -3,6 +3,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import VideoToolbox
+import UIKit
 
 /// **Playing a clip backwards.** AVFoundation cannot run a video track in reverse — a player item, a composition
 /// and an export all read forwards — so, like every editor that offers this, Videoza makes a **reversed copy**
@@ -22,7 +23,7 @@ import VideoToolbox
 ///   encodes once more). HDR video stays HDR (10-bit HEVC, its colour description carried over).
 nonisolated enum VZReverser {
     /// Said when an export is asked for while a reversed copy is missing.
-    static let waitingMessage = "A clip that plays backwards is still waiting for its reversed copy. Open the project and let Reversing finish, then export."
+    static let waitingMessage = "A clip that plays backwards is still waiting for its reversed copy. Open the project and let Reversing finish — or turn the clip forwards — then export."
 
     /// The whole job for one video: the copy written beside the project's renders, synced, then moved to
     /// its place. Off the main thread (`@concurrent`); stops with the task that awaits it.
@@ -52,7 +53,8 @@ nonisolated enum VZReverser {
               let duration = try? await asset.load(.duration), duration.seconds > 0.05,
               let size = try? await track.load(.naturalSize), size.width >= 2, size.height >= 2,
               let turn = try? await track.load(.preferredTransform) else { return false }
-        let rate = Double((try? await track.load(.nominalFrameRate)) ?? 30)
+        let stated = Double((try? await track.load(.nominalFrameRate)) ?? 30)
+        let rate = stated >= 1 ? stated : 30             // (a file that gives none)
         let dataRate = Double((try? await track.load(.estimatedDataRate)) ?? 0)
         let format = (try? await track.load(.formatDescriptions))?.first
 
@@ -102,7 +104,8 @@ nonisolated enum VZReverser {
             await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
                 DispatchQueue(label: "Videoza.reverse", qos: .userInitiated).async {
                     let ok = write(asset: source, track: video, to: out, settings: output, pixels: pixels, turn: turn,
-                                   duration: duration, run: run, frame: CMTime(seconds: 1 / max(1, rate), preferredTimescale: 600),
+                                   duration: duration, run: run, most: perRun * 2,
+                                   frame: CMTime(seconds: 1 / max(1, rate), preferredTimescale: 600),
                                    stopped: stopped, progress: progress)
                     if !ok { try? FileManager.default.removeItem(at: out) }
                     done.resume(returning: ok)
@@ -112,11 +115,16 @@ nonisolated enum VZReverser {
     }
 
     private static func write(asset: AVURLAsset, track: AVAssetTrack, to out: URL, settings: [String: Any], pixels: OSType,
-                              turn: CGAffineTransform, duration: CMTime, run: CMTime, frame: CMTime, stopped: VZStop,
+                              turn: CGAffineTransform, duration: CMTime, run: CMTime, most: Int, frame: CMTime, stopped: VZStop,
                               progress: @escaping @Sendable (Double) -> Void) -> Bool {
         try? FileManager.default.removeItem(at: out)
-        guard let writer = try? AVAssetWriter(outputURL: out, fileType: .mp4),
-              writer.canApply(outputSettings: settings, forMediaType: .video) else { return false }
+        guard let writer = try? AVAssetWriter(outputURL: out, fileType: .mp4) else { return false }
+        // (A video with a colour description the writer won't take is written without one rather than not at all.)
+        var settings = settings
+        if !writer.canApply(outputSettings: settings, forMediaType: .video) {
+            settings[AVVideoColorPropertiesKey] = nil
+            guard writer.canApply(outputSettings: settings, forMediaType: .video) else { return false }
+        }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = false
         input.transform = turn                           // (shown the same way up as the original)
@@ -132,9 +140,11 @@ nonisolated enum VZReverser {
         var ceiling = duration                           // frames at or after this are already written
         var lastWritten = CMTime(value: -1, timescale: 600)
         var failed = false
+        var run = run
         while ceiling > .zero, !failed {
             if stopped.isStopped { failed = true; break }
-            let from = max(.zero, ceiling - run)
+            var from = max(.zero, ceiling - run)
+            var tooMany = false
             autoreleasepool {
                 // One run, decoded forwards…
                 guard let reader = try? AVAssetReader(asset: asset) else { failed = true; return }
@@ -151,7 +161,11 @@ nonisolated enum VZReverser {
                     guard at >= from, at < ceiling else { continue }
                     let length = CMSampleBufferGetDuration(sample)
                     frames.append((buffer, at, length.isValid && length > .zero ? length : frame))
+                    // (More frames in the run than were reckoned on — a frame rate the file understated: the
+                    // run is read again, half as long, rather than held in memory whole.)
+                    if frames.count > most, run > frame + frame { tooMany = true; break }
                 }
+                if tooMany { reader.cancelReading(); return }
                 if reader.status == .failed { failed = true; return }
                 reader.cancelReading()
                 // …and written backwards: a frame that ran from `at` for `length` is shown from (end − at − length).
@@ -166,6 +180,11 @@ nonisolated enum VZReverser {
                     guard input.isReadyForMoreMediaData, adaptor.append(f.buffer, withPresentationTime: when) else { failed = true; return }
                     lastWritten = when
                 }
+            }
+            if tooMany {
+                run = CMTimeMultiplyByFloat64(run, multiplier: 0.5)
+                from = ceiling                               // (nothing of this run was written)
+                continue
             }
             ceiling = from
             progress(min(1, max(0, 1 - ceiling.seconds / max(0.001, duration.seconds))))
@@ -198,6 +217,32 @@ extension VEEditorSession {
         return FileManager.default.fileExists(atPath: store.resolve(made, package: document.packageURL).path)
     }
 
+    private func reversedCopyPlace(_ sourceID: String) -> (rel: String, url: URL) {
+        ("media/derived/\(sourceID).reversed.mp4",
+         VEDriveLayout.derived(document.packageURL).appendingPathComponent("\(sourceID).reversed.mp4"))
+    }
+
+    /// True when `source` has its reversed copy — including one that is in its place but no longer noted on
+    /// the media (an undo past the first Reverse takes the note back, not the file), which is noted again
+    /// rather than made again.
+    private func adoptReversedCopy(of source: VEMediaSource) -> Bool {
+        if reversedCopyExists(source) { return true }
+        let place = reversedCopyPlace(source.id)
+        guard FileManager.default.fileExists(atPath: place.url.path) else { return false }
+        let id = source.id
+        document.updateMedia { m in if let i = m.firstIndex(where: { $0.id == id }) { m[i].derived.reversed = place.rel } }
+        playback.forgetBuild()
+        return true
+    }
+
+    /// The video behind `sourceID` is being replaced by another file: its reversed copy is of the old one.
+    func forgetReversedCopy(of sourceID: String) {
+        let url = reversedCopyPlace(sourceID).url
+        VEAssetCache.shared.evict(url)
+        // (Here and now — one small removal — so that what runs next can't find it and take it for the new file's.)
+        try? FileManager.default.removeItem(at: url)
+    }
+
     /// Whether the selected clip is set to play backwards (the tool bar's Reverse / Forwards).
     var selectedPlaysBackwards: Bool { selectedClip?.reversed ?? false }
 
@@ -211,13 +256,12 @@ extension VEEditorSession {
         let sound = source.hasAudio && !clip.audioExtracted && !clip.audioMuted
         let done = sound ? "Plays backwards — without its sound." : "Plays backwards."
         if clip.reversed {
-            // (Set to play backwards but its copy has gone — a duplicated project, a relinked video: make it.)
-            if !reversedCopyExists(source) { makeReversedCopy(of: source.id, saying: done) { _ in }; return }
+            // (Always possible, copy or no copy: it is the way out when a copy can't be made.)
             applyToSelected("Play forwards", commit: true) { $0.reversed = false }
             toast = "Plays forwards again."
             return
         }
-        if reversedCopyExists(source) {
+        if adoptReversedCopy(of: source) {
             applyToSelected("Reverse", commit: true) { $0.reversed = true }
             toast = done
             return
@@ -233,7 +277,15 @@ extension VEEditorSession {
     /// clips play forwards, and an export waits (`VEExportService`).
     func remakeReversedCopies() {
         guard reverseTask == nil, !closed, !document.readOnly else { return }
-        guard let next = project.reversedSources.compactMap({ project.source($0) }).first(where: { !reversedCopyExists($0) }) else { return }
+        let package = document.packageURL
+        // (Those whose video is on the drive: a missing one has nothing to reverse, and mustn't hold up the rest.)
+        let noted = project.media.map(\.derived.reversed)
+        let waiting = project.reversedSources.compactMap { project.source($0) }.filter { source in
+            !adoptReversedCopy(of: source) && FileManager.default.fileExists(atPath: store.resolve(source.path, package: package).path)
+        }
+        // (A copy found in its place changes what the project plays from.)
+        if project.media.map(\.derived.reversed) != noted { rebuildPreview() }
+        guard let next = waiting.first else { return }
         makeReversedCopy(of: next.id, saying: nil) { session in session.remakeReversedCopies() }
     }
 
@@ -243,7 +295,10 @@ extension VEEditorSession {
         let package = document.packageURL
         let store = self.store
         let url = store.resolve(source.path, package: package)
-        guard FileManager.default.fileExists(atPath: url.path) else { return }       // (missing media: nothing to reverse)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            toast = "This clip's video isn't on the drive, so it can't be reversed."
+            return
+        }
         // Room for the copy (it can be larger than the original), and to spare.
         let original = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
         if let free = store.freeSpace(), free < original * 3 + 500_000_000 {
@@ -251,29 +306,51 @@ extension VEEditorSession {
             return
         }
         playback.pause()
-        let rel = "media/derived/\(source.id).reversed.mp4"
-        let dest = VEDriveLayout.derived(package).appendingPathComponent("\(source.id).reversed.mp4")
+        let place = reversedCopyPlace(source.id)
+        let rel = place.rel
+        let dest = place.url
+        // The screen stays awake while it works (nothing is touched meanwhile, so it would lock), and iOS is
+        // asked for the little time it gives an app that is left — enough for a short video; a long one left
+        // half-way fails cleanly and is made again when asked.
+        let wasAwake = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        endReverseGrace()
+        reverseGrace = UIApplication.shared.beginBackgroundTask(withName: "Videoza.reverse") { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.reverseTask?.cancel()
+                self?.endReverseGrace()
+            }
+        }
         let partial = VEDriveLayout.renders(package).appendingPathComponent("\(source.id).reversed.part.mp4")
         reverseProgress = 0
         reverseTask = Task { [weak self] in
             let ok = await VZReverser.make(from: url, partial: partial, dest: dest, store: store) { done in
                 Task { @MainActor [weak self] in if self?.reverseProgress != nil { self?.reverseProgress = done } }
             }
+            UIApplication.shared.isIdleTimerDisabled = wasAwake
             guard let self else { return }
+            self.endReverseGrace()
             let stopped = Task.isCancelled
             self.reverseProgress = nil
             self.reverseTask = nil
             guard !self.closed else { return }
             guard ok, !stopped else {
-                self.toast = stopped ? "Reversing was stopped." : "The video couldn't be reversed."
+                self.toast = stopped ? "Reversing was stopped." : "The video couldn't be reversed. Keep Videoza open while it works."
                 return
             }
+            VEAssetCache.shared.evict(dest)             // (a copy of another file may have been read from here)
             self.document.updateMedia { m in if let i = m.firstIndex(where: { $0.id == sourceID }) { m[i].derived.reversed = rel } }
             self.playback.forgetBuild()                 // (the same project, but a file it plays from is new)
             then(self)
             self.rebuildPreview()
             if let saying { self.toast = saying }
         }
+    }
+
+    private func endReverseGrace() {
+        guard reverseGrace != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(reverseGrace)
+        reverseGrace = .invalid
     }
 
     func cancelReverse() {

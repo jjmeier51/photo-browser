@@ -27,7 +27,7 @@ import Vision
 nonisolated enum VZBodyFinder {
     /// One of Vision's bodies, as the editor's landmarks (top-left fractions of the frame it was looked for
     /// in) with how sure each joint is.
-    private struct Candidate {
+    nonisolated private struct Candidate {
         var marks = BodyLandmarks()
         var sure: [Float] = []
         /// The box round the joints found (fractions; y from the top).
@@ -116,9 +116,10 @@ nonisolated enum VZBodyFinder {
             minX = min(minX, Double(at.x)); maxX = max(maxX, Double(at.x))
             minY = min(minY, Double(at.y)); maxY = max(maxY, Double(at.y))
         }
-        // (A body is something with at least a few joints, two of them its shoulders or its hips.)
+        // (A body is something with two of its shoulders and hips found.)
         let trunk = [c.marks.shoulderL, c.marks.shoulderR, c.marks.hipL, c.marks.hipR].compactMap { $0 }.count
-        guard c.count >= 4, trunk >= 2 else { return nil }
+        // (A head-and-shoulders shot is a body too: the shoulders are what the neck and shoulder sliders need.)
+        guard trunk >= 2, c.count >= 3 || (c.marks.shoulderL != nil && c.marks.shoulderR != nil) else { return nil }
         c.box = CGRect(x: minX, y: minY, width: max(0.01, maxX - minX), height: max(0.01, maxY - minY))
         // How good a subject: sure of its joints, most of it seen, large, and not at the very edge.
         let size = Double(c.box.height) * 0.7 + Double(c.box.width) * 0.3
@@ -181,9 +182,15 @@ nonisolated enum VZBodyFinder {
     }
 
     /// How far the body as a whole has moved between two frames (by its trunk).
+    /// — by the shoulders and hips found in *both*: were it the middle of whichever are found in each, a
+    /// frame that lost the hips would seem to have jumped up half a body, and what is carried over with it.
     private static func drift(from a: BodyLandmarks, to b: BodyLandmarks) -> CGPoint {
-        guard let was = centre(of: a), let now = centre(of: b) else { return .zero }
-        return CGPoint(x: now.x - was.x, y: now.y - was.y)
+        let trunk: [KeyPath<BodyLandmarks, CGPoint?>] = [\.shoulderL, \.shoulderR, \.hipL, \.hipR]
+        var dx: CGFloat = 0, dy: CGFloat = 0, n: CGFloat = 0
+        for joint in trunk {
+            if let was = a[keyPath: joint], let now = b[keyPath: joint] { dx += now.x - was.x; dy += now.y - was.y; n += 1 }
+        }
+        return n > 0 ? CGPoint(x: dx / n, y: dy / n) : .zero
     }
 
     /// `fresh` steadied on `before`, joint by joint: a joint that has moved less than about one part in a

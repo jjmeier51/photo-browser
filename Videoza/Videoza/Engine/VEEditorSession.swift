@@ -44,6 +44,7 @@ import AVFoundation
     /// Videoza: a clip's reversed copy is being made (how far along; nil: not under way).
     var reverseProgress: Double?
     @ObservationIgnored var reverseTask: Task<Void, Never>?
+    @ObservationIgnored var reverseGrace: UIBackgroundTaskIdentifier = .invalid
     /// Videoza: the Compare button is held — the selected clip is shown without its effects (nothing is changed).
     var comparing = false { didSet { if comparing != oldValue { rebuildPreview() } } }
     @ObservationIgnored private var rebuildTask: Task<Void, Never>?
@@ -194,7 +195,7 @@ import AVFoundation
             return VETimelineClipModel(id: c.id, mediaID: c.mediaId, kind: c.kind, start: starts[i], duration: c.timelineDuration,
                                        sourceStart: c.sourceRange.start, sourceDuration: c.hasSpeed ? (src?.duration ?? 0) : 0,
                                        rate: c.rate, reversed: c.reversed, muted: c.audioMuted || p.settings.muteOriginalAudio,
-                                       hasAudio: (src?.hasAudio ?? false) && !c.audioExtracted, name: src?.displayName ?? "Missing",
+                                       hasAudio: (src?.hasAudio ?? false) && !c.audioExtracted && !c.reversed, name: src?.displayName ?? "Missing",
                                        aspect: aspect, missing: missing.contains(c.id) || src == nil)
         }
         return VETimelineModel(clips: clips, duration: p.duration, frameRate: p.settings.frameRate, selectedID: selectedClipID,
@@ -458,7 +459,10 @@ import AVFoundation
                 // edge the start — so each handle trims the end of the video it is drawn at.
                 let d = VETime((Double(delta) * c.rate).rounded())
                 if side == .left {
-                    c.sourceRange.duration = max(frame, o.sourceRange.duration - d)
+                    // (Never past the end of the video: what lies beyond isn't there to show.)
+                    let length = project.source(o.mediaId)?.duration ?? 0
+                    let most = length > 0 ? max(frame, length - o.sourceRange.start) : VETime.max
+                    c.sourceRange.duration = max(frame, min(most, o.sourceRange.duration - d))
                 } else {
                     let start = max(0, min(o.sourceRange.end - frame, o.sourceRange.start - d))
                     c.sourceRange.start = start
@@ -760,11 +764,18 @@ import AVFoundation
                 self.relinkSearching = false
                 if !relinked.isEmpty {
                     self.document.updateMedia { m in
-                        for (id, ref) in relinked { if let i = m.firstIndex(where: { $0.id == id }) { m[i].path = ref; m[i].derived = VEDerived() } }
+                        // (The same file, found where it was moved to: its reversed copy is still its own.)
+                        for (id, ref) in relinked {
+                            if let i = m.firstIndex(where: { $0.id == id }) {
+                                let reversed = m[i].derived.reversed
+                                m[i].path = ref; m[i].derived = VEDerived(); m[i].derived.reversed = reversed
+                            }
+                        }
                     }
                     self.toast = "Relinked \(relinked.count) moved file\(relinked.count == 1 ? "" : "s")."
                     self.scheduleDerivedAssets()
                     self.rebuildPreview()
+                    self.remakeReversedCopies()
                 }
             }
         }
@@ -780,6 +791,7 @@ import AVFoundation
                 return
             }
             let ident = (try? VEMediaService.shared.identity(of: url)) ?? s.identity
+            forgetReversedCopy(of: sourceID)            // (it is of the file this one replaces)
             document.updateMedia { m in
                 if let i = m.firstIndex(where: { $0.id == sourceID }) {
                     m[i].path = ref; m[i].identity = ident; m[i].derived = VEDerived()

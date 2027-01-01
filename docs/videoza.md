@@ -368,7 +368,9 @@ The editor's finder asks Vision once and takes the first body listed. In a video
 | A joint dropping out for a moment (a wrist behind a hip) switched that limb's shaping off | a joint not found is **carried over** from the frame before, moved with the body — for at most `mostCarried` (10) frames, so a limb that has left the picture stops being shaped |
 | An even blend with the frame before shimmered on a still body and trailed a fast one | each joint is **steadied by how far it moved**: under ~1 % of the frame it mostly stays, over ~4 % it is followed at once (`steadied`) |
 
-A joint now counts from a confidence of 0.2 (it was 0.1) and a body needs four joints, two of them on its trunk.
+A joint now counts from a confidence of 0.2 (it was 0.1) and a body needs two of its shoulders and hips, with a
+third joint or both shoulders (a head-and-shoulders shot is a body). A look is remembered under the frame's own
+time in the video (`look(… frame:)`), not the time it was shown at — the two differ for a clip playing backwards.
 It is still Vision's pose model: someone turned fully away, mostly hidden or tiny stays not found.
 
 **Reverse** (`VZReverse.swift`). AVFoundation cannot play a track backwards — a player, a composition and an
@@ -391,11 +393,18 @@ read. A clip with `reversed` set is then built from the copy, its range counted 
   lookers keep a time that runs forwards (their frame-to-frame steadying needs that) under a key of their own
   (`clipID + "<"`); Split gives the half before the cut the *later* part of the video; each trim handle trims
   the end of the video it is drawn at.
-- **When the copy isn't there** — a duplicated project starts without its derived files, a relinked video's is
-  of the old file — the clip is built playing forwards and reported (`VEBuiltComposition.unreversedClipIDs`);
-  opening the project makes the missing copies again (`remakeReversedCopies`), and **an export refuses** until
-  they exist (`VEExportService`: preflight and run) rather than write the clip forwards. Clear Caches does not
-  touch the copy (`media/derived` is not a cache folder).
+- **When the copy isn't there** — a video relinked to another file (its old copy is deleted,
+  `forgetReversedCopy`), a copy that was stopped or failed — the clip is built playing forwards and reported
+  (`VEBuiltComposition.unreversedClipIDs`); opening the project, or a relink, makes the missing copies again
+  (`remakeReversedCopies`), and **an export refuses** until they exist (`VEExportService`: preflight and run)
+  rather than write the clip forwards. **Forwards always works**, copy or no copy — it is the way out. A copy
+  that is in its place but no longer noted on the media (an undo past the first Reverse takes the note back, not
+  the file) is noted again, not made again (`adoptReversedCopy`); a duplicated project and a video found where it
+  was moved to keep theirs. Clear Caches does not touch the copy (`media/derived` is not a cache folder).
+- **While it is made** the screen is kept awake and iOS is asked for the short time it gives an app that is
+  left; a long video left half-way fails cleanly ("Keep Videoza open while it works") and nothing is changed.
+- **Trimming**: the timeline's limits for the two handles are swapped for a reversed clip (`VETimelineView`), and
+  the session never lets its range run past the end of the video.
 - Following (Remove ▸ Follow) is still not offered on a reversed clip.
 
 ## 6b. Export (Jan 1, 2027)
@@ -611,6 +620,13 @@ isolation, member import visibility):
   reversed copy; that turning a clip round is structure); the hand-over test (51); every Swift file parses.
   The reverser, the body finder, the outline and the cut-out blur are AVFoundation, Vision and Core Image: none
   of it could be run here.
+  An independent read-through found no compile errors and eleven behaviour issues, all fixed: a reversed clip's
+  trim handles limited by the wrong ends (and able to run past the video); looks remembered under a time that is
+  not a frame's own on a reversed clip; Forwards unable to turn a clip forwards when its copy was missing; a
+  quietly relinked video never getting its copy again; no keep-awake while reversing; the timeline's pictures
+  wrong for a trimmed reversed clip; carried joints sliding when the hips dropped out; head-and-shoulders shots
+  no longer counted as a body; copies re-made although the file was there; runs of thousands of frames when a
+  file states no frame rate; and smaller things (Reverse offered on GIFs, a waveform on a silent clip).
 
 ## 9. What has never been run — and where trouble is likeliest
 
