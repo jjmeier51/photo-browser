@@ -9,7 +9,9 @@ import Foundation
 ///   place on the drive, its dates and **its tags**. When Videoza works on the very same drive folder (told by
 ///   the marker file each can read, `markerRel`) the videos are only *named*: Videoza reads them where they
 ///   are, nothing is copied. Otherwise Photo Browser copies them into the shared folder first and Videoza takes
-///   them from there. Either way the originals are never opened for writing by anyone.
+///   them from there. Either way the originals are never opened for writing by anyone. A hand-off whose
+///   `purpose` is `"ai"` (**Create AI Video**) is the same thing with another end in view: its photos and videos
+///   are *references* for a new video made in Videoza's AI Director, not clips for a timeline.
 /// - **Videoza → Photo Browser** (`photobrowser://videoza/receive?id=…`): a `Result` — the finished video, the
 ///   tags it should carry (every source's, plus what the person added), its cover, and where its sources
 ///   were, so Photo Browser can offer that folder first. Photo Browser asks where to put it and files it
@@ -51,7 +53,13 @@ nonisolated enum VideozaLink {
         /// The folder the items were in, drive-relative ("" = the top) — where the result is offered first.
         var folderRel: String?
         var items: [Item]
+        /// What the items are for. nil: clips for a timeline (every hand-off before Jan 2027, and Send to
+        /// Videoza still). `purposeAI`: references for a new AI video. (Optional, and last: a build of either
+        /// app from before it reads and writes hand-offs as it always did.)
+        var purpose: String? = nil
     }
+
+    static let purposeAI = "ai"
 
     nonisolated struct Result: Codable, Sendable, Equatable {
         var id: String

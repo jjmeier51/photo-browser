@@ -179,15 +179,17 @@ struct VZHome: View {
             ForEach(waiting, id: \.id) { h in
                 Button { launch = .handoff(h.id) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "tray.and.arrow.down.fill").font(.title3).foregroundStyle(VZTheme.accent)
+                        // (Sent by Create AI Video: references for a new AI video, not clips to edit.)
+                        let forAI = h.purpose == VideozaLink.purposeAI
+                        Image(systemName: forAI ? "sparkles" : "tray.and.arrow.down.fill").font(.title3).foregroundStyle(VZTheme.accent)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(h.items.count == 1 ? (h.items.first?.name ?? "1 video") : "\(h.items.count) videos")
+                            Text(h.items.count == 1 ? (h.items.first?.name ?? "1 item") : "\(h.items.count) \(forAI ? "photos and videos" : "videos")")
                                 .font(.subheadline.bold()).lineLimit(1)
-                            Text("Sent \(h.sent.formatted(.relative(presentation: .named)))")
+                            Text((forAI ? "For an AI video · sent " : "Sent ") + h.sent.formatted(.relative(presentation: .named)))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("Edit").font(.subheadline.bold()).padding(.horizontal, 14).padding(.vertical, 7)
+                        Text(forAI ? "Create" : "Edit").font(.subheadline.bold()).padding(.horizontal, 14).padding(.vertical, 7)
                             .background(VZTheme.accent, in: Capsule()).foregroundStyle(.white)
                     }
                     .padding(12)

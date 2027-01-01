@@ -51,6 +51,39 @@ import Photos
         }
     }
 
+    /// A file handed to Photo Browser **as it is** — a video AI Director made, which was never an export and has
+    /// no project cover. Always a copy into the shared folder (the file is in Videoza's own working folder,
+    /// which Photo Browser can't read), under `name`. `sent`: it is there for Photo Browser, opened or not.
+    static func handOver(_ url: URL, name: String, tags: [String], sources: [String], folderRel: String?) async -> (sent: Bool, words: String) {
+        let made: Result<String, VZSaveProblem> = await Task.detached(priority: .userInitiated) { () -> Result<String, VZSaveProblem> in
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: url.path) else { return .failure(.other("the file is no longer there.")) }
+            let id = VideozaLink.newID()
+            guard let dir = VideozaLink.outbox(id) else { return .failure(.noSharedFolder) }
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                try fm.copyItem(at: url, to: dir.appendingPathComponent(name))
+                try VideozaLink.send(VideozaLink.Result(id: id, made: Date(), name: name, drivePath: nil, marker: nil, file: name,
+                                                        cover: nil, tags: tags, sources: sources, folderRel: folderRel))
+                return .success(id)
+            } catch {
+                try? fm.removeItem(at: dir)
+                let cocoa = error as NSError
+                if cocoa.domain == NSCocoaErrorDomain, cocoa.code == NSFileWriteOutOfSpaceError { return .failure(.noRoom) }
+                return .failure(.other(error.localizedDescription))
+            }
+        }.value
+        switch made {
+        case .failure(let problem):
+            return (false, problem.message)
+        case .success(let id):
+            guard let open = VideozaLink.receiveURL(id) else { return (true, "It is waiting for Photo Browser.") }
+            let opened = await UIApplication.shared.open(open)
+            return (true, opened ? "Handed to Photo Browser — choose the folder there."
+                                 : "Photo Browser didn't open. It is waiting there: open Photo Browser and it will offer to save it.")
+        }
+    }
+
     private nonisolated static func prepare(_ url: URL, project: VEProject, package: URL, root: URL, marker: String?,
                                             tags: [String]) -> Result<String, VZSaveProblem> {
         let fm = FileManager.default

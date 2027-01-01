@@ -9,6 +9,10 @@ struct VEEditorView: View {
     var onClose: (() -> Void)?
     /// Called with the Exports folder so the host can navigate there (EXP-10).
     var onShowInBrowser: ((URL) -> Void)?
+    /// Videoza: open AI Director as soon as the editor is up, and on which screen (references sent over for a
+    /// new AI video open its Create screen).
+    var opensAI: VZAIStart?
+    @State private var openedAI = false
 
     @State private var tool: VETool?
     @State private var showExport = false
@@ -92,6 +96,21 @@ struct VEEditorView: View {
         .sheet(isPresented: $showAudio) { VZAudioSheet(session: session) }
         .sheet(isPresented: $showReorder) { VZReorderSheet(session: session) }
         .sheet(item: $aiStart) { start in VZAIDirectorSheet(session: session, start: start) }
+        .task {
+            // (Once, and after the editor has finished arriving: a sheet asked for while its cover is still
+            // sliding in is dropped.)
+            guard let opensAI, !openedAI else { return }
+            openedAI = true
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            // (After "Some files were skipped" has been read, if it is up: two things presented at once lose one.)
+            while !session.importSkipped.isEmpty {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if Task.isCancelled { return }
+            }
+            guard aiStart == nil, tool == nil, session.showImport == nil, !Task.isCancelled else { return }
+            session.playback.pause()
+            aiStart = opensAI
+        }
         // (A generation that finishes while the editor is open says so here; it is never put on the timeline by itself.)
         .onChange(of: VZAIDirector.shared.notice) { _, said in
             if let said { session.toast = said; VZAIDirector.shared.notice = nil }

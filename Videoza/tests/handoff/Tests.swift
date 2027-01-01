@@ -44,6 +44,26 @@ nonisolated func mtime(_ url: URL) -> Date? { (try? FileManager.default.attribut
         check(bytes(inbox.appendingPathComponent("a.mov")) == "AAAA" && bytes(inbox.appendingPathComponent("2 a.mov")) == "CC", "the copies hold the files' bytes")
         check(bytes(a) == "AAAA" && mtime(a) == old && bytes(c) == "CC" && mtime(c) == old, "the originals are as they were, bytes and dates")
         check(VideozaLink.handoff(plan.handoff.id)?.items.count == 3, "Videoza can read the hand-off")
+        check(plan.handoff.purpose == nil && VideozaLink.handoff(plan.handoff.id)?.purpose == nil, "an ordinary send has no purpose: clips for a timeline")
+        // --- Create AI Video: the same hand-off, its items references for a new AI video ---
+        let photo = drive.appendingPathComponent("People/Ana/p.jpg")
+        try write("JPEG", photo, date: old)
+        let forAI = VideozaSend.plan([photo, a, b], root: drive, local: false, tags: tags, purpose: VideozaLink.purposeAI)
+        check(forAI.handoff.purpose == "ai" && forAI.handoff.items.map(\.name) == ["p.jpg", "a.mov", "b.mov"], "photos and videos go together, in the order chosen")
+        check(forAI.handoff.items[1].tags == ["beach", "Ana"] && forAI.handoff.folderRel == "People/Ana", "each still carries its tags, and the folder they came from")
+        try VideozaSend.copy(forAI, progress: { _ in }, stop: { false })
+        try VideozaLink.send(forAI.handoff)
+        let readAI = VideozaLink.handoff(forAI.handoff.id)
+        check(readAI?.purpose == VideozaLink.purposeAI && readAI?.items.map(\.file) == forAI.handoff.items.map(\.file) && readAI?.items.map(\.tags) == forAI.handoff.items.map(\.tags), "written down and read back, it is still for an AI video")
+        check(bytes(VideozaLink.inbox(forAI.handoff.id)!.appendingPathComponent("p.jpg")) == "JPEG" && bytes(photo) == "JPEG" && mtime(photo) == old, "a photo is copied like a video, and left as it was")
+        VideozaLink.finish(inbox: forAI.handoff.id)
+        // a hand-off written before there was a purpose (an older Photo Browser) still reads — as clips
+        let older = #"{"id":"OLD-1","sent":"2026-12-31T10:00:00Z","mode":"copy","items":[{"name":"a.mov","file":"a.mov","size":4,"tags":[]}]}"#
+        let olderDir = VideozaLink.inbox("OLD-1")!
+        try FileManager.default.createDirectory(at: olderDir, withIntermediateDirectories: true)
+        try Data(older.utf8).write(to: olderDir.appendingPathComponent("handoff.json"))
+        check(VideozaLink.handoff("OLD-1")?.purpose == nil && VideozaLink.handoff("OLD-1")?.items.count == 1, "a hand-off from before Create AI Video is read as it always was")
+        VideozaLink.finish(inbox: "OLD-1")
         // a copy that is stopped leaves nothing half-done to be taken for whole
         let stopped = VideozaSend.plan([a, b], root: drive, local: false, tags: tags)
         var threw = false

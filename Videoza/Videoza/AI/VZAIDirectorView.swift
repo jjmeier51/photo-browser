@@ -23,11 +23,20 @@ enum VZAIStart: Identifiable, Equatable {
 }
 
 /// A picture, video or sound the person picked as a reference — already a file of our own in a temporary place.
+///
+/// A video can be **trimmed**: `seconds` is the length that is sent, from `start` — of a file `full` seconds
+/// long. The file itself is never cut: the stretch is cut out into the job's own folder when it is sent.
 nonisolated struct VZAIPicked: Identifiable, Equatable {
     let id = UUID()
     var url: URL
     var seconds: Double?
     var thumb: UIImage?
+    var start = 0.0
+    var full: Double?
+    var isTrimmed: Bool {
+        guard let full, let seconds else { return false }
+        return start > 0.02 || seconds < full - 0.05
+    }
     static func == (a: VZAIPicked, b: VZAIPicked) -> Bool { a.id == b.id }
 }
 
@@ -48,7 +57,7 @@ final class VZAIFormModel {
     var start: Double
     var end: Double
 
-    var action: VZAIAction { didSet { if action != oldValue { actionChanged() } } }
+    var action: VZAIAction { didSet { if action != oldValue { actionChanged(from: oldValue) } } }
     var text = "" { didSet { rebuild() } }
     var prepared = ""
     /// The person changed the prepared words themselves: they are theirs now, and no longer rewritten.
@@ -75,6 +84,14 @@ final class VZAIFormModel {
     var busy = false
     var message: String?
     var confirming: Confirmation?
+    /// The project was made by Photo Browser's **Create AI Video**: its media are the references, offered here
+    /// already chosen (`VZNotes.aiReferences`). `readingReferences` while they are being read.
+    var handedOver = false
+    var readingReferences = false
+    /// Said under the model: it was changed to one that takes what was sent.
+    var familyNote: String?
+    /// The shape of the first thing sent (width over height): what new footage starts in.
+    private var referenceAspect: Double?
 
     struct Confirmation: Identifiable {
         let id = UUID()
@@ -117,6 +134,94 @@ final class VZAIFormModel {
         if let url { Task { [weak self] in let f = await VZAIMedia.facts(of: url); self?.facts = f } }
         clampToFamily()
         if action == .generate || action == .broll { aspect = canvasAspect() }
+        // (However the sheet was opened — on its queue too: the Create screen behind it has the references.)
+        if clip == nil {
+            let ids = VZNotes.aiReferences(of: session.project)
+            if !ids.isEmpty {
+                handedOver = true
+                referenceAspect = session.project.source(ids[0]).flatMap { s -> Double? in
+                    let size = s.displaySize
+                    return size.height > 0 && size.width > 0 ? Double(size.width) / Double(size.height) : nil
+                }
+                // (Generate waits until they are in: `problems` says so while `readingReferences` is set.)
+                readingReferences = true
+                if let kept = VZAIKept.byProject[session.project.id.uuidString], kept.isWhole {
+                    // As they were left when the sheet was last closed: a trim, or one taken out, stays so.
+                    Task { [weak self] in self?.restore(kept) }
+                } else {
+                    Task { [weak self] in await self?.readReferences(ids) }
+                }
+            }
+        }
+    }
+
+    private func restore(_ kept: VZAIKept.Kept) {
+        first = kept.first; pictures = kept.pictures; videos = kept.videos; sounds = kept.sounds
+        readingReferences = false
+        if kept.animating, actions.contains(.animate) { action = .animate }
+        else if action == .generate || action == .broll { aspect = canvasAspect(); takeReferences() }
+    }
+
+    /// The references as they stand, kept for the next time the sheet is opened on this project (until the app
+    /// is closed). Only for a project made from references.
+    func keepReferences() {
+        guard handedOver, !readingReferences else { return }
+        VZAIKept.byProject[session.project.id.uuidString] = VZAIKept.Kept(first: first, pictures: pictures, videos: videos, sounds: sounds,
+                                                                         animating: action == .animate)
+    }
+
+    // MARK: References sent over by Photo Browser
+
+    /// The project's reference media, made ready: a picture as an upright JPEG of our own, a video read where
+    /// it is (it is only ever read — a stretch of it is cut out into the job's folder when it is sent).
+    private func readReferences(_ ids: [String]) async {
+        let package = session.document.packageURL
+        var pics: [VZAIPicked] = [], vids: [VZAIPicked] = [], snds: [VZAIPicked] = []
+        var unread = 0
+        for id in ids {
+            guard let source = session.project.source(id) else { unread += 1; continue }
+            let file = session.store.resolve(source.path, package: package)
+            switch source.kind {
+            case .image, .gif:
+                if let made = await VZAIPicks.picture(from: file) { pics.append(VZAIPicked(url: made.file, seconds: nil, thumb: made.thumb)) } else { unread += 1 }
+            case .video:
+                if let picked = await VZAIPicks.reference(video: file) { vids.append(picked) } else { unread += 1 }
+            case .audio:
+                let seconds = VETimeUtil.seconds(source.duration)
+                snds.append(VZAIPicked(url: file, seconds: seconds > 0 ? seconds : nil, thumb: nil))
+            }
+        }
+        // (Ahead of anything added by hand while these were being read.)
+        pictures = pics + pictures
+        videos = vids + videos
+        sounds = snds + sounds
+        readingReferences = false
+        if unread > 0 { message = "\(unread) of what Photo Browser sent couldn't be read here." }
+        // (New footage starts in the shape of what was sent, not of an empty project's canvas.)
+        if action == .generate || action == .broll { aspect = canvasAspect() }
+        // One picture and nothing else is a picture to bring to life: it starts as the first frame.
+        if videos.isEmpty, sounds.isEmpty, pictures.count == 1, first == nil, actions.contains(.animate) {
+            action = .animate
+        } else {
+            takeReferences()
+        }
+    }
+
+    /// The model last used for new footage may not take what was sent (a draft model takes no videos). Then the
+    /// first model that does is chosen — **shown, and said** — before anything is asked of it; the person can
+    /// choose another, and nothing is sent until they press Generate.
+    private func takeReferences() {
+        guard handedOver, action == .generate || action == .broll, let now = family else { return }
+        func takes(_ f: VZAIFamily) -> Bool {
+            if f.needsInputVideo { return false }
+            if !videos.isEmpty, !(f.supportsInputVideo && f.maxReferenceVideos >= videos.count) { return false }
+            if !pictures.isEmpty, !f.supportsImageReferences { return false }
+            return true
+        }
+        guard !takes(now) else { familyNote = nil; return }
+        guard let other = VZAI.featured.compactMap({ director.catalog.family($0) }).first(where: takes) else { return }
+        familyID = other.id
+        familyNote = "\(other.title) is chosen: \(now.title) can't be given these references. Another model can be chosen above."
     }
 
     /// Whether this kind of job takes reference pictures and sounds (and so shows the card for them).
@@ -129,7 +234,17 @@ final class VZAIFormModel {
     var longest: Double? { family.flatMap { $0.inputVideoMax ?? $0.referenceVideosMaxTotal } }
     var shortest: Double { family?.inputVideoMin ?? 1 }
 
-    private func actionChanged() {
+    private func actionChanged(from old: VZAIAction) {
+        // What Photo Browser sent stays in play when the kind of job changes: a lone picture is the first frame
+        // of "Animate pictures", and a reference picture of "New footage".
+        if handedOver {
+            if action == .animate, first == nil, videos.isEmpty, pictures.count == 1 {
+                first = pictures.removeFirst()
+            } else if old == .animate, action == .generate || action == .broll, let had = first, pictures.isEmpty {
+                pictures = [had]
+                first = nil
+            }
+        }
         let prefs = director.prefs
         if let kept = prefs.families[action.rawValue], director.catalog.family(kept) != nil { familyID = kept }
         ownWords = false
@@ -137,9 +252,21 @@ final class VZAIFormModel {
         if (action == .generate || action == .broll), aspect == nil { aspect = canvasAspect() }
         clampToFamily()
         rebuild()
+        takeReferences()
     }
 
+    /// A reference video's stretch, set by the trimmer.
+    func trim(_ id: UUID, start: Double, seconds: Double) {
+        guard let i = videos.firstIndex(where: { $0.id == id }) else { return }
+        videos[i].start = max(0, start)
+        videos[i].seconds = max(0.05, seconds)
+    }
+
+    /// The reference videos' lengths as they would be sent, added up.
+    var videoTotal: Double { videos.compactMap(\.seconds).reduce(0, +) }
+
     private func familyChanged() {
+        familyNote = nil
         resolution = director.prefs.resolutions[familyID]
         clampToFamily()
     }
@@ -235,7 +362,7 @@ final class VZAIFormModel {
     /// The shape nearest the project's own among those the family makes ("" is the family's "as the media is").
     private func canvasAspect() -> String? {
         guard let allowed = family?.aspectRatios?.filter({ !$0.isEmpty }), !allowed.isEmpty else { return nil }
-        let want = session.project.settings.canvas.aspect
+        let want = referenceAspect ?? session.project.settings.canvas.aspect
         func value(_ s: String) -> Double {
             let p = s.split(separator: ":").compactMap { Double($0) }
             return p.count == 2 && p[1] > 0 ? p[0] / p[1] : 1
@@ -247,6 +374,7 @@ final class VZAIFormModel {
     var problems: [String] {
         guard let family else { return ["Choose a model."] }
         var out: [String] = []
+        if readingReferences { out.append("Reading what Photo Browser sent…") }
         if !director.hasKey { out.append("Enter your Astria API key in Videoza's Settings first.") }
         var r = baseRequest()
         switch action {
@@ -342,6 +470,12 @@ final class VZAIFormModel {
         base.maxSide = director.prefs.maxSide
         base.projectID = session.project.id.uuidString
         base.projectName = session.project.name
+        // What the result should carry when it is kept: the tags of what it is made from — the clip's own video
+        // for a job on a clip, else the references Photo Browser sent — and where that was.
+        let from = [.edit, .extend, .transition, .frame].contains(action) ? clip?.mediaId : nil
+        base.carryTags = VZNotes.aiTags(of: session.project, mediaID: from)
+        base.carryOrigins = VZNotes.aiOrigins(of: session.project, mediaID: from)
+        base.carryFolder = VZNotes.folderRel(of: session.project)
         // (Only where the screen shows them: a picture added for one kind of job isn't sent unseen with another.)
         if takesReferences {
             for p in pictures { base.stages.append(.file(slot: "image", url: p.url, seconds: nil)) }
@@ -370,7 +504,19 @@ final class VZAIFormModel {
             var d = base
             d.request.duration = duration
             d.request.aspect = aspect
-            for v in videos { d.stages.append(.file(slot: "video", url: v.url, seconds: v.seconds)) }
+            // (Cut on the very frames chosen, whatever "Footage sent" says for edits — the trimmer promises
+            // that only the stretch shown is sent. The whole of a standard-range video still goes as it is.)
+            d.cut = .exact
+            // (As a stretch of the file — the whole of it, or what the trimmer left: cut out into the job's own
+            // folder, brought to standard range and to "Largest size sent" on the way, as an edit's clip is.
+            // The file itself is only read.)
+            for v in videos {
+                if let length = v.seconds, length > 0 {
+                    d.stages.append(.stretch(url: v.url, start: v.start, seconds: length, sound: true))
+                } else {
+                    d.stages.append(.file(slot: "video", url: v.url, seconds: v.seconds))
+                }
+            }
             d.clipID = clip?.id
             return [d]
         case .animate:
@@ -446,6 +592,7 @@ struct VZAIDirectorBody: View {
     @State private var path = NavigationPath()
     @State private var loop = VZAILoop()
     @State private var picking: Pick?
+    @State private var trimming: VZAIPicked?
     @State private var pickSound = false
     @State private var showAdvanced = false
     @State private var showWords = false
@@ -485,7 +632,7 @@ struct VZAIDirectorBody: View {
             if let url = model.url, model.clip != nil { loop.load(url, start: model.start, end: model.end) }
             Task { await director.refreshBalance() }
         }
-        .onDisappear { loop.stop() }
+        .onDisappear { loop.stop(); model.keepReferences() }
         .onChange(of: tab) { _, now in
             if now != 0 { loop.pause() }
             path = NavigationPath()
@@ -505,6 +652,9 @@ struct VZAIDirectorBody: View {
                 }
             }
             .ignoresSafeArea()
+        }
+        .sheet(item: $trimming) { item in
+            VZAITrimSheet(item: item, limit: trimLimit(for: item)) { start, seconds in model.trim(item.id, start: start, seconds: seconds) }
         }
         .fileImporter(isPresented: $pickSound, allowedContentTypes: [.audio]) { result in
             guard case .success(let url) = result else { return }
@@ -527,8 +677,9 @@ struct VZAIDirectorBody: View {
         VZAIReviewHooks(close: { dismiss() }, animate: { picture in
             Task {
                 guard let made = await VZAIPicks.picture(from: picture) else { return }
-                model.action = .animate
+                // (The picture first: with a first frame already there, changing the kind of job moves nothing.)
                 model.first = VZAIPicked(url: made.file, seconds: nil, thumb: made.thumb)
+                model.action = .animate
                 path = NavigationPath()
                 tab = 0
             }
@@ -747,6 +898,7 @@ struct VZAIDirectorBody: View {
                         .padding(.horizontal, 12).padding(.vertical, 8).background(VZTheme.raised, in: Capsule())
                     }
                 }
+                if let said = model.familyNote { Text(said).font(.caption).foregroundStyle(.orange) }
                 if let f = model.family {
                     Text(f.capabilities).font(.caption).foregroundStyle(.secondary)
                     if !f.blurb.isEmpty { Text("Astria says: " + f.blurb).font(.caption2).foregroundStyle(.secondary) }
@@ -807,6 +959,15 @@ struct VZAIDirectorBody: View {
         let f = model.family
         return VStack(alignment: .leading, spacing: 10) {
             Text("References").font(.footnote.weight(.semibold))
+            if model.readingReferences {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Reading what Photo Browser sent…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if model.handedOver {
+                Text("From Photo Browser. They are only read — nothing is sent until you press Generate, and you are shown what goes first.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             if model.action == .animate {
                 HStack(spacing: 10) {
                     slot("First frame", model.first) { picking = .first } clear: { model.first = nil }
@@ -815,11 +976,16 @@ struct VZAIDirectorBody: View {
                     }
                 }
             }
-            if f?.supportsImageReferences == true {
+            // (A strip is also shown while it holds something the model can't take — so that it can be taken out.)
+            if f?.supportsImageReferences == true || !model.pictures.isEmpty {
                 strip("Pictures", model.pictures, add: { picking = .pictures }) { id in model.pictures.removeAll { $0.id == id } }
             }
-            if model.action != .edit, model.action != .animate, f?.supportsInputVideo == true, (f?.maxReferenceVideos ?? 0) > 0 {
-                strip("Videos", model.videos, add: { picking = .videos }) { id in model.videos.removeAll { $0.id == id } }
+            if model.action != .edit, model.action != .animate,
+               (f?.supportsInputVideo == true && (f?.maxReferenceVideos ?? 0) > 0) || !model.videos.isEmpty {
+                strip("Videos", model.videos, add: { picking = .videos }, tap: { item in loop.pause(); trimming = item }) { id in model.videos.removeAll { $0.id == id } }
+                if !model.videos.isEmpty {
+                    Text(videosLine(f)).font(.caption2).foregroundStyle(videosOver(f) ? Color.orange : Color.secondary)
+                }
             }
             if f?.supportsAudioReference == true, (f?.maxReferenceAudios ?? 0) > 0 {
                 strip("Sound", model.sounds, add: { pickSound = true }) { id in model.sounds.removeAll { $0.id == id } }
@@ -881,6 +1047,9 @@ struct VZAIDirectorBody: View {
                          ? "The stretch is cut on the exact frames and encoded once at the highest quality. The whole of a video is sent as it is, untouched."
                          : "The file's own data, not re-encoded — but it can begin up to a second or two early, at the nearest key frame.")
                         .font(.caption2).foregroundStyle(.secondary)
+                }
+                // (Also for the videos sent as references with new footage: they are cut and sized the same way.)
+                if model.action == .edit || ((model.action == .generate || model.action == .broll) && !model.videos.isEmpty) {
                     Picker("Largest size sent", selection: Binding(get: { director.prefs.maxSide ?? 0 }, set: { director.prefs.maxSide = $0 == 0 ? nil : $0 })) {
                         Text("As it is").tag(0)
                         Text("4K").tag(3840)
@@ -890,6 +1059,8 @@ struct VZAIDirectorBody: View {
                     .font(.footnote)
                     Text("Astria takes 100 MB a file. A long 4K stretch can be more: send it smaller, or shorter. (A model works at its own size anyway — the Size chosen above.)")
                         .font(.caption2).foregroundStyle(.secondary)
+                }
+                if model.action == .edit {
                     Toggle("Send the clip's sound too", isOn: Binding(get: { director.prefs.sendSound }, set: { director.prefs.sendSound = $0 })).font(.footnote)
                 }
                 Toggle("Let the model expand the words", isOn: Binding(get: { director.prefs.expand }, set: { director.prefs.expand = $0 })).font(.footnote)
@@ -963,7 +1134,36 @@ struct VZAIDirectorBody: View {
         }
     }
 
-    private func strip(_ title: String, _ items: [VZAIPicked], add: @escaping () -> Void, remove: @escaping (UUID) -> Void) -> some View {
+    private func videosLine(_ family: VZAIFamily?) -> String {
+        var line = "Tap a video to trim it. " + String(format: "%.1f s in all", model.videoTotal)
+        if let most = family?.referenceVideosMaxTotal {
+            line += " — " + (family?.title ?? "this model") + " takes " + String(Int(most)) + " s."
+        } else {
+            line += "."
+        }
+        return line + " An HDR video is sent in standard range."
+    }
+
+    private func videosOver(_ family: VZAIFamily?) -> Bool {
+        guard let most = family?.referenceVideosMaxTotal else { return false }
+        return model.videoTotal > most + 0.05
+    }
+
+    /// How long a reference video may be, for the trimmer to say: the model's own limit for one video, and what
+    /// the others leave of its limit for them all.
+    private func trimLimit(for item: VZAIPicked) -> Double? {
+        guard let f = model.family else { return nil }
+        var most = f.inputVideoMax
+        if let total = f.referenceVideosMaxTotal {
+            let others = model.videos.filter { $0.id != item.id }.compactMap(\.seconds).reduce(0, +)
+            let left = max(0, total - others)
+            most = most.map { min($0, left) } ?? left
+        }
+        return most
+    }
+
+    private func strip(_ title: String, _ items: [VZAIPicked], add: @escaping () -> Void, tap: ((VZAIPicked) -> Void)? = nil,
+                       remove: @escaping (UUID) -> Void) -> some View {
         HStack(spacing: 8) {
             Text(title).font(.caption).foregroundStyle(.secondary).frame(width: 54, alignment: .leading)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -977,13 +1177,19 @@ struct VZAIDirectorBody: View {
                                 Image(systemName: "waveform").foregroundStyle(.secondary)
                             }
                             if let s = item.seconds {
-                                Text(String(format: "%.0f s", s)).font(.caption2.monospacedDigit()).padding(3).background(.black.opacity(0.6), in: Capsule())
+                                Text(String(format: s < 10 ? "%.1f s" : "%.0f s", s)).font(.caption2.monospacedDigit()).padding(3).background(.black.opacity(0.6), in: Capsule())
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(3)
+                            }
+                            if item.isTrimmed {
+                                Image(systemName: "scissors").font(.caption2.bold()).padding(3).background(VZTheme.accent, in: Circle())
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(3)
                             }
                             Text("\(n + 1)").font(.caption2.bold()).padding(4).background(.black.opacity(0.6), in: Circle())
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding(2)
                         }
                         .frame(width: 58, height: 58)
+                        .contentShape(Rectangle())
+                        .onTapGesture { tap?(item) }
                         .overlay(alignment: .topTrailing) {
                             Button { remove(item.id) } label: { Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(.white, .black.opacity(0.6)) }
                         }
@@ -1000,6 +1206,115 @@ struct VZAIDirectorBody: View {
     static func clock(_ seconds: Double) -> String {
         let s = max(0, seconds)
         return String(format: "%d:%04.1f", Int(s) / 60, s - Double(Int(s) / 60 * 60))
+    }
+}
+
+/// A handed-over project's references as the Create screen last had them, by project — so that closing the
+/// sheet and opening it again doesn't undo a trim or bring back a reference that was taken out. Kept while the
+/// app runs; after that they are read again whole.
+@MainActor enum VZAIKept {
+    struct Kept {
+        var first: VZAIPicked?
+        var pictures: [VZAIPicked]
+        var videos: [VZAIPicked]
+        var sounds: [VZAIPicked]
+        var animating: Bool
+        /// Every file is still there (the pictures are copies in a temporary place, which iOS may empty).
+        var isWhole: Bool {
+            (pictures + videos + sounds + (first.map { [$0] } ?? [])).allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) }
+        }
+    }
+    static var byProject: [String: Kept] = [:]
+}
+
+// MARK: - Trimming a reference video
+
+/// The stretch of a reference video that is sent: two handles on a bar under the video, which plays that
+/// stretch round and round. **The video itself is never cut** — the stretch is cut out into the job's own
+/// folder when the generation is sent. (Not under the bar: anything dragged stays out of the screen's last row.)
+struct VZAITrimSheet: View {
+    let item: VZAIPicked
+    /// The longest this video may be for the model chosen (nil: the model names no limit).
+    let limit: Double?
+    var done: (_ start: Double, _ seconds: Double) -> Void
+    @State private var start: Double
+    @State private var end: Double
+    @State private var loop = VZAILoop()
+    @Environment(\.dismiss) private var dismiss
+
+    private var full: Double { max(0.05, item.full ?? item.seconds ?? 0.05) }
+    private var length: Double { max(0, end - start) }
+    private var over: Bool { limit.map { length > $0 + 0.05 } ?? false }
+
+    init(item: VZAIPicked, limit: Double?, done: @escaping (_ start: Double, _ seconds: Double) -> Void) {
+        self.item = item
+        self.limit = limit
+        self.done = done
+        let whole = max(0.05, item.full ?? item.seconds ?? 0.05)
+        let from = max(0, min(item.start, whole))
+        _start = State(initialValue: from)
+        _end = State(initialValue: min(whole, from + (item.seconds ?? whole)))
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                ZStack {
+                    Color.black
+                    VZAILoopView(player: loop.player)
+                    if !loop.isPlaying { Image(systemName: "play.fill").font(.title2).padding(14).vzGlassOverMedia(Circle()) }
+                }
+                .frame(maxHeight: 380)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+                .onTapGesture { loop.toggle() }
+                VZAIRangeBar(lower: 0, upper: full, start: $start, end: $end, least: min(1, full)) { movedStart in
+                    loop.range(start: start, end: end, show: movedStart ? start : max(start, end - 0.6))
+                }
+                HStack {
+                    Text("\(VZAIDirectorBody.clock(start)) – \(VZAIDirectorBody.clock(end))").font(.caption.monospacedDigit())
+                    Spacer()
+                    Text(String(format: "%.1f s", length)).font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(over ? Color.orange : Color.primary)
+                }
+                HStack(spacing: 14) {
+                    if start > 0.01 || end < full - 0.01 {
+                        Button("Whole video") { start = 0; end = full; loop.range(start: start, end: end, show: start) }
+                    }
+                    if let limit, limit >= 1, over {
+                        // (From where the stretch starts now, as long as the model takes.)
+                        Button(String(format: "Shorten to %.0f s", limit.rounded(.down))) {
+                            end = min(full, start + limit.rounded(.down))
+                            loop.range(start: start, end: end, show: start)
+                        }
+                    }
+                    Spacer()
+                }
+                .font(.caption)
+                if let limit {
+                    Text(limit >= 1
+                         ? String(format: "The model chosen takes %.0f s of this video at most, counting the other videos.", limit.rounded(.down))
+                         : "The other videos already fill what the model chosen takes. Shorten one of them, or take this one out.")
+                        .font(.caption2).foregroundStyle(over ? Color.orange : Color.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text("The video itself isn't changed: only this stretch of it is sent.")
+                    .font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.top, 12)
+            .background(VZTheme.background.ignoresSafeArea())
+            .navigationTitle("Trim the reference")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { done(start, length); dismiss() } }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .tint(VZTheme.accent)
+        .onAppear { loop.load(item.url, start: start, end: end) }
+        .onDisappear { loop.stop() }
     }
 }
 
@@ -1159,7 +1474,15 @@ nonisolated enum VZAIPicks {
         let file = folder.appendingPathComponent(UUID().uuidString + "." + (url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()))
         guard (try? FileManager.default.copyItem(at: url, to: file)) != nil, let facts = await VZAIMedia.facts(of: file) else { return nil }
         let thumb = await VZAIMedia.frame(of: file, at: 0, maxSide: 240).map { UIImage(cgImage: $0) }
-        return VZAIPicked(url: file, seconds: facts.seconds, thumb: thumb)
+        return VZAIPicked(url: file, seconds: facts.seconds, thumb: thumb, full: facts.seconds)
+    }
+
+    /// A video of the project's own as a reference — **read where it is**, not copied (it is only ever read;
+    /// what is sent is cut out of it into the job's folder).
+    @concurrent static func reference(video url: URL) async -> VZAIPicked? {
+        guard let facts = await VZAIMedia.facts(of: url), facts.seconds > 0.05 else { return nil }
+        let thumb = await VZAIMedia.frame(of: url, at: 0, maxSide: 240).map { UIImage(cgImage: $0) }
+        return VZAIPicked(url: url, seconds: facts.seconds, thumb: thumb, full: facts.seconds)
     }
 
     /// A sound picked in Files, copied in while the permission to read it lasts.

@@ -15,6 +15,13 @@ import UIKit
 /// they arrive on Videoza's timeline, so the person drags them into it (or takes a quick order — oldest first,
 /// by name…) before anything is handed over. Ordering is reading too: the list is the only thing that changes.
 ///
+/// **Create AI Video** (the selection bar ▸ More, a photo's or video's long-press, the viewer's ⋯ menu): the
+/// same hand-over with `purpose` "ai" — photos and videos together, as *references* for a new video made in
+/// Videoza's AI Director. Photo Browser itself sends nothing to anyone: it names (or copies) the files for
+/// Videoza exactly as Send to Videoza does, and everything about the generation — trimming the reference
+/// videos, the words, the model, the cost, the request — happens there, where the person sees what is sent
+/// before it is. The new video comes back the way any Videoza video does.
+///
 /// **A finished video coming back** (`photobrowser://videoza/receive?id=…`, or found waiting when the app
 /// comes forward): a sheet shows it and asks which folder it goes in — the folder its clips came from is
 /// offered first. It is then placed through `DriveWriter` (a move when both apps are on this drive, a copy
@@ -55,7 +62,7 @@ nonisolated enum VideozaSend {
         return list
     }
 
-    static func plan(_ urls: [URL], root: URL, local: Bool, tags: [String: [String]]) -> VideozaSendPlan {
+    static func plan(_ urls: [URL], root: URL, local: Bool, tags: [String: [String]], purpose: String? = nil) -> VideozaSendPlan {
         let marker = local ? nil : VideozaLink.marker(atRoot: root)
         let shared = marker != nil && VideozaLink.state(of: "videoza")?.marker == marker
         var items: [VideozaLink.Item] = []
@@ -79,7 +86,7 @@ nonisolated enum VideozaSend {
         let folder = urls.first.map { $0.deletingLastPathComponent() }
         let folderRel = local ? nil : folder.flatMap { same($0, root) ? "" : rel($0, root: root) }
         let handoff = VideozaLink.Handoff(id: VideozaLink.newID(), sent: Date(), mode: shared ? "reference" : "copy",
-                                          marker: marker, folderRel: folderRel, items: items)
+                                          marker: marker, folderRel: folderRel, items: items, purpose: purpose)
         var free: Int64?
         if let container = VideozaLink.container?.deletingLastPathComponent(),
            let v = try? container.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]) {
@@ -166,18 +173,32 @@ extension Library {
         ModalPresenter.present(VideozaOrderSheet(urls: urls).environment(self))
     }
 
-    /// The send itself, with `urls` in the order they are to arrive on the timeline.
-    func sendToVideozaInOrder(_ urls: [URL]) {
+    /// **Create AI Video**: these photos and videos go to Videoza as the references for a new AI video.
+    /// Nothing about them is changed, and nothing leaves the iPhone from here — Videoza shows what would be
+    /// sent to Astria, and sends it only when asked there.
+    ///
+    /// Several: they are listed first (`VideozaOrderSheet`) — the order is the order they are numbered in
+    /// there (@Video1, @Video2…), and one picked by mistake can be left out.
+    func createAIVideo(_ urls: [URL]) {
+        guard rootURL != nil, !urls.isEmpty else { return }
+        guard urls.count > 1 else { sendToVideozaInOrder(urls, purpose: VideozaLink.purposeAI); return }
+        ModalPresenter.present(VideozaOrderSheet(urls: urls, purpose: VideozaLink.purposeAI).environment(self))
+    }
+
+    /// The send itself, with `urls` in the order they are to arrive on the timeline (or, for an AI video, be
+    /// numbered as references).
+    func sendToVideozaInOrder(_ urls: [URL], purpose: String? = nil) {
         guard let root = rootURL, !urls.isEmpty else { return }
+        let title = purpose == VideozaLink.purposeAI ? "Create AI Video" : "Send to Videoza"
         var carried: [String: [String]] = [:]
         for url in urls { carried[url.path] = tags[url.path] ?? [] }
         let local = isLocalRoot
         Task {
             let plan = await Task.detached(priority: .userInitiated) {
-                VideozaSend.plan(urls, root: root, local: local, tags: carried)
+                VideozaSend.plan(urls, root: root, local: local, tags: carried, purpose: purpose)
             }.value
             guard VideozaLink.container != nil else {
-                postNotice("Send to Videoza", "Photo Browser and Videoza have no shared folder on this iPhone. Both apps must be built with the same App Group (group.jayymei.PhotoBrowser).")
+                postNotice(title, "Photo Browser and Videoza have no shared folder on this iPhone. Both apps must be built with the same App Group (group.jayymei.PhotoBrowser).")
                 return
             }
             if plan.shared {
@@ -193,13 +214,14 @@ extension Library {
     func handOver(_ plan: VideozaSendPlan) async {
         let handoff = plan.handoff
         let written = await Task.detached(priority: .userInitiated) { (try? VideozaLink.send(handoff)) != nil }.value
+        let title = handoff.purpose == VideozaLink.purposeAI ? "Create AI Video" : "Send to Videoza"
         guard written, let url = VideozaLink.handoffURL(handoff.id) else {
-            postNotice("Send to Videoza", "The videos couldn't be handed over.")
+            postNotice(title, "The \(handoff.purpose == VideozaLink.purposeAI ? "photos and videos" : "videos") couldn't be handed over.")
             return
         }
         if await UIApplication.shared.open(url) { return }
         await Task.detached(priority: .utility) { VideozaLink.finish(inbox: handoff.id) }.value
-        postNotice("Send to Videoza", "Videoza isn't on this iPhone yet. Build and run the Videoza project (Videoza/Videoza.xcodeproj), then send again.")
+        postNotice(title, "Videoza isn't on this iPhone yet. Build and run the Videoza project (Videoza/Videoza.xcodeproj), then send again.")
     }
 
     // MARK: Receiving
@@ -339,9 +361,13 @@ struct VideozaOrderSheet: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var model: VideozaOrderModel
+    /// `VideozaLink.purposeAI`: these are references for a new AI video, not clips for a timeline.
+    let purpose: String?
+    private var forAI: Bool { purpose == VideozaLink.purposeAI }
 
-    init(urls: [URL]) {
+    init(urls: [URL], purpose: String? = nil) {
         _model = State(initialValue: VideozaOrderModel(urls))
+        self.purpose = purpose
     }
 
     var body: some View {
@@ -369,13 +395,15 @@ struct VideozaOrderSheet: View {
                     .onMove { from, to in model.move(from, to) }
                     .onDelete(perform: removal)
                 } header: {
-                    Text("Drag to set the order")
+                    Text(forAI ? "What the AI video is made from" : "Drag to set the order")
                 } footer: {
-                    Text("The first one starts the timeline, and the rest follow top to bottom. The order can still be changed in Videoza (Reorder Clips). Nothing about the videos themselves is changed.")
+                    Text(forAI
+                         ? "These go to Videoza as references for a new video. There you trim the videos if they are too long, say what you want, and see the model and what is sent before anything goes to Astria. Videos are numbered in this order (@Video1, @Video2…). Nothing about the photos and videos themselves is changed."
+                         : "The first one starts the timeline, and the rest follow top to bottom. The order can still be changed in Videoza (Reorder Clips). Nothing about the videos themselves is changed.")
                 }
             }
             .environment(\.editMode, .constant(.active))     // handles always visible; drag to reorder
-            .navigationTitle("Order for Videoza")
+            .navigationTitle(forAI ? "Create AI Video" : "Order for Videoza")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -392,7 +420,7 @@ struct VideozaOrderSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Button { send() } label: {
-                    Text(model.rows.count == 1 ? "Send to Videoza" : "Send \(model.rows.count) to Videoza").frame(maxWidth: .infinity)
+                    Text(forAI ? "Continue in Videoza" : (model.rows.count == 1 ? "Send to Videoza" : "Send \(model.rows.count) to Videoza")).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .padding().background(.bar)
@@ -414,11 +442,12 @@ struct VideozaOrderSheet: View {
     private func send() {
         let urls = model.rows.map(\.url)
         let library = self.library
+        let purpose = self.purpose
         Haptics.medium()
         dismiss()
         // The copy question may follow as a sheet of its own, and this one has to be gone first (one modal
         // at a time — presented while this is still closing, it would be taken down with it).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { library.sendToVideozaInOrder(urls) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { library.sendToVideozaInOrder(urls, purpose: purpose) }
     }
 }
 
@@ -571,12 +600,15 @@ struct VideozaCopySheet: View {
     private var fraction: Double? { progress.fraction }
 
     private var size: String { ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file) }
+    private var forAI: Bool { plan.handoff.purpose == VideozaLink.purposeAI }
+    /// "video" / "videos" — or, for an AI video's references (photos too), "item" / "items".
+    private var things: String { forAI ? (plan.urls.count == 1 ? "item" : "items") : (plan.urls.count == 1 ? "video" : "videos") }
     private var tooBig: Bool { plan.free.map { $0 < plan.bytes + 300_000_000 } ?? false }
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Label(plan.urls.count == 1 ? "Copy this video to Videoza?" : "Copy these \(plan.urls.count) videos to Videoza?",
+                Label(plan.urls.count == 1 ? "Copy this \(things) to Videoza?" : "Copy these \(plan.urls.count) \(things) to Videoza?",
                       systemImage: "square.and.arrow.up.on.square")
                     .font(.title3.bold())
                 Text(library.isLocalRoot
@@ -603,7 +635,7 @@ struct VideozaCopySheet: View {
                     .disabled(fraction != nil || tooBig)
             }
             .padding(20)
-            .navigationTitle("Send to Videoza")
+            .navigationTitle(forAI ? "Create AI Video" : "Send to Videoza")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -728,7 +760,7 @@ struct VideozaReceiveSheet: View {
                 } footer: {
                     Text(result.drivePath != nil
                          ? "The video stays where Videoza keeps it (Videoza/Exports on this drive)."
-                         : "The copy handed over is removed. Videoza still has the video in its Exports.")
+                         : "The copy handed over is removed. Videoza still has the video (in its Exports, or in AI Director's queue).")
                 }
             }
             .navigationTitle("From Videoza")

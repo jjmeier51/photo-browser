@@ -29,19 +29,22 @@ struct VZEditorHost: View {
     /// This launch made the project (New Project, or videos sent over) — so if it is left with nothing in
     /// it, it is taken away again rather than kept as an empty tile on Home.
     @State private var madeHere = false
+    /// The editor opens with AI Director up: what came is references for a new AI video (Photo Browser's
+    /// Create AI Video), or a project made that way that still has nothing on its timeline.
+    @State private var opensAI: VZAIStart?
     private let workspace = VZWorkspace.shared
 
     var body: some View {
         Group {
             if let session {
-                VEEditorView(session: session, onClose: { closed(session) }, onShowInBrowser: nil)
+                VEEditorView(session: session, onClose: { closed(session) }, onShowInBrowser: nil, opensAI: opensAI)
             } else {
                 ZStack {
                     VZTheme.background.ignoresSafeArea()
                     if let error {
                         failure(error.title, error.message)
                     } else if let problem {
-                        failure("Couldn't open these videos", problem)
+                        failure("Couldn't open what was sent", problem)
                     } else {
                         VStack(spacing: 6) {
                             VEOpenProgressView(progress: progress)
@@ -139,6 +142,10 @@ struct VZEditorHost: View {
         }
         let first = (found.items.first?.name as NSString?)?.deletingPathExtension ?? "Project"
         let name = found.items.count == 1 ? first : "\(first) + \(found.items.count - 1)"
+        if found.handoff.purpose == VideozaLink.purposeAI {
+            await receiveReferences(found, named: VENames.sanitize("AI Video " + name, fallback: "AI Video"), store: store)
+            return
+        }
         guard let s = await create(named: VENames.sanitize(name, fallback: "Project"), items: found.urls, store: store, present: false) else { return }
 
         // Each video's tags and place, written down beside the edit.
@@ -158,10 +165,55 @@ struct VZEditorHost: View {
         session = s
     }
 
+    /// **Create AI Video**: what Photo Browser sent is the *references* for a new video, not clips. A project is
+    /// made to hold them — they become its media, and its timeline is left empty — and the editor opens with AI
+    /// Director up and those references in it. Nothing is sent anywhere by arriving here: the person trims the
+    /// videos, says what they want and presses Generate there, seeing what goes first.
+    private func receiveReferences(_ found: VZFoundHandoff, named name: String, store: VEDriveStore) async {
+        guard let s = await create(named: name, items: [], store: store, present: false, bare: true) else { return }
+        let package = s.document.packageURL
+        report(0.3, "Bringing the photos and videos in…")
+        let brought = await s.aiImportReferences(found.urls) { f, name in
+            report(0.3 + 0.62 * f, "Bringing the photos and videos in…", name.isEmpty ? nil : name)
+        }
+        // Cancelled part-way, or nothing of it could be read: the project made for it goes again. (What Photo
+        // Browser sent is untouched, and stays for another try.)
+        if Task.isCancelled || brought.isEmpty {
+            // (Why, as the import said it: no room, a drive that can't be written to, a file it couldn't read.)
+            let why = s.importSkipped.prefix(3).map { "\($0.name): \($0.reason)" }.joined(separator: "\n")
+            s.abandon()
+            await Task.detached(priority: .utility) { try? VEProjectCatalog.delete(package, store: store) }.value
+            if !Task.isCancelled {
+                problem = "What Photo Browser sent couldn't be brought in." + (why.isEmpty ? "" : "\n" + why) + "\nIt is still waiting, and can be opened again from Videoza's first screen."
+            }
+            return
+        }
+        // Each one's tags and place, and which media are the references (in the order they were sent).
+        let notes = VZNotes.sources(for: found.items, refs: found.urls.map { store.reference(for: $0, package: package) },
+                                    names: found.urls.map(\.lastPathComponent), media: s.project.media, timeline: [])
+        var ids: [String] = []
+        for source in brought where !ids.contains(source.id) { ids.append(source.id) }
+        let handoff = found.handoff
+        s.document.updateExtra {
+            VZNotes.note(notes, folderRel: handoff.folderRel, marker: handoff.marker, in: &$0)
+            VZNotes.setAIReferences(ids, in: &$0)
+        }
+        await s.document.saveNow()
+        if s.importSkipped.isEmpty {
+            let id = handoff.id
+            await Task.detached(priority: .utility) { VideozaLink.finish(inbox: id) }.value
+        }
+        report(0.97, "Opening AI Director…")
+        // (On its Create screen — not on the queue, whatever else is waiting there: these references are why it opens.)
+        opensAI = .new
+        session = s
+    }
+
     // MARK: Projects
 
+    /// `bare`: the project alone — nothing brought in, and the picker not opened (the caller brings its own).
     @discardableResult
-    private func create(named name: String, items: [URL], store: VEDriveStore, present: Bool = true) async -> VEEditorSession? {
+    private func create(named name: String, items: [URL], store: VEDriveStore, present: Bool = true, bare: Bool = false) async -> VEEditorSession? {
         let settings = store.loadSettings()
         var ps = VEProjectSettings()
         ps.defaultPhotoDuration = settings.defaultPhotoDuration
@@ -185,7 +237,7 @@ struct VZEditorHost: View {
                     await Task.detached(priority: .utility) { try? VEProjectCatalog.delete(pkg, store: store) }.value
                     return nil
                 }
-            } else {
+            } else if !bare {
                 s.showImport = VEImportRequest(insertAtPlayhead: false)
             }
             if present { report(0.97, "Building the preview…"); session = s }
@@ -206,6 +258,16 @@ struct VZEditorHost: View {
             let s = VEEditorSession(document: doc, store: store, settings: store.loadSettings())
             await warm(doc, store: store)
             report(0.97, "Building the preview…")
+            // (A project made by Create AI Video whose video hasn't been put on its timeline yet: back to AI
+            // Director — its queue, when the result is waiting there.)
+            // Its own result waiting → the queue. Nothing made from it yet → the Create screen. Anything else
+            // (the video was made and handed on, or thrown away) → just the editor.
+            if doc.project.tracks.main.isEmpty, !VZNotes.aiReferences(of: doc.project).isEmpty {
+                let projectID = doc.project.id.uuidString
+                let mine = VZAIDirector.shared.jobs.filter { $0.projectID == projectID }
+                if mine.contains(where: { $0.state == .ready && $0.handed != true }) { opensAI = .queue }
+                else if mine.isEmpty { opensAI = .new }
+            }
             session = s
         } catch let e as VEError {
             error = e

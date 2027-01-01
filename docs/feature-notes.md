@@ -10029,3 +10029,22 @@ picture. Now the entries are sorted by what they say they are, what is fetched i
 and named for what it is, a picture that arrives for a video job is set aside while the prompt is asked about
 again, and a failure says what came back. Try Again on the failed job fetches the video at no cost. Detail:
 `docs/videoza-ai-director.md` §11. Tested here (180 checks); the fix itself has not been run on the iPhone.
+
+### 15.10 Create AI Video: photos and videos from Photo Browser as references for a new AI video (Jan 1, 2027)
+
+Asked for: *in Photo Browser, select a combination of photos and videos → Videoza; trim the reference videos
+there if needed; a brand new AI video that can be downloaded.*
+
+- **Photo Browser**: **Create AI Video…** — selection bar ▸ More, a photo's or video's long-press, the viewer's ⋯
+  (`Library.createAIVideo`, `VideozaBridge.swift`). The same hand-off as Send to Videoza with
+  `Handoff.purpose = "ai"` (optional; older builds unaffected). Photo Browser sends nothing to Astria — it names
+  or copies the files for Videoza, as before, and only reads them. Not offered in Pure File Transfer mode, nor for
+  a WebM.
+- **Videoza**: a project whose *media* are the references and whose timeline is empty; AI Director opens by
+  itself with them filled in; tap a reference video to **trim** it (the file is never cut — the stretch is cut
+  out when the generation is sent); Generate as always (the model, the size and what is sent are shown first,
+  one generation, asked before sending). On Review the new video goes on the timeline, or straight out: **Save to
+  Photo Browser** (with the references' tags + "AI"), Save to Photos, Share.
+
+Detail and what was checked: `docs/videoza-ai-director.md` §12. **None of its screens has been run.**
+

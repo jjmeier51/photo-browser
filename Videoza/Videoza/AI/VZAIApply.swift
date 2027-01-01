@@ -57,6 +57,26 @@ extension VEEditorSession {
         return source
     }
 
+    /// Brings files into the project's media **without putting them on the timeline**: the photos and videos
+    /// Photo Browser sent as references for a new AI video. (Not an undo step — they are what the project was
+    /// made from, and an undo must not take them away.) A file on this drive is only named, as any import
+    /// names it; none is ever written to. Returns the media they became, in order.
+    func aiImportReferences(_ urls: [URL], progress: (@MainActor (Double, String) -> Void)?) async -> [VEMediaSource] {
+        guard !urls.isEmpty, !document.readOnly else { return [] }
+        let package = document.packageURL
+        let store = self.store
+        let result = await VEMediaService.shared.importFiles(urls, into: package, existing: project.media, store: store) { f, name in
+            Task { @MainActor in progress?(f, name) }
+        }
+        if result.driveLost { driveLost = true; monitor.report(NSError(domain: NSPOSIXErrorDomain, code: Int(ENODEV))) }
+        importSkipped = result.skipped
+        let sources = result.sources
+        document.updateMedia { media in
+            for s in sources where !media.contains(where: { $0.id == s.id }) { media.append(s) }
+        }
+        return sources
+    }
+
     /// Puts `job`'s result on the timeline. Returns what went wrong, in words; nil when it is done.
     @discardableResult
     func aiApply(_ job: VZAIJob, _ how: VZAIPlacement, audio: VZAIAudioMode) async -> String? {
@@ -115,6 +135,11 @@ extension VEEditorSession {
         }
         if let problem { return problem }
         if let newID { selectedClipID = newID; selectedOverlayID = nil }
+        // What this video was made from, noted on the media it has become — so that an export with it on the
+        // timeline carries those tags (and "AI"), as it carries any source's.
+        let carried = VZNotes.Source(tags: VideozaLink.union([job.carryTags ?? [], ["AI"]]), origin: job.carryOrigins?.first)
+        let folder = job.carryFolder
+        document.updateExtra { VZNotes.note([source.id: carried], folderRel: folder, marker: nil, in: &$0) }
         VZAIDirector.shared.markApplied(job.id)
         if source.isHDR == false, project.settings.hdr {
             toast = "Added. The AI video is standard range, in an HDR project — it is shown at ordinary brightness."

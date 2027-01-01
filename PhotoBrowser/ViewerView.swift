@@ -367,6 +367,15 @@ struct ViewerView: View {
                                     Label("Edit with AI", systemImage: "wand.and.stars")
                                 }
                             }
+                            // A new AI video made from this photo or video, in Videoza (it is only read).
+                            if let current, current.kind == .image || (current.kind == .video && !isWebVideo(current.url)) {
+                                Button {
+                                    let url = current.url
+                                    DispatchQueue.main.async { library.createAIVideo([url]) }
+                                } label: {
+                                    Label("Create AI Video…", systemImage: "sparkles.rectangle.stack")
+                                }
+                            }
                         }
                         Button { useAsAlbumCover() } label: {
                             Label("Use as Album Cover", systemImage: "rectangle.center.inset.filled.badge.plus")

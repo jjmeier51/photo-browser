@@ -1235,6 +1235,13 @@ struct FolderView: View {
                         Button { aiEditEntry = entry } label: {
                             Label("Edit with AI", systemImage: "wand.and.stars")
                         }
+                        // A new video made from this photo, in Videoza's AI Director (VideozaBridge.swift).
+                        Button {
+                            let e = entry
+                            DispatchQueue.main.async { library.createAIVideo([e.url]) }
+                        } label: {
+                            Label("Create AI Video…", systemImage: "sparkles.rectangle.stack")
+                        }
                         Button { aiUpscale(entry) } label: {
                             Label("AI Upscale", systemImage: "wand.and.rays")
                         }
@@ -1315,6 +1322,13 @@ struct FolderView: View {
                         DispatchQueue.main.async { library.sendToVideoza([e.url]) }
                     } label: {
                         Label("Send to Videoza", systemImage: "wand.and.stars.inverse")
+                    }
+                    // A new AI video with this one as its reference (trimmed there if it is too long).
+                    Button {
+                        let e = entry
+                        DispatchQueue.main.async { library.createAIVideo([e.url]) }
+                    } label: {
+                        Label("Create AI Video…", systemImage: "sparkles.rectangle.stack")
                     }
                 }
                 if !isWebVideo(entry.url) {
@@ -3625,6 +3639,14 @@ struct FolderView: View {
                     Button {
                         DispatchQueue.main.async { library.sendToVideoza(items); selecting = false; selection.removeAll() }
                     } label: { Label(items.count == 1 ? "Send to Videoza" : "Send \(items.count) to Videoza", systemImage: "wand.and.stars.inverse") }
+                }
+                // Create AI Video: the selected photos and videos, together, as the references for a new video
+                // made in Videoza's AI Director — in selection order. (A WebM can't be read there.)
+                let references = selected.filter { $0.kind == .image || ($0.kind == .video && !isWebVideo($0.url)) }.map(\.url)
+                if !references.isEmpty {
+                    Button {
+                        DispatchQueue.main.async { library.createAIVideo(references); selecting = false; selection.removeAll() }
+                    } label: { Label("Create AI Video…", systemImage: "sparkles.rectangle.stack") }
                 }
                 }   // !pureTransferMode
                 if selected.contains(where: { extraVideoExtensions.contains($0.url.pathExtension.lowercased()) }) {

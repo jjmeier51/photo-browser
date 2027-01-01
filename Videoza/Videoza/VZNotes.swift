@@ -59,6 +59,36 @@ nonisolated enum VZNotes {
         return usedMedia(of: project).compactMap { notes[$0]?.origin }
     }
 
+    // MARK: An AI video's references
+
+    /// The media Photo Browser sent as **references for a new AI video** (Create AI Video), in the order they
+    /// were sent — the project's media that AI Director offers as its references. Empty for any other project.
+    static func aiReferences(of project: VEProject) -> [String] {
+        guard case .object(let vz)? = project.extra["vz"], case .array(let list)? = vz["aiReferences"] else { return [] }
+        return list.compactMap { if case .string(let id) = $0 { return id } else { return nil } }
+    }
+
+    /// The tags a video AI Director made should carry: those of the media it was made from — the clip it
+    /// changed (`mediaID`), else the project's references — each once.
+    static func aiTags(of project: VEProject, mediaID: String?) -> [String] {
+        let notes = sources(of: project)
+        let from = mediaID.map { [$0] } ?? aiReferences(of: project)
+        return VideozaLink.union(from.map { notes[$0]?.tags ?? [] })
+    }
+
+    /// …and where that media was on the drive.
+    static func aiOrigins(of project: VEProject, mediaID: String?) -> [String] {
+        let notes = sources(of: project)
+        return (mediaID.map { [$0] } ?? aiReferences(of: project)).compactMap { notes[$0]?.origin }
+    }
+
+    static func setAIReferences(_ ids: [String], in extra: inout [String: JSONValue]) {
+        var vz: [String: JSONValue] = [:]
+        if case .object(let had)? = extra["vz"] { vz = had }
+        vz["aiReferences"] = .array(ids.map { .string($0) })
+        extra["vz"] = .object(vz)
+    }
+
     /// Which source each handed-over item became, with its tags and place.
     ///
     /// `timeline` — the media of the clips the import laid down, in order — settles it when there is one clip per

@@ -171,6 +171,22 @@ nonisolated func check(_ ok: Bool, _ what: String) {
         var edited = q; edited.editableState = p.editableState
         check(edited.extra == q.extra, "restoring an edit state leaves the notes alone")
 
+        // --- an AI video's references (Photo Browser's Create AI Video) ---
+        check(VZNotes.aiReferences(of: q).isEmpty, "an ordinary project has no AI references")
+        var made = q
+        made.tracks.main = []                                   // (references are media of the project, not clips)
+        VZNotes.setAIReferences(["m2", "m1"], in: &made.extra)
+        check(VZNotes.aiReferences(of: made) == ["m2", "m1"], "the references are kept in the order they were sent")
+        check(VZNotes.folderRel(of: made) == "People/Ana" && VZNotes.extraTags(of: made) == ["edited"], "…beside the other notes, which are left as they were")
+        check(VZNotes.tags(of: made).isEmpty, "with nothing on the timeline an export would carry no tags…")
+        check(VZNotes.aiTags(of: made, mediaID: nil) == ["ana", "2026", "beach"], "…but the AI video carries its references' tags, joined: \(VZNotes.aiTags(of: made, mediaID: nil))")
+        check(VZNotes.aiOrigins(of: made, mediaID: nil) == ["People/Ana/b.mov", "People/Ana/a.mov"], "and says where they were")
+        check(VZNotes.aiTags(of: made, mediaID: "m1") == ["beach", "Ana"] && VZNotes.aiOrigins(of: made, mediaID: "m1") == ["People/Ana/a.mov"],
+              "a result made from one clip carries that clip's tags, not every reference's")
+        check(VZNotes.aiTags(of: q, mediaID: nil).isEmpty && VZNotes.aiTags(of: made, mediaID: "gone").isEmpty, "nothing is made up for media that has no note")
+        let madeBack = try dec.decode(VEProject.self, from: try enc.encode(made))
+        check(VZNotes.aiReferences(of: madeBack) == ["m2", "m1"], "the references survive being saved and opened")
+
         // --- which source each handed-over item became ---
         func item(_ name: String, _ tags: [String]) -> VideozaLink.Item {
             VideozaLink.Item(name: name, rel: "F/" + name, file: nil, size: 1, created: nil, modified: nil, tags: tags)

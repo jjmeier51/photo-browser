@@ -318,3 +318,78 @@ tries fetched the same entry five times.
   It costs nothing: the generation already exists at Astria.
 
 Not confirmed even now: what exactly `images` held in that run (the new messages will say, if it happens again).
+
+---
+
+## 12. Create AI Video — from Photo Browser (Jan 1, 2027)
+
+The owner asked for a way in from Photo Browser: *select a combination of photos and videos, send them to
+Videoza, trim the reference videos there if needed, and make a brand new AI video that can be downloaded.* (The
+original brief said not to touch Photo Browser; this request lifted that for this one thing. The two apps still
+share no code beyond `VideozaLink.swift`, and Photo Browser sends nothing to Astria and knows nothing of it.)
+
+**Photo Browser** (`VideozaBridge.swift`): **Create AI Video…** in the selection bar ▸ More (photos and videos
+together, in selection order), a photo's or video's long-press, and the viewer's ⋯ menu — `Library.createAIVideo`.
+It is *Send to Videoza* with one more field: `VideozaLink.Handoff.purpose = "ai"` (optional, last — an older
+build of either app reads and writes hand-offs as before; an older Videoza would open these as clips on a
+timeline). Several items are listed first in the same order sheet (its words changed: the order is the order
+they are numbered in, @Video1, @Video2…). Named where Videoza shares the drive folder, copied into the apps'
+shared folder otherwise, exactly as before. **Sending is reading.**
+
+**Videoza** (`VZHost.receiveReferences`):
+
+- A project is made ("AI Video …") and the items become its **media — not clips**: the timeline is left empty
+  (`VEEditorSession.aiImportReferences`: the ordinary import, then `document.updateMedia`, which is not an undo
+  step — an undo must not take away what the project was made from). Which media are the references, in order,
+  is a note beside the edit (`VZNotes.aiReferences`, in `extra.vz`), with each one's tags and place as for any
+  hand-off.
+- The editor opens **with AI Director up, on its Create screen** (`VEEditorView(opensAI: .new)` — set outright,
+  not through `openAI()`, which goes to the queue whenever *any* result is waiting: from the second use on the
+  references would never have been seen). Opened again later with its timeline still empty: the queue if its own
+  result is waiting, the Create screen if nothing has been made from it yet, otherwise just the editor.
+- `VZAIFormModel` sees the note — however the sheet was opened, whenever it isn't on a clip — and fills
+  **References** itself (`readReferences`): a photo as an upright JPEG of our own; a video **read where it is**
+  (`VZAIPicks.reference(video:)` — not copied). **Generate waits** until they are in (`problems`). They are kept
+  as the Create screen last had them while the app runs (`VZAIKept`): closing the sheet doesn't undo a trim or
+  bring back one that was taken out. New footage starts in the shape of the first thing sent, not of an empty
+  project's canvas. One photo and nothing else
+  starts as *Animate pictures* with it as the first frame; anything else as *New footage* with pictures and
+  videos as references. Switching between the two keeps a lone picture in play.
+- **The model**: if the one last used for new footage can't take what was sent (a draft model takes no video),
+  the first featured model that can is chosen — and the model's own card says so, in orange, before anything is
+  asked of it (`takeReferences`). A model the person then picks by hand is left alone, and the ordinary checks say why it
+  can't be used. Nothing is sent until Generate, and the confirmation names the model.
+- **Trimming** (`VZAITrimSheet`): tap a reference video → it plays its chosen stretch round and round over a
+  two-handle bar; **Whole video**, and **Shorten to N s** when it is over what the model takes (the model's limit
+  for one video, and what the other videos leave of its limit for them all — `trimLimit`). The line under the
+  strip adds the lengths up against the model's total. The file is never cut: `VZAIPicked.start` / `seconds` /
+  `full`, and every reference video is now staged as a **stretch** (`VZAIDraft.Stage.stretch`) — cut out into
+  the job's own folder, brought to standard range and to "Largest size sent" on the way, passed through untouched
+  when it is the whole of a standard-range file. (Before, a reference video was copied as it was — an HDR or
+  very large one went as it was, or was refused for its size.) A reference is always cut **on its frames**
+  (`d.cut = .exact`, whatever "Footage sent" says for edits — the trimmer promises only the stretch shown goes),
+  and "Largest size sent" is now shown under Advanced for new footage with videos. Videos picked from Photos in
+  AI Director are trimmed the same way.
+- **The new video**: on Review, **Insert at the playhead** puts it on the (empty) timeline for the editor and
+  its export, and **Keep it** has **Save to Photo Browser** (`VZSaver.handOver`: the file as it is — no export,
+  nothing re-encoded — copied into the shared folder as a `VideozaLink.Result`; its tags are the references'
+  tags joined, plus "AI"; the folder they came from is offered first), beside Save to Photos and Share.
+- **What a result carries is written on its job when the job is made** (`VZAIJob.carryTags` / `carryOrigins` /
+  `carryFolder`, from `VZNotes.aiTags` — the clip's own video for a job on a clip, else the project's
+  references): a generation takes minutes, and the result may be kept from Home's queue with no project open.
+  Put on the timeline instead, the media it becomes is noted with the same tags (+ "AI") in `aiApply`, so an
+  ordinary export carries them too. A result handed to Photo Browser is marked (`handed`) and no longer counts
+  as "waiting for review".
+
+An independent read of the change before it was committed found no compile error and eleven faults of behaviour
+— the first of them that AI Director would have opened on its queue, without the references, from the second
+use on; all but two small ones (a project left behind by an import cancelled at the wrong instant, which the
+ordinary hand-off has too; trims not kept once the app is closed) are fixed above.
+
+**Checked here**: the hand-off format (`purpose` kept through a write and a read; an older hand-off without it
+still read; a photo copied like a video and left as it was) — `Videoza/tests/handoff`, 57 checks; the notes
+(`aiReferences`, `aiTags`, `aiOrigins`, saved and opened) — `Videoza/tests/model`, 236 checks. **Not run**: every
+screen of it — the menu entries, the project made from references, AI Director opening by itself, the trimmer,
+Save to Photo Browser. Whether Astria's models take *pictures and videos together* as references in one request
+is what the catalog says of each family (`supportsImageReferences`, `maxReferenceVideos`) — not tried.
+

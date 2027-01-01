@@ -466,6 +466,10 @@ first on the iPhone). In brief, for someone changing the editor:
 - **`aiSound` is the one engine change**: `VECompositionBuilder` plays, on a track of its own, the stretch of
   *another* video's sound that goes with the clip's stretch of the AI video (`VZAISound.range(for:)`), and leaves
   the clip's own sound out unless `keepOwn`. It is part of the clip, so it needs nothing from split, trim or speed.
+- **Create AI Video** (from Photo Browser): a hand-off with `purpose` "ai" becomes a project whose media are
+  *references* and whose timeline is empty (`VZHost.receiveReferences`, `VZNotes.aiReferences`); the editor
+  opens with AI Director up and the references in it, each video trimmable (`VZAITrimSheet`); the result can go
+  straight back to Photo Browser from Review (`VZSaver.handOver`). `videoza-ai-director.md` §12.
 - In the editor: a gradient **AI** button **in the top bar**, always in sight (`openAI`: the selected video
   clip, else the one under the playhead, else new footage; the queue when a result is waiting — a green dot says
   so); **AI Director** in the project's tool row and **AI Edit** first in a video clip's tools; **Original** on a

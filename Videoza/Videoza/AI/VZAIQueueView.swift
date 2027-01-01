@@ -333,6 +333,8 @@ struct VZAIReviewView: View {
     @State private var again: Again?
     @State private var confirmDiscard = false
     @State private var loaded = false
+    @State private var handing = false
+    @State private var handedToBrowser = false
 
     /// A new generation being asked for from here: the same again, or with `adding` said after it.
     struct Again: Identifiable {
@@ -620,19 +622,62 @@ struct VZAIReviewView: View {
     }
 
     private func keep(_ job: VZAIJob, _ result: URL) -> some View {
-        HStack(spacing: 18) {
-            Button {
-                Task {
-                    let problem = await VZAIPhotos.save(result, isVideo: job.isVideo)
-                    note = problem ?? "Saved to Photos."
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Keep it").font(.footnote.weight(.semibold))
+            // As it is — no export, nothing re-encoded. Photo Browser asks which folder, and files it with the
+            // tags of what it was made from.
+            if job.isVideo {
+                Button { toPhotoBrowser(job, result) } label: {
+                    if handing { ProgressView().frame(maxWidth: .infinity) }
+                    else {
+                        Label(handedToBrowser ? "Handed to Photo Browser" : (job.handed == true ? "Save to Photo Browser Again" : "Save to Photo Browser"),
+                              systemImage: "photo.on.rectangle.angled").frame(maxWidth: .infinity)
+                    }
                 }
-            } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
-            ShareLink(item: result) { Label("Share", systemImage: "square.and.arrow.up") }
-            Spacer()
-            Button(role: .destructive) { confirmDiscard = true } label: { Label("Discard", systemImage: "trash") }
+                .buttonStyle(.bordered)
+                .disabled(handing || handedToBrowser)
+            }
+            HStack(spacing: 18) {
+                Button {
+                    Task {
+                        let problem = await VZAIPhotos.save(result, isVideo: job.isVideo)
+                        note = problem ?? "Saved to Photos."
+                    }
+                } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
+                ShareLink(item: result) { Label("Share", systemImage: "square.and.arrow.up") }
+                Spacer()
+                Button(role: .destructive) { confirmDiscard = true } label: { Label("Discard", systemImage: "trash") }
+            }
         }
         .font(.footnote)
         .padding(12).background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// Hands the result to Photo Browser as the file it is. Its tags are those of what it was made from — the
+    /// clip it changed, or the references Photo Browser sent — and "AI"; the folder those came from is
+    /// offered first there. The job wrote these down when it was made (`carryTags`…), so they are known
+    /// whichever way this screen was reached; a job from before it did is worked out from the open project.
+    private func toPhotoBrowser(_ job: VZAIJob, _ result: URL) {
+        guard !handing else { return }
+        handing = true
+        var tags = VideozaLink.union([job.carryTags ?? [], ["AI"]])
+        var sources = job.carryOrigins ?? []
+        var folderRel = job.carryFolder
+        if job.carryTags == nil, let project = session?.project, project.id.uuidString == job.projectID {
+            tags = VideozaLink.union([VZNotes.aiTags(of: project, mediaID: job.mediaID), ["AI"]])
+            sources = VZNotes.aiOrigins(of: project, mediaID: job.mediaID)
+            folderRel = VZNotes.folderRel(of: project)
+        }
+        let ending = result.pathExtension.isEmpty ? (job.isVideo ? "mp4" : "jpg") : result.pathExtension
+        let name = VENames.sanitize("AI " + String(job.title.prefix(40)), fallback: "AI video") + "." + ending
+        Task {
+            let said = await VZSaver.handOver(result, name: name, tags: tags, sources: sources, folderRel: folderRel)
+            handing = false
+            handedToBrowser = said.sent
+            // (No longer "waiting to be looked at": AI Director stops opening on its queue for it.)
+            if said.sent { director.markHanded(job.id) }
+            note = said.words
+        }
     }
 }
 

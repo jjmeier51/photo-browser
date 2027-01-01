@@ -117,13 +117,24 @@ Guidance for AI assistants working in this repository.
 > never applied by itself and never overwrites: it is copied into the project's `media/`, and a clip that replaced
 > something keeps that clip whole in `extra` (`aiOriginal`; **Original** in the clip's tools) with the original's
 > sound linked (`aiSound`, played by `VECompositionBuilder` on its own track); **(v)** the key is in the Keychain
-> (`VZAIKeychain`), nothing in `AI/` logs, and Photo Browser is not touched or depended on; **(w)** `VZAICore`,
+> (`VZAIKeychain`), nothing in `AI/` logs, and Photo Browser is not depended on (its one way in is Create AI Video, below); **(w)** `VZAICore`,
 > `VZAIClient` and `VZAITimeline` are Foundation only and tested on Linux — `sh Videoza/tests/ai/run.sh` and the
 > model test — keep them so; **never test against Astria without the owner's say (it spends their balance).**
 > Not built: an overlay track / masked compositing, a Live Activity. **First run on the iPhone against Astria on
 > Jan 1, 2027: the whole path worked up to the download** (`docs/videoza-ai-director.md` §11) — **a prompt's `images`
 > is everything it made, not "the video"**: choose with `VZAIReply.candidates`, judge the file by its own bytes
 > (`sniff`) and name it for what it is, never take `images[0]` or trust an address's ending.
+> **Create AI Video (Jan 1, 2027; `docs/videoza-ai-director.md` §12)** — the one thing Photo Browser has for AI
+> Director: selection bar ▸ More / a photo's or video's long-press / viewer ⋯ → `Library.createAIVideo` — Send to
+> Videoza with `VideozaLink.Handoff.purpose = "ai"` (optional field; Photo Browser still sends nothing to Astria and
+> only reads the files). In Videoza the items become a project's **media, not clips** (`VZHost.receiveReferences`,
+> `aiImportReferences` → `document.updateMedia`, no undo step; `VZNotes.aiReferences`), the editor opens with AI
+> Director up (`opensAI`) and the form fills its references itself (`VZAIFormModel.readReferences` — a video is
+> **read where it is**, never copied or cut). **A reference video is a stretch** (`VZAIPicked.start` / `seconds` /
+> `full`, `VZAITrimSheet`, staged as `VZAIDraft.Stage.stretch`): don't go back to copying the file whole. A model
+> is only ever pre-chosen **with its reason shown** (`takeReferences`, `familyNote`) — never after the person chose
+> one. The result goes back as the file it is (`VZSaver.handOver`, Review ▸ Save to Photo Browser; references' tags
+> + "AI"). None of these screens has been run.
 > **Two faults seen on the iPhone (`docs/videoza.md` §6f):** **(x)** the preview's retouch works at the size the
 > preview draws (`VZFX.side(… shown:)`) — never a fixed small size again — and a proxy is only for a drive that can't
 > deliver the video (`needsProxy`), at 1080p; **(y)** in a tool panel the ✕ / title / ✓ row is **under** the controls

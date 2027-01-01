@@ -35,6 +35,9 @@ nonisolated struct VZAIDraft: Sendable {
     var group: String?
     var piece: Int?
     var afterClipID: String?
+    var carryTags: [String]?
+    var carryOrigins: [String]?
+    var carryFolder: String?
 }
 
 nonisolated enum VZAIStaging {
@@ -223,7 +226,8 @@ final class VZAIDirector {
 
     func job(_ id: String) -> VZAIJob? { jobs.first { $0.id == id } }
     var working: [VZAIJob] { jobs.filter(\.isWorking) }
-    var waitingForReview: [VZAIJob] { jobs.filter { $0.state == .ready } }
+    /// (A result already handed to Photo Browser has been dealt with: it stays in the queue, but isn't "waiting".)
+    var waitingForReview: [VZAIJob] { jobs.filter { $0.state == .ready && $0.handed != true } }
     func folder(of job: VZAIJob) -> URL { jobsFolder.appendingPathComponent(job.id, isDirectory: true) }
     func resultURL(of job: VZAIJob) -> URL? { job.resultFile.map { folder(of: job).appendingPathComponent($0) } }
     /// The stretch that was sent, for the comparison beside the result.
@@ -406,6 +410,7 @@ final class VZAIDirector {
         job.clipID = draft.clipID; job.mediaID = draft.mediaID
         job.sourceStart = draft.sourceStart; job.sourceSeconds = draft.sourceSeconds
         job.parent = draft.parent; job.group = draft.group; job.piece = draft.piece; job.afterClipID = draft.afterClipID
+        job.carryTags = draft.carryTags; job.carryOrigins = draft.carryOrigins; job.carryFolder = draft.carryFolder
         job.state = .preparing
         store.put(job)                               // (on disk before anything else happens)
         reload()
@@ -471,6 +476,7 @@ final class VZAIDirector {
         draft.projectID = old.projectID; draft.projectName = old.projectName; draft.clipID = old.clipID; draft.mediaID = old.mediaID
         draft.sourceStart = old.sourceStart; draft.sourceSeconds = old.sourceSeconds; draft.afterClipID = old.afterClipID
         draft.group = old.group; draft.piece = old.piece
+        draft.carryTags = old.carryTags; draft.carryOrigins = old.carryOrigins; draft.carryFolder = old.carryFolder
         draft.parent = old.parent ?? old.id
         return start(draft)
     }
@@ -566,6 +572,7 @@ final class VZAIDirector {
         advance(id)
     }
 
+    func markHanded(_ id: String) { change(id) { $0.handed = true } }
     func markApplied(_ id: String) { change(id) { $0.state = .applied; $0.appliedAt = Date() } }
     /// (Its clip was taken off the timeline again: the result is back to being a result.)
     func markUnapplied(_ id: String) { change(id) { if $0.state == .applied { $0.state = .ready; $0.appliedAt = nil } } }

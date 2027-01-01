@@ -455,6 +455,14 @@ nonisolated struct VZAIJob: Codable, Equatable, Sendable, Identifiable {
     /// video) — by `VZAIReply.key`, never the address — and the one being fetched now.
     var rejected: [String]?
     var fetching: String?
+    /// What the result should carry when it leaves Videoza: the tags of the media it was made from (the clip it
+    /// changed, or the references Photo Browser sent), where those were on the drive, and the folder they came
+    /// from. Written down when the job is made — the project may not be open when the result is kept.
+    var carryTags: [String]?
+    var carryOrigins: [String]?
+    var carryFolder: String?
+    /// The result was handed to Photo Browser as it is: it is no longer waiting to be looked at.
+    var handed: Bool?
     /// Its files have been gathered on the phone (so it can be picked up again after a failure). Optional, like
     /// every field added after the first build must be: a job saved before a field existed has no value for
     /// it, and a field that isn't optional would make that job unreadable.
