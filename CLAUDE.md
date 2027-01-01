@@ -104,6 +104,23 @@ Guidance for AI assistants working in this repository.
 > picture only, the original only read): a timeline time becomes a video time through `VEClip.sourceTime(atOffset:)` /
 > the compositor's `shotTime`, never `sourceRange.start + offset`; a missing copy is made again on opening
 > (`remakeReversedCopies`) and **an export refuses rather than write the clip forwards**.
+> **AI Director (Jan 1, 2027, fifth round) — read [`docs/videoza-ai-director.md`](docs/videoza-ai-director.md) before
+> touching `Videoza/Videoza/AI/`.** Video generation / editing through the owner's Astria account (Seedance 2.6
+> default; the edit families; Seedream 5.5 for frames — all from Astria's live catalog, `GET /cli/models`).
+> **(r)** nothing about Astria is in the code that its own CLI, catalog or docs don't state — no invented field,
+> output length, price or progress (those three aren't published: the screen says so); **(s)** files go by Astria's
+> direct upload (`POST /api/direct_uploads` → `PUT` → `signed_id`) through iOS background transfers
+> (`VZAITransfers`), never inside the request and never to a public address; **(t)** the request that costs money
+> (`VZAIDirector.send`) goes **once per job**: `sendStarted` on disk before it, the prompt id the moment it answers,
+> the job's own `Idempotency-Key` on it and on any repeat, and an answer that never came (`.unknown`, or a relaunch
+> with `sendStarted` and no id) is *looked for* at Astria and **never sent again by itself**; **(u)** a result is
+> never applied by itself and never overwrites: it is copied into the project's `media/`, and a clip that replaced
+> something keeps that clip whole in `extra` (`aiOriginal`; **Original** in the clip's tools) with the original's
+> sound linked (`aiSound`, played by `VECompositionBuilder` on its own track); **(v)** the key is in the Keychain
+> (`VZAIKeychain`), nothing in `AI/` logs, and Photo Browser is not touched or depended on; **(w)** `VZAICore`,
+> `VZAIClient` and `VZAITimeline` are Foundation only and tested on Linux — `sh Videoza/tests/ai/run.sh` and the
+> model test — keep them so; **never test against Astria without the owner's say (it spends their balance).**
+> Not built: an overlay track / masked compositing, a Live Activity. Never run on an iPhone or against Astria.
 
 ## What this is
 

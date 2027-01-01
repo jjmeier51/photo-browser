@@ -1,0 +1,240 @@
+{
+ "cache_ttl": 86400,
+ "default": "nano-banana-3",
+ "default_tune_id": 6068121,
+ "default_video_model": "seedance25_draft",
+ "default_video_model_family": "seedance25_draft",
+ "models": {
+  "nano-banana-3": {
+   "default": true,
+   "default_resolution": "2K",
+   "description": "Default for most cases, especially products, garments, fashion, anything with texts and labels. Use 2K for testing and drafting. Use 4K for real production grade. Use 8K if product has text labels, texture or fine details.",
+   "resolutions": [
+    "1K",
+    "2K",
+    "4K",
+    "8K"
+   ],
+   "title": "Nano Banana 3",
+   "tune_id": 6068121
+  },
+  "seedream5.5": {
+   "default_resolution": "2K",
+   "description": "Use for more cinematic campaigns, 16:9 shots.",
+   "resolutions": [
+    "1K",
+    "1.5K",
+    "2K",
+    "3K"
+   ],
+   "title": "Seedream 5.5",
+   "tune_id": 6000082
+  }
+ },
+ "video_model_families": {
+  "happywan": {
+   "aspect_ratios": [
+    "",
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16"
+   ],
+   "default_resolution": "720p",
+   "description": "The default for most cases once the user is happy with the prompt and wants real production-grade output. Use 720p or 1080p. seedance26 is a competitive alternative.",
+   "exclusive_media_modes": false,
+   "generates_audio": true,
+   "input_video_max_duration": 45,
+   "input_video_min_duration": 2,
+   "max_reference_audios": 1,
+   "max_reference_videos": 1,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": false,
+   "resolutions": [
+    "480p",
+    "720p",
+    "1080p"
+   ],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": true,
+   "title": "HappyWan"
+  },
+  "kling40_edit": {
+   "aspect_ratios": [
+    "",
+    "16:9",
+    "9:16",
+    "1:1",
+    "21:9"
+   ],
+   "default_resolution": "720p",
+   "exclusive_media_modes": false,
+   "generates_audio": true,
+   "input_video_max_duration": 30,
+   "input_video_min_duration": 3,
+   "max_reference_audios": 1,
+   "max_reference_videos": 1,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": true,
+   "resolutions": [
+    "720p",
+    "1080p",
+    "4k"
+   ],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": false,
+   "title": "Kling 4.0 Edit"
+  },
+  "seedance25_draft": {
+   "aspect_ratios": [
+    "",
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16"
+   ],
+   "default_resolution": null,
+   "description": "Use for quick iteration only, while the prompt is still being worked out. Once the user is happy with the prompt, render the final video with happywan or seedance26.",
+   "exclusive_media_modes": true,
+   "generates_audio": true,
+   "max_reference_audios": 10,
+   "max_reference_videos": 10,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": false,
+   "reference_videos_max_total_duration": 30,
+   "resolutions": [],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": true,
+   "title": "Seedance 2.5 Draft 480p"
+  },
+  "seedance25_edit": {
+   "aspect_ratios": null,
+   "default_resolution": "720p",
+   "exclusive_media_modes": false,
+   "generates_audio": true,
+   "input_video_max_duration": 30,
+   "input_video_min_duration": 4,
+   "max_reference_audios": 1,
+   "max_reference_videos": 1,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": true,
+   "resolutions": [
+    "480p",
+    "720p",
+    "1080p"
+   ],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": false,
+   "title": "Seedance 2.5 Edit"
+  },
+  "seedance26": {
+   "aspect_ratios": [
+    "",
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16"
+   ],
+   "default_resolution": "720p",
+   "description": "Competitive with happywan for production-grade output once the user is happy with the prompt. Consider it and suggest it as a default alongside happywan.",
+   "exclusive_media_modes": true,
+   "generates_audio": true,
+   "max_reference_audios": 10,
+   "max_reference_videos": 10,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": false,
+   "reference_videos_max_total_duration": 30,
+   "resolutions": [
+    "720p",
+    "1080p",
+    "4k"
+   ],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": true,
+   "title": "Seedance 2.6"
+  },
+  "sync_lipsync2_pro": {
+   "aspect_ratios": null,
+   "default_resolution": null,
+   "description": "Use for dubbing or lip-syncing existing footage: only the mouth in the one video_references video changes to match the one audio reference; the rest of the frame, size and frame rate are kept. Best on stable talking-head or upper-body shots. Takes no prompt: leave video_prompt empty. When video and audio lengths differ, sync_mode picks the output: cut_off (default) trims to the shorter, loop or bounce repeat the video to the audio's length, silence keeps the whole video with silence after the audio, and remap retimes the video to the audio.",
+   "exclusive_media_modes": false,
+   "generates_audio": false,
+   "max_reference_audios": 1,
+   "max_reference_videos": 1,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": true,
+   "resolutions": [],
+   "supports_audio_reference": true,
+   "supports_image_references": false,
+   "supports_input_video": true,
+   "supports_last_frame": false,
+   "title": "Sync Lipsync 2 Pro"
+  },
+  "wan30_edit": {
+   "aspect_ratios": null,
+   "default_resolution": "720p",
+   "exclusive_media_modes": false,
+   "generates_audio": true,
+   "input_video_max_duration": 15,
+   "max_reference_audios": 1,
+   "max_reference_videos": 1,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": true,
+   "resolutions": [
+    "480p",
+    "720p",
+    "1080p"
+   ],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": false,
+   "title": "WAN 3.0 Edit"
+  },
+  "wan30_prime_edit": {
+   "aspect_ratios": null,
+   "default_resolution": "720p",
+   "exclusive_media_modes": false,
+   "generates_audio": true,
+   "input_video_max_duration": 15,
+   "max_reference_audios": 1,
+   "max_reference_videos": 1,
+   "motion_control": false,
+   "native_audio": false,
+   "needs_input_video": true,
+   "resolutions": [
+    "480p",
+    "720p",
+    "1080p"
+   ],
+   "supports_audio_reference": true,
+   "supports_image_references": true,
+   "supports_input_video": true,
+   "supports_last_frame": false,
+   "title": "WAN 3.0 Prime Edit"
+  }
+ }
+}

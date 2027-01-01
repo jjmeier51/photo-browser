@@ -9945,3 +9945,29 @@ ability to reverse clips. Detail: `docs/videoza.md` §6d.
 
 Run here: the model test (**184 checks**, with the blur's scale and a reversed clip's arithmetic) and the
 hand-over test (51); every Swift file parses. **None of it has been run on an iPhone.**
+
+### 15.6 Videoza: AI Director — video generation and editing through Astria (Jan 1, 2027, fifth round)
+
+Asked for: a native "AI Director" in Videoza on the owner's Astria.ai account — edit a clip or part of one by
+instruction, new footage from words or pictures, extension, transitions, B-roll, frame editing; Seedance 2.6 the
+default, the edit models and Seedream 5.5 selectable, the model list live; generations that survive leaving the
+app; nothing overwritten; spending safeguards. **The whole account is `docs/videoza-ai-director.md`.**
+
+- **Researched first, and nothing invented**: Astria's own CLI and its tests, its live catalog (all seven models
+  are there), its documentation and workflows, and Photo Browser's integration. Three things the brief hoped for
+  are in none of them and so are not assumed: a model's allowed lengths, a price before running, a way to stop a
+  generation.
+- **Built**: the core (catalog-driven controls, the request's form, jobs and their store, prompt preparation,
+  long stretches in pieces, cost memory, reading refusals) — Foundation only and **tested here** (167 + 38
+  checks); files sent by Astria's direct upload through iOS background transfers; one paid request per job with
+  an idempotency key and an "unknown" state that is never resent by itself; recovery at launch and on coming
+  forward, a background refresh, notifications; the Keychain; the Create screen, the queue and history, Review
+  with side-by-side and slider comparison; replace / insert / swap / B-roll / revert as single undo steps, with
+  the original's sound linked to the AI clip.
+- **Not built** (and said so in the app where it matters): a true overlay track and local masked compositing
+  (the engine draws one video at a time), a Live Activity (needs a widget-extension target), a conversational
+  assistant.
+- **Photo Browser is untouched**; its key is not reused (it is in Photo Browser's own settings — Videoza's is in
+  the Keychain and is typed once).
+
+Never run on an iPhone, and nothing was sent to Astria.

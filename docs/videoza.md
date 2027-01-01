@@ -407,6 +407,26 @@ read. A clip with `reversed` set is then built from the copy, its range counted 
   the session never lets its range run past the end of the video.
 - Following (Remove ▸ Follow) is still not offered on a reversed clip.
 
+## 6e. AI Director (Jan 1, 2027)
+
+Video generation and editing through the owner's Astria.ai account — **its own document:
+[`videoza-ai-director.md`](videoza-ai-director.md)** (where every fact about Astria's API comes from, the
+architecture, what leaving the app does and doesn't stop, the money rules, what is not built, and what to try
+first on the iPhone). In brief, for someone changing the editor:
+
+- It lives in `Videoza/Videoza/AI/`. Three of its files are Foundation only and tested on Linux
+  (`VZAICore`, `VZAIClient`, `VZAITimeline`); the rest is iOS.
+- **One `VZAIDirector` for the app**, booted by `VZAppDelegate` at launch — not by the editor. Jobs are kept in
+  `Application Support/AIDirector` (not in a project, not on the drive).
+- **What it adds to a project** is ordinary: a result is copied into the project's `media/` and becomes a clip.
+  Three things ride in a clip's `extra` (so the document format and older builds are untouched): `aiJob`,
+  `aiOriginal` (the clip it took the place of — what **Original** puts back) and `aiSound`.
+- **`aiSound` is the one engine change**: `VECompositionBuilder` plays, on a track of its own, the stretch of
+  *another* video's sound that goes with the clip's stretch of the AI video (`VZAISound.range(for:)`), and leaves
+  the clip's own sound out unless `keepOwn`. It is part of the clip, so it needs nothing from split, trim or speed.
+- In the editor: **AI** in the project's tool row (new footage, the queue), **AI Director** first in a video
+  clip's tools, **Original** on a clip that replaced something.
+
 ## 6b. Export (Jan 1, 2027)
 
 **Leaving the app no longer ends an export.** iOS takes the graphics chip and the video encoder from an app the
@@ -504,6 +524,12 @@ unsupported encoder key is an exception that ends the app. They are listed in
   track in reverse. Anything that turns a time on the timeline into a time in the video goes through
   `VEClip.sourceTime(atOffset:)` (or the compositor's `shotTime`), never `sourceRange.start + offset`; an export
   must never be written with a reversed clip whose copy is missing; and the original is only ever read.
+- **AI Director** (`docs/videoza-ai-director.md` §5–§7): the request that costs money is sent **once per job** —
+  `sendStarted` goes to disk before it, the prompt id the moment it is answered, and an answer that never came is
+  *looked for*, never sent again by itself; nothing about Astria is written into the code that its catalog or its
+  own tool doesn't state (no invented field, length, price or progress); a result is never applied by itself and
+  never overwrites — a replaced clip is kept whole in `aiOriginal`; the key is in the Keychain and nothing in
+  `AI/` logs. `sh Videoza/tests/ai/run.sh` before changing `VZAICore` / `VZAIClient`.
 - The music in `Videoza/Videoza/Music/` is **generated** (`python3 mac/videoza_music.py`); never edit it by hand.
 - The mesh kernel is trusted only through `VZKernels.meshWorks`; if `vzMesh`'s arguments change, `meshOnChip`
   and the trial change with it.
@@ -628,7 +654,15 @@ isolation, member import visibility):
   no longer counted as a body; copies re-made although the file was there; runs of thousands of frames when a
   file states no frame rate; and smaller things (Reverse offered on GIFs, a waveform on a silent clip).
 
+- **Jan 1, 2027, fifth round — AI Director.** Run here: `sh Videoza/tests/ai/run.sh` (**167 checks**, the whole
+  core against written Astria answers — no network, no credit) and the model test, now **222** with AI Director's
+  timeline arithmetic. See `docs/videoza-ai-director.md` §9 for what each covers, and §10 for the order to try
+  things in on the iPhone. Nothing was sent to Astria.
+
 ## 9. What has never been run — and where trouble is likeliest
+
+**AI Director (fifth round): none of it has run on an iPhone or against Astria.** Start with
+`docs/videoza-ai-director.md` §10 — the key and balance (free), then one short Seedance 2.5 Draft edit.
 
 **From Jan 1, 2027 (fourth round) (blur, outline, body, Reverse) — none of it has run on an iPhone:**
 

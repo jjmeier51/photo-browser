@@ -195,7 +195,7 @@ import AVFoundation
             return VETimelineClipModel(id: c.id, mediaID: c.mediaId, kind: c.kind, start: starts[i], duration: c.timelineDuration,
                                        sourceStart: c.sourceRange.start, sourceDuration: c.hasSpeed ? (src?.duration ?? 0) : 0,
                                        rate: c.rate, reversed: c.reversed, muted: c.audioMuted || p.settings.muteOriginalAudio,
-                                       hasAudio: (src?.hasAudio ?? false) && !c.audioExtracted && !c.reversed, name: src?.displayName ?? "Missing",
+                                       hasAudio: ((src?.hasAudio ?? false) && !c.audioExtracted || c.aiSound != nil) && !c.reversed, name: src?.displayName ?? "Missing",
                                        aspect: aspect, missing: missing.contains(c.id) || src == nil)
         }
         return VETimelineModel(clips: clips, duration: p.duration, frameRate: p.settings.frameRate, selectedID: selectedClipID,

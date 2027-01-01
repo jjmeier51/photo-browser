@@ -12,6 +12,7 @@ import SwiftUI
 /// tool panels (`VZTools…`), its own home screen and the ways out (`VZSave`).
 @main
 struct VideozaApp: App {
+    @UIApplicationDelegateAdaptor(VZAppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
     private let workspace = VZWorkspace.shared
 
@@ -27,9 +28,28 @@ struct VideozaApp: App {
                     }
                 }
                 .onChange(of: phase) { _, now in
-                    if now == .active { workspace.refresh() }
+                    if now == .active { workspace.refresh(); VZAIDirector.shared.cameForward() }
+                    if now == .background { VZAIDirector.shared.wentAway() }
                 }
         }
+    }
+}
+
+/// What has to happen at launch itself, before there is a screen — and the one call iOS makes to an app
+/// delegate and nowhere else: "a background transfer of yours has finished". Both are AI Director's
+/// (`VZAIDirector`): its background refresh must be registered before launch ends, and a video that finished
+/// uploading or downloading while the app was closed is handed over here.
+final class VZAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        VZAIDirector.registerBackgroundRefresh()
+        VZAIDirector.shared.boot()
+        return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        guard identifier == VZAITransfers.identifier else { completionHandler(); return }
+        VZAIDirector.shared.boot()
+        VZAITransfers.shared.woken(completionHandler)
     }
 }
 

@@ -423,6 +423,138 @@ nonisolated func check(_ ok: Bool, _ what: String) {
         VideozaLink.noteState(VideozaLink.State(marker: "MARK", rootName: "drive", at: Date(timeIntervalSince1970: 1_800_000_000)), of: "videoza")
         check(VideozaLink.state(of: "videoza")?.marker == "MARK" && VideozaLink.state(of: "photobrowser") == nil, "each app's state is its own")
 
+        // --- AI Director on the timeline ---
+        do {
+            let sec = VETimeUtil.second
+            func media(_ id: String, _ seconds: Double, sound: Bool = true) -> VEMediaSource {
+                var m = VEMediaSource(id: id, kind: .video, path: "media/\(id).mp4", identity: VEIdentity(size: 1, mtime: Date(timeIntervalSince1970: 0), hash: id),
+                                      duration: VETimeUtil.fromSeconds(seconds), width: 1920, height: 1080, originalName: id)
+                m.hasAudio = sound
+                return m
+            }
+            var base = VEProject(name: "AI")
+            base.createdAt = Date(timeIntervalSince1970: 1_798_800_000); base.modifiedAt = base.createdAt
+            base.media = [media("cam", 30), media("other", 12)]
+            var clip = VEClip(id: "one", mediaId: "cam", kind: .video, sourceRange: VERange(start: 4 * sec, duration: 16 * sec))
+            clip.fadeIn = sec / 2; clip.fadeOut = sec / 2
+            var fx = VZClipFX(); fx.adjust.brightness = 0.2; fx.erase = [VZEraseRegion()]
+            clip.fx = fx
+            clip.crop.rect.w = 0.8
+            base.tracks.main = [clip, VEClip(id: "two", mediaId: "other", kind: .video, sourceRange: VERange(start: 0, duration: 12 * sec))]
+            base.transitions = [VETransition(afterMainClip: "one", id: "t1", duration: sec / 2)]
+            let before = base.duration
+            let result = media("ai1", 6, sound: false)
+
+            // a stretch in the middle: three pieces, the same length overall
+            var p = base
+            let made = VZAITimeline.replace(in: &p, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: result, fit: true, audio: .original, job: "J1")
+            guard case .success(let newID) = made else { check(false, "a stretch in the middle of a clip can be replaced"); throw NSError(domain: "t", code: 1) }
+            check(p.tracks.main.count == 4 && p.tracks.main.map(\.mediaId) == ["cam", "ai1", "cam", "other"], "the clip becomes: what was before, the result, what was after")
+            check(p.tracks.main[0].id == "one" && p.tracks.main[0].sourceRange == VERange(start: 4 * sec, duration: 4 * sec)
+                  && p.tracks.main[2].sourceRange == VERange(start: 14 * sec, duration: 6 * sec), "…the pieces either side showing exactly what they showed")
+            let ai = p.tracks.main[1]
+            check(ai.id == newID && ai.sourceRange == VERange(start: 0, duration: 6 * sec) && ai.speed.rate == 1 && p.duration == before,
+                  "a result as long as its stretch plays at its own speed, and nothing after it moves")
+            check(ai.aiJob == "J1" && ai.isAI && !p.tracks.main[0].isAI, "the result knows which job made it")
+            check(ai.aiSound == VZAISound(mediaId: "cam", start: 8 * sec, ratio: 1, keepOwn: false), "the original's sound is linked, from the moment the stretch began")
+            check(ai.aiSound?.range(for: ai.sourceRange) == VERange(start: 8 * sec, duration: 6 * sec), "…the very stretch of sound the picture was made from")
+            check(ai.crop.rect.w == 0.8 && ai.fx?.adjust.brightness == 0.2 && ai.fx?.erase.isEmpty == true, "the result takes the clip's looks; marks made on the original's frames are left behind")
+            check(p.tracks.main[0].fadeIn == sec / 2 && p.tracks.main[0].fadeOut == 0 && ai.fadeIn == 0 && ai.fadeOut == 0 && p.tracks.main[2].fadeOut == sec / 2,
+                  "the fades stay at the two ends of what was one clip")
+            check(p.transitions.first?.afterMainClip == p.tracks.main[2].id, "a transition after the clip follows its last piece")
+            check(p.source("ai1") != nil && p.source("cam") != nil, "the result is added to the project's media; the original stays")
+            check((try? dec.decode(VEProject.self, from: enc.encode(p))) == p, "a project with an AI clip is saved and read back whole")
+            // revert
+            var back = p
+            check(VZAITimeline.revert(in: &back, clipID: newID) && back.tracks.main[1].mediaId == "cam"
+                  && back.tracks.main[1].sourceRange == VERange(start: 8 * sec, duration: 6 * sec) && back.duration == before, "Revert puts the original stretch back")
+            check(back.tracks.main[1].fx == fx && back.tracks.main[1].aiJob == nil && back.tracks.main[1].aiSound == nil, "…with its own looks and marks, and no trace of the result")
+            check(back.tracks.main[1].id == newID, "…under the same id, so whatever named the clip still does")
+            check(!VZAITimeline.revert(in: &back, clipID: "two"), "a clip that replaced nothing has nothing to revert to")
+            // a result of another length
+            let shortResult = media("ai2", 5, sound: true)
+            var q = base
+            _ = VZAITimeline.replace(in: &q, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: shortResult, fit: true, audio: .mix, job: "J2")
+            let fitted = q.tracks.main[1]
+            check(abs(fitted.speed.rate - 5.0 / 6) < 0.0001 && abs(Double(fitted.timelineDuration - 6 * sec)) < 2 && abs(Double(q.duration - before)) < 2,
+                  "a 5 s result for a 6 s stretch is slowed to fill it: the timeline keeps its timing")
+            check(fitted.aiSound?.keepOwn == true && fitted.aiSound?.range(for: fitted.sourceRange) == VERange(start: 8 * sec, duration: 6 * sec) && !fitted.audioMuted,
+                  "mixed sound: the original's whole stretch, and the result's own")
+            var r = base
+            _ = VZAITimeline.replace(in: &r, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: shortResult, fit: false, audio: .generated, job: "J3")
+            check(r.tracks.main[1].speed.rate == 1 && r.duration == before - sec && r.tracks.main[1].aiSound == nil, "not fitted: the result's own length and its own sound")
+            var m = base
+            _ = VZAITimeline.replace(in: &m, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: shortResult, fit: true, audio: .mute, job: "J4")
+            check(m.tracks.main[1].audioMuted && m.tracks.main[1].aiSound == nil, "muted: no sound at all")
+            // the whole clip, and a clip at speed
+            var w = base
+            guard case .success(let wholeID) = VZAITimeline.replace(in: &w, clipID: "one", mediaID: "cam", start: 4 * sec, length: 16 * sec, with: media("ai3", 16),
+                                                                    fit: true, audio: .original, job: "J5") else { check(false, "a whole clip can be replaced"); throw NSError(domain: "t", code: 2) }
+            check(w.tracks.main.count == 2 && wholeID == "one" && w.tracks.main[0].fadeIn == sec / 2 && w.tracks.main[0].fadeOut == sec / 2 && w.transitions.first?.afterMainClip == "one",
+                  "a whole clip replaced keeps its id, its fades and its transition")
+            var fast = base; fast.tracks.main[0].speed.rate = 2
+            let fastBefore = fast.duration
+            _ = VZAITimeline.replace(in: &fast, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: result, fit: true, audio: .original, job: "J6")
+            check(fast.tracks.main[1].speed.rate == 2 && fast.duration == fastBefore, "in a clip at double speed the result plays at double speed too")
+            // trimmed since the job was started
+            var t = base; t.tracks.main[0].sourceRange = VERange(start: 10 * sec, duration: 10 * sec)
+            _ = VZAITimeline.replace(in: &t, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: result, fit: true, audio: .original, job: "J7")
+            check(t.tracks.main[0].mediaId == "ai1" && t.tracks.main[0].sourceRange == VERange(start: 2 * sec, duration: 4 * sec),
+                  "a clip trimmed meanwhile: only the part still shown is replaced, by the matching part of the result")
+            check(t.tracks.main[0].aiSound?.range(for: t.tracks.main[0].sourceRange) == VERange(start: 10 * sec, duration: 4 * sec), "…and its sound is the matching part too")
+            // refusals
+            var gone = base
+            check(VZAITimeline.replace(in: &gone, clipID: "nope", mediaID: "cam", start: 0, length: sec, with: result, fit: true, audio: .original, job: "J") == .failure(.clipGone)
+                  && gone == base, "a clip that has gone: refused, nothing changed")
+            check(VZAITimeline.replace(in: &gone, clipID: "two", mediaID: "cam", start: 0, length: sec, with: result, fit: true, audio: .original, job: "J") == .failure(.otherVideo),
+                  "a clip that shows another video: refused")
+            var turned = base; turned.tracks.main[0].reversed = true
+            check(VZAITimeline.replace(in: &turned, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: result, fit: true, audio: .original, job: "J") == .failure(.backwards),
+                  "a clip playing backwards: refused")
+            var away = base; away.tracks.main[0].sourceRange = VERange(start: 20 * sec, duration: 5 * sec)
+            check(VZAITimeline.replace(in: &away, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec, with: result, fit: true, audio: .original, job: "J") == .failure(.outside),
+                  "a clip trimmed past the stretch: refused")
+            check(VZAITimeline.refusal(in: base, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec) == nil
+                  && VZAITimeline.refusal(in: away, clipID: "one", mediaID: "cam", start: 8 * sec, length: 6 * sec) == .outside
+                  && VZAITimeline.refusal(in: base, clipID: nil, mediaID: nil, start: nil, length: nil) == .clipGone, "whether a result can replace is known before it is tried")
+            // insert, and B-roll
+            var ins = base
+            let inserted = VZAITimeline.insert(in: &ins, result: result, at: 1, audio: .mute, job: "J8")
+            check(ins.tracks.main.map(\.id) == ["one", inserted, "two"] && ins.duration == before + 6 * sec && ins.tracks.main[1].audioMuted && ins.tracks.main[1].aiOriginal == nil,
+                  "a result inserted is a clip of its own; what follows moves along")
+            var broll = base
+            guard case .success(let over) = VZAITimeline.cutaway(in: &broll, at: 5 * sec, result: result, job: "J9") else { check(false, "B-roll can be laid over a clip"); throw NSError(domain: "t", code: 3) }
+            let laid = broll.tracks.main.first { $0.id == over }
+            check(broll.duration == before && laid?.speed.rate == 1 && laid?.sourceRange == VERange(start: 0, duration: 6 * sec), "B-roll covers the picture for its own length; the timeline keeps its length")
+            check(laid?.aiSound?.range(for: laid!.sourceRange) == VERange(start: 9 * sec, duration: 6 * sec) && laid?.aiSound?.keepOwn == false,
+                  "…while the sound of what was there carries on underneath")
+            var tail = base
+            guard case .success(let late) = VZAITimeline.cutaway(in: &tail, at: 13 * sec, result: result, job: "J10") else { check(false, "B-roll near a clip's end"); throw NSError(domain: "t", code: 4) }
+            check(tail.tracks.main.first { $0.id == late }?.sourceRange.duration == 3 * sec && tail.duration == before, "B-roll that would run past its clip's end stops there")
+            // a long edit in pieces: each piece finds its part of the clip, though earlier pieces have split it
+            var long = base
+            let pieces: [(start: VETime, length: VETime, id: String)] = [(4 * sec, 6 * sec, "pa"), (10 * sec, 5 * sec, "pb"), (15 * sec, 5 * sec, "pc")]
+            var allOK = true
+            for piece in pieces {
+                if case .failure = VZAITimeline.replace(in: &long, clipID: "one", mediaID: "cam", start: piece.start, length: piece.length,
+                                                        with: media(piece.id, VETimeUtil.seconds(piece.length)), fit: true, audio: .original, job: piece.id) { allOK = false }
+            }
+            check(allOK && long.tracks.main.map(\.mediaId) == ["pa", "pb", "pc", "other"] && long.duration == before, "three pieces of one clip each find their part, in any clip it has become")
+            check(long.tracks.main.prefix(3).compactMap { $0.aiSound?.range(for: $0.sourceRange).start } == [4 * sec, 10 * sec, 15 * sec], "…each with its own stretch of the original sound")
+            var twice = long
+            check(VZAITimeline.replace(in: &twice, clipID: "one", mediaID: "cam", start: 4 * sec, length: 6 * sec, with: result, fit: true, audio: .original, job: "again") == .failure(.otherVideo)
+                  && twice == long, "a stretch already replaced isn't replaced a second time over the result")
+            // new footage in place of a whole clip
+            var sw = base
+            guard case .success(let swapped) = VZAITimeline.swap(in: &sw, clipID: "two", result: result, audio: .generated, job: "J11") else { check(false, "swap"); throw NSError(domain: "t", code: 5) }
+            check(swapped == "two" && sw.tracks.main[1].mediaId == "ai1" && sw.duration == before - 6 * sec && sw.tracks.main[1].aiOriginal?.mediaId == "other", "new footage takes a clip's place, and remembers the clip")
+            check(VZAITimeline.revert(in: &sw, clipID: "two") && sw.tracks.main[1].mediaId == "other" && sw.duration == before, "…which Revert brings back")
+            // a frame left out at each end where the timeline already shows it
+            var tr = base
+            let joined = VZAITimeline.insert(in: &tr, result: result, at: 1, audio: .mute, job: "J12", trimStart: 33_333, trimEnd: 33_333)
+            check(tr.tracks.main.first { $0.id == joined }?.sourceRange == VERange(start: 33_333, duration: 6 * sec - 66_666), "a transition leaves out the frame it shares with each neighbour")
+        } catch { check(false, "the AI timeline checks ran to the end") }
+
         try? FileManager.default.removeItem(at: testContainer)
         print("\(passed) passed, \(failed) failed")
         if failed > 0 { exit(1) }

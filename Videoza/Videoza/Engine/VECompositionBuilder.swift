@@ -228,7 +228,9 @@ nonisolated enum VECompositionBuilder {
                             }
                             // Embedded audio (TL-11, "Mute original audio").
                             // (A clip playing backwards has no sound: the reversed copy is the picture only.)
+                            // (An AI result that carries the original's sound leaves its own out, unless the two are mixed.)
                             if !backwards, !options.muteAll, source.hasAudio, !clip.audioExtracted, !project.settings.muteOriginalAudio,
+                               clip.aiSound?.keepOwn ?? true,
                                let srcAudio = try? await asset.loadTracks(withMediaType: .audio).first {
                                 do {
                                     try aTrack.insertTimeRange(srcRange, of: srcAudio, at: start)
@@ -250,6 +252,47 @@ nonisolated enum VECompositionBuilder {
                                     mixParams.append(params)
                                 } catch {
                                     VELog.render.error("audio insert failed: \(error.localizedDescription)")
+                                }
+                            }
+                            // Videoza, AI Director: the original's sound under an AI picture (`VZAISound`) — the
+                            // stretch of the original video's sound that goes with this clip's stretch of the AI
+                            // video, on a track of its own, with the clip's own volume and fades.
+                            if let link = clip.aiSound, !backwards, !options.muteAll, !project.settings.muteOriginalAudio,
+                               let other = project.source(link.mediaId) {
+                                let otherURL = store.resolve(other.path, package: package)
+                                if fm.fileExists(atPath: otherURL.path),
+                                   let otherAsset = try? await VEAssetCache.shared.asset(for: otherURL),
+                                   let sound = try? await otherAsset.loadTracks(withMediaType: .audio).first,
+                                   let whole = try? await otherAsset.load(.duration),
+                                   let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                                    var wanted = link.range(for: clip.sourceRange)
+                                    let most = VETimeUtil.us(whole)
+                                    wanted.start = max(0, min(wanted.start, max(0, most - 1)))
+                                    wanted.duration = max(1, min(wanted.duration, most - wanted.start))
+                                    let range = CMTimeRange(start: VETimeUtil.cm(wanted.start), duration: VETimeUtil.cm(wanted.duration))
+                                    do {
+                                        try track.insertTimeRange(range, of: sound, at: start)
+                                        // (Made to last exactly as long as the picture: at the clip's speed, whatever that is.)
+                                        if abs(CMTimeGetSeconds(range.duration) - CMTimeGetSeconds(dur)) > 0.002 {
+                                            track.scaleTimeRange(CMTimeRange(start: start, duration: range.duration), toDuration: dur)
+                                        }
+                                        let params = AVMutableAudioMixInputParameters(track: track)
+                                        params.audioTimePitchAlgorithm = clip.speed.keepPitch ? .spectral : .varispeed
+                                        let vol = Float(clip.audioMuted ? 0 : clip.volume)
+                                        params.setVolume(vol, at: start)
+                                        if clip.fadeIn > 0 {
+                                            let fi = min(VETimeUtil.cm(clip.fadeIn), dur)
+                                            params.setVolumeRamp(fromStartVolume: 0, toEndVolume: vol, timeRange: CMTimeRange(start: start, duration: fi))
+                                        }
+                                        if clip.fadeOut > 0 {
+                                            let fo = min(VETimeUtil.cm(clip.fadeOut), dur)
+                                            params.setVolumeRamp(fromStartVolume: vol, toEndVolume: 0, timeRange: CMTimeRange(start: start + dur - fo, duration: fo))
+                                        }
+                                        mixParams.append(params)
+                                    } catch {
+                                        composition.removeTrack(track)
+                                        VELog.render.error("linked sound insert failed: \(error.localizedDescription)")
+                                    }
                                 }
                             }
                         } else {

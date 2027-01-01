@@ -17,9 +17,11 @@ trap 'rm -rf "$work"' EXIT
 sed -e 's/^import CoreMedia$//' -e 's/^import CoreGraphics$//' "$root/Videoza/Videoza/Engine/VEModel.swift" > "$work/VEModel.swift"
 sed -e 's/^import CoreGraphics$//' "$root/Videoza/Videoza/VZModel.swift" > "$work/VZModel.swift"
 cp "$root/Videoza/Videoza/VZNotes.swift" "$root/PhotoBrowser/VideozaLink.swift" "$here/Stubs.swift" "$here/Tests.swift" "$work/"
+# AI Director's marks on a clip and its timeline arithmetic (they need the model, so they are checked with it).
+cp "$root/Videoza/Videoza/AI/VZAICore.swift" "$root/Videoza/Videoza/AI/VZAITimeline.swift" "$work/"
 cd "$work"
 "$SWIFTC" -swift-version 5 -default-isolation MainActor \
     -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances \
     -enable-upcoming-feature MemberImportVisibility -parse-as-library \
-    Stubs.swift VEModel.swift VZModel.swift VZNotes.swift VideozaLink.swift Tests.swift -o modeltest
+    Stubs.swift VEModel.swift VZModel.swift VZNotes.swift VideozaLink.swift VZAICore.swift VZAITimeline.swift Tests.swift -o modeltest
 ./modeltest

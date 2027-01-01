@@ -28,6 +28,8 @@ struct VEEditorView: View {
     /// The clip's tool bar is showing its Retouch tools (one level down).
     @State private var retouchLevel = false
     @State private var showReorder = false
+    /// Videoza: AI Director, and how it was opened (on the selected clip, or for new footage).
+    @State private var aiStart: VZAIStart?
 
     private var doc: VEDocument { session.document }
     private var project: VEProject { session.project }
@@ -80,6 +82,11 @@ struct VEEditorView: View {
         .sheet(isPresented: $showExport) { VEExportSheet(session: session) { _ in showExport = false } }
         .sheet(isPresented: $showAudio) { VZAudioSheet(session: session) }
         .sheet(isPresented: $showReorder) { VZReorderSheet(session: session) }
+        .sheet(item: $aiStart) { start in VZAIDirectorSheet(session: session, start: start) }
+        // (A generation that finishes while the editor is open says so here; it is never put on the timeline by itself.)
+        .onChange(of: VZAIDirector.shared.notice) { _, said in
+            if let said { session.toast = said; VZAIDirector.shared.notice = nil }
+        }
         // (Also when the selected clip itself has gone — an undo — with its id left behind.)
         .onChange(of: session.selectedClip?.id) { _, id in if id == nil { retouchLevel = false } }
         .modifier(VZStickerSheets(session: session, sheet: $stickerSheet))
@@ -443,6 +450,8 @@ struct VEEditorView: View {
     private var topToolBar: some View {
         toolRow {
             toolButton("Add", "plus.square") { session.showImport = VEImportRequest(insertAtPlayhead: false) }
+            // AI Director with nothing selected: new footage, and the queue of what is being made.
+            toolButton("AI", "sparkles.tv", tint: VZTheme.accent2) { aiStart = .new }
             toolButton("Edit", "scissors") {
                 if let hit = project.mainClip(at: session.playback.currentTime) { session.selectedClipID = hit.clip.id }
                 else if let first = project.tracks.main.first { session.selectedClipID = first.id }
@@ -475,7 +484,8 @@ struct VEEditorView: View {
         let isStill = clip?.hasSpeed == false
         let hasSound: Bool = {
             guard let c = clip else { return false }
-            return !isStill && project.source(c.mediaId)?.hasAudio == true && !c.audioExtracted
+            // (An AI clip can carry the original's sound without having any of its own.)
+            return !isStill && ((project.source(c.mediaId)?.hasAudio == true && !c.audioExtracted) || c.aiSound != nil)
         }()
         return Group {
             if retouchLevel {
@@ -490,6 +500,14 @@ struct VEEditorView: View {
                 }
             } else {
                 toolRow(back: { session.selectedClipID = nil }) {
+                    // AI Director on this clip (a video; a clip playing backwards opens it for new footage only).
+                    if clip?.kind == .video, let id = clip?.id {
+                        toolButton("AI Director", "wand.and.stars", tint: VZTheme.accent2) { aiStart = .clip(id) }
+                    }
+                    // An AI clip that took the place of something: the way back to the original.
+                    if clip?.aiOriginal != nil {
+                        toolButton("Original", "arrow.uturn.backward.circle") { session.aiRevertSelected() }
+                    }
                     toolButton("Split", "scissors") { session.split() }.disabled(!session.canSplit)
                     if !isStill { toolButton("Speed", "gauge.with.needle") { tool = .speed } }
                     if hasSound { toolButton("Volume", "speaker.wave.2") { tool = .volume } }

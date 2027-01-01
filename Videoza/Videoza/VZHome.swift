@@ -362,6 +362,7 @@ struct VZSettingsView: View {
                 } header: { Text("Workspace") } footer: {
                     Text("When Videoza and Photo Browser use the same drive folder, videos sent over are edited where they are — nothing is copied — and a finished video is moved, not copied, into the folder you choose in Photo Browser. Otherwise the videos are copied across. The originals are never changed either way.")
                 }
+                VZAISettingsSection()
                 Section {
                     Toggle("Shape bodies and faces on the graphics chip", isOn: $fastWarp)
                         .onChange(of: fastWarp) { _, on in VZRetouchRender.fastWarp = on }

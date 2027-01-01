@@ -23,13 +23,18 @@
 	<!-- An export that iOS lets run on out of sight (VZBackgroundExport.swift): the identifiers it may ask
 	     for a continued-processing task under — one per export, hence the pattern — and the background mode
 	     the task scheduler wants. Where iOS doesn't offer this, the export pauses and resumes instead. -->
+	<!-- AI Director (Videoza/AI/VZAIDirector.swift): "…ai.refresh" is the background refresh in which a
+	     generation Astria is making is asked about while the app is away, and "fetch" the mode it needs. The
+	     uploads and downloads themselves need neither: they are iOS's own background transfers. -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).export.*</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).ai.refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>
+		<string>fetch</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
