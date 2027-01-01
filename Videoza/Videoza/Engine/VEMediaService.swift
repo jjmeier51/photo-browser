@@ -400,11 +400,21 @@ nonisolated final class VEMediaService: @unchecked Sendable {
     /// IMP-7: proxy when the source is heavier than 1080p30 or the drive is slow. HDR / 10-bit
     /// alone no longer forces one: a 1080p HLG clip plays natively, and the HDR project pipeline
     /// (CAN-7) previews it in HDR, which a proxy would lose.
+    /// Whether `s` should be played from a smaller stand-in in the preview. Videoza: **only when the drive
+    /// really can't deliver it** — the video's own megabytes a second against what the drive was measured to
+    /// give, with room to spare. (It used to be every video over 1080p or 30 frames a second, and every video at
+    /// all on a drive under 80 MB/s — which is any iPhone with a USB 2 port — so most footage was previewed
+    /// from a 720p copy. An iPhone's 4K video is about 12 MB/s; a USB 2 drive gives 40.)
     func needsProxy(_ s: VEMediaSource, throughputMBps: Double) -> Bool {
         guard s.kind == .video else { return false }
-        if max(s.width, s.height) > 1920 || s.fps > 31 { return true }
-        return throughputMBps < 80
+        let seconds = VETimeUtil.seconds(s.duration)
+        guard seconds > 0.5, s.identity.size > 0 else { return false }
+        let needs = Double(s.identity.size) / 1_000_000 / seconds
+        return needs * 3 > throughputMBps
     }
+
+    /// The name a stand-in made now is kept under — and so the test of one made before they were 1080p.
+    static func proxyName(for s: VEMediaSource) -> String { s.isHDR ? "\(s.id).mp4" : "\(s.id).1080.mp4" }
 
     // MARK: - Derived assets (IMP-7)
 
@@ -636,13 +646,14 @@ nonisolated final class VEMediaService: @unchecked Sendable {
         let key = "proxy:" + source.id
         guard begin(key) else { return nil }
         defer { end(key) }
-        let rel = "proxies/\(source.id).mp4"
-        let out = VEDriveLayout.proxies(package).appendingPathComponent("\(source.id).mp4")
+        let rel = "proxies/" + Self.proxyName(for: source)
+        let out = VEDriveLayout.proxies(package).appendingPathComponent(Self.proxyName(for: source))
         if FileManager.default.fileExists(atPath: out.path) { return rel }
         if let free = store.freeSpace(), free < 2 * 1024 * 1024 * 1024 { return nil }   // leave 2 GB headroom
         let url = store.resolve(source.path, package: package)
         let asset = AVURLAsset(url: url)
-        let preset = source.isHDR ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPreset1280x720
+        // (1080p: what the preview draws at. The 720p ones were visibly soft on an iPhone's screen.)
+        let preset = source.isHDR ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPreset1920x1080
         guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { return nil }
         let partial = VEDriveLayout.renders(package).appendingPathComponent("\(source.id).proxy.part.mp4")
         try? DriveWriter.createDirectory(at: VEDriveLayout.renders(package))

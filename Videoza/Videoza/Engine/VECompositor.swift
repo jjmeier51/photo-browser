@@ -188,7 +188,9 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
                                  // (A still is one picture however long it is shown: looked at once.)
                                  time: layer.trackID == kCMPersistentTrackID_Invalid && layer.loopDuration == 0 ? 0 : sourceTime(for: layer, at: time),
                                  shotTime: layer.trackID == kCMPersistentTrackID_Invalid && layer.loopDuration == 0 ? 0 : shotTime(for: layer, at: time),
-                                 fast: instruction.fast, hdr: instruction.hdr, rough: live?.dragging ?? false)
+                                 fast: instruction.fast, hdr: instruction.hdr, rough: live?.dragging ?? false,
+                                 // (The retouch is worked as large as the preview draws — see `VZFX.side`.)
+                                 shown: max(renderSize.width, renderSize.height), playing: live?.playing ?? false)
             }
             // Crop + straighten (TL-8).
             let cropRect = VELayerMath.cropRect(sourceSize: layer.sourceSize, crop: layer.crop)

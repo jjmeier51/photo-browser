@@ -53,6 +53,7 @@ import Combine
             Task { @MainActor [weak self] in
                 guard let self, let item = n.object as? AVPlayerItem, item === self.player.currentItem else { return }
                 self.isPlaying = false
+                VZLive.shared.setPlaying(false)
                 self.currentTime = max(0, self.duration - VETimeUtil.frame(self.frameRate))
             }
         }
@@ -193,13 +194,18 @@ import Combine
         if currentTime >= duration - 1 { currentTime = 0; player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) }
         restoreAudio()
         isPlaying = true
+        VZLive.shared.setPlaying(true)
         player.play()
     }
 
     func pause() {
+        let was = isPlaying
         isPlaying = false
+        VZLive.shared.setPlaying(false)
         player.pause()
         if let t = player.currentItem?.currentTime(), t.isNumeric { currentTime = VETimeUtil.us(t) }
+        // Videoza: the frame it stopped on was drawn for playing; held still, it is drawn again at full size.
+        if was { redraw() }
     }
 
     func togglePlay() { isPlaying ? pause() : play() }

@@ -9971,3 +9971,12 @@ app; nothing overwritten; spending safeguards. **The whole account is `docs/vide
   the Keychain and is typed once).
 
 Never run on an iPhone, and nothing was sent to Astria.
+
+### 15.7 Videoza: a soft preview and sliders under the home bar (Jan 1, 2027)
+
+Reported from the iPhone. **Low-quality preview**: a retouched clip was worked at 960 pixels and enlarged — it
+is now worked as large as the preview draws (`VZFX.side`), a little less while playing — and footage was being
+played from 720p stand-ins on any drive under 80 MB/s, which is now decided by what the video actually needs
+against what the drive gives (`needsProxy`), with 1080p stand-ins and the old ones dropped. **Sliders that
+couldn't be moved**: a tool panel's ✕ / ✓ row is now under its controls, not over them, and the editor defers
+iOS's bottom-edge gestures. Detail: `docs/videoza.md` §6f. Not run on an iPhone.

@@ -689,7 +689,25 @@ import AVFoundation
         scheduleProxiesIfNeeded(force: false)
     }
 
+    /// Videoza: stand-ins made before they were 1080p (720p, for standard-range video) are let go of, so the
+    /// preview stops playing from them; one is made again at 1080p only if the drive turns out to need it.
+    private func dropSmallProxies() {
+        let small = project.media.filter { s in
+            guard s.kind == .video, let p = s.derived.proxy else { return false }
+            return (p as NSString).lastPathComponent != VEMediaService.proxyName(for: s)
+        }
+        guard !small.isEmpty, !document.readOnly else { return }
+        let package = document.packageURL
+        let store = self.store
+        let files = small.compactMap { $0.derived.proxy }.map { store.resolve($0, package: package) }
+        let ids = Set(small.map(\.id))
+        document.updateMedia { m in for i in m.indices where ids.contains(m[i].id) { m[i].derived.proxy = nil } }
+        playback.forgetBuild()
+        Task.detached(priority: .utility) { for f in files { try? FileManager.default.removeItem(at: f) } }
+    }
+
     func scheduleProxiesIfNeeded(force: Bool) {
+        dropSmallProxies()
         guard settings.proxyPlayback != .never, !ProcessInfo.processInfo.isLowPowerModeEnabled || force else { return }
         let package = document.packageURL
         let store = self.store
@@ -698,7 +716,9 @@ import AVFoundation
             let mbps = VEMediaService.shared.throughput(sample: sample)
             await MainActor.run {
                 guard let self else { return }
-                if mbps < 80 && self.settings.proxyPlayback == .auto { self.useProxies = true }
+                // (Only when some video here needs more than this drive gives — see `needsProxy`.)
+                if self.settings.proxyPlayback == .auto,
+                   self.project.media.contains(where: { VEMediaService.shared.needsProxy($0, throughputMBps: mbps) }) { self.useProxies = true }
                 for s in self.project.media where s.kind == .video && s.derived.proxy == nil
                     && (force || self.settings.proxyPlayback == .always || VEMediaService.shared.needsProxy(s, throughputMBps: mbps)) {
                     self.enqueue("proxy:" + s.id) { [weak self] in

@@ -121,6 +121,11 @@ Guidance for AI assistants working in this repository.
 > `VZAIClient` and `VZAITimeline` are Foundation only and tested on Linux — `sh Videoza/tests/ai/run.sh` and the
 > model test — keep them so; **never test against Astria without the owner's say (it spends their balance).**
 > Not built: an overlay track / masked compositing, a Live Activity. Never run on an iPhone or against Astria.
+> **Two faults seen on the iPhone (`docs/videoza.md` §6f):** **(x)** the preview's retouch works at the size the
+> preview draws (`VZFX.side(… shown:)`) — never a fixed small size again — and a proxy is only for a drive that can't
+> deliver the video (`needsProxy`), at 1080p; **(y)** in a tool panel the ✕ / title / ✓ row is **under** the controls
+> (`VEToolSheet`) and the editor has `.defersSystemGestures(on: .bottom)`: nothing that is *dragged* goes in the
+> bottom row of the screen (iOS takes a drag there for "switch apps").
 
 ## What this is
 

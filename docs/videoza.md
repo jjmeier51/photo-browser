@@ -407,6 +407,34 @@ read. A clip with `reversed` set is then built from the copy, its range counted 
   the session never lets its range run past the end of the video.
 - Following (Remove ▸ Follow) is still not offered on a reversed clip.
 
+## 6f. Two faults seen on the iPhone (Jan 1, 2027): a soft preview, and sliders under the home bar
+
+**"The video in the player is low quality."** Two causes, both the preview's own economies:
+
+1. *A retouched clip was worked at 960 pixels and enlarged.* Any clip with a retouch, a background, makeup or
+   skin work on it goes through `VZRetouchRender`, which in the preview works on a smaller copy. That copy was
+   960 on its longer side whatever the screen — about 40 % of the pixels an iPhone shows it at. It now works **as
+   large as the preview draws** (`VZFX.side(… shown:)`, up to 1920; the compositor passes its render size):
+   1440 at most while playing, full size when paused (a pause redraws the frame), and still 960 / 600 when bodies
+   are shaped the slow way, off the chip.
+2. *Footage was played from 720p stand-ins.* A "proxy" was made for every video over 1080p or over 30 frames a
+   second, and used whenever the drive measured under 80 MB/s — which is every iPhone with a USB 2 port. An
+   iPhone's 4K video needs about 12 MB/s. `needsProxy` now compares what the video itself needs with what the
+   drive gave (with three times to spare); stand-ins are 1080p (`proxyName`), and the 720p ones already made are
+   let go of when the project opens (`dropSmallProxies`). The stall detector still switches to stand-ins if
+   playback really struggles, and says so.
+
+**"The sliders are too far down — the iPhone thinks I'm switching apps."** A tool panel had its ✕ / title / ✓
+row on top and its controls under it, so the lowest slider sat in the strip along the bottom edge where iOS
+takes a sideways drag for "switch apps". The row is now **under** the controls (`VEToolSheet`): only taps are
+down there. And the editor asks iOS to defer its bottom-edge gestures (`.defersSystemGestures(on: .bottom)`): the
+first drag there goes to the app, a second one goes home — which also protects the tool rows, which scroll
+sideways at the bottom.
+
+Rules from these: **a control that is dragged never goes in the bottom row of the editor** (taps only there);
+the preview's working size follows what is shown — don't put a fixed number back; a stand-in is for a drive that
+can't keep up, not for large footage.
+
 ## 6e. AI Director (Jan 1, 2027)
 
 Video generation and editing through the owner's Astria.ai account — **its own document:

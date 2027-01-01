@@ -69,6 +69,10 @@ struct VEEditorView: View {
             }
             }
             .background(Color.black.ignoresSafeArea())
+            // Videoza: the editor is worked right down to the bottom edge — the tool rows scroll sideways there and
+            // a panel's controls are dragged there — which is where iOS listens for "switch apps" and "go home".
+            // Asked to defer, iOS takes the first such drag for the app and shows its bar; a second one does it.
+            .defersSystemGestures(on: .bottom)
             // Videoza: its own top bar (below), not the navigation bar's. On iOS 26 the system puts each bar item
             // in a glass capsule of its own and gives a long title no room: Close, the project's name and Export
             // were drawn over one another.
@@ -625,7 +629,16 @@ struct VEToolSheet: View {
     @State private var started = false
 
     var body: some View {
-        VStack(spacing: 8) {
+        // Videoza: **the controls above, the ✕ / title / ✓ row below them.** The row used to be on top, which put
+        // the sliders at the very bottom of the screen — in the strip where iOS takes a sideways drag for
+        // "switch apps" and an upward one for "go home", so the lowest sliders couldn't be moved. Only taps are
+        // down there now (`VEEditorView` also asks iOS to make its bottom-edge gestures ask twice).
+        VStack(spacing: 10) {
+            // A panel is as tall as what it holds, up to a limit; past that it scrolls. (Remove's and Makeup's
+            // would otherwise take the room the picture needs — and Remove is worked on the picture.)
+            ScrollView(.vertical, showsIndicators: false) { content }
+                .frame(maxHeight: 232)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 VZRoundButton(symbol: "xmark", size: 34, label: "Cancel") { session.comparing = false; session.cancelTool(); onDismiss() }
                 Spacer()
@@ -653,13 +666,8 @@ struct VEToolSheet: View {
                 .accessibilityLabel("Done")
             }
             .padding(.horizontal, 16)
-            // A panel is as tall as what it holds, up to a limit; past that it scrolls. (Remove's and Makeup's
-            // would otherwise take the room the picture needs — and Remove is worked on the picture.)
-            ScrollView(.vertical, showsIndicators: false) { content }
-                .frame(maxHeight: 232)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 10)
+        .padding(.top, 12).padding(.bottom, 8)
         .frame(minHeight: 72)
         .onAppear {
             guard !started else { return }

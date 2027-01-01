@@ -28,20 +28,34 @@ import UIKit
 /// frame to frame so a shape doesn't shimmer. The preview works on a smaller copy (`side`); the export does
 /// every frame at full size.
 nonisolated enum VZFX {
-    /// The longer side the retouch works at in the preview.
+    /// The least the retouch works at in the preview (the longer side, in pixels), and all it works at when
+    /// bodies and faces are shaped the slow way (off the graphics chip).
     static let previewSide: CGFloat = 960
+    /// …and the most while the video is playing.
+    static let playingSide: CGFloat = 1440
 
-    /// …and while a control is being dragged with only the slow warp to draw it: smaller still, so the
-    /// picture keeps up with the finger. (Let go, and the frame is drawn again at `previewSide`.)
-    static func side(rough: Bool) -> CGFloat {
-        rough && !VZRetouchRender.warpsOnChip ? 600 : previewSide
+    /// The longer side a retouched frame is worked at in the preview. **As large as it is shown** (`shown`: the
+    /// longer side of what the preview is drawing, which follows the screen and the preview's zoom, up to
+    /// 1920) — a retouched clip used to be worked at 960 whatever the screen, and then enlarged to fit it: on an
+    /// iPhone's screen that is a soft, low-quality picture, which is how every clip with a retouch, a
+    /// background or makeup on it looked. Three cases stay smaller, each for speed: playing (`playingSide`);
+    /// shaping the slow way (`previewSide`); and a control being dragged with only the slow warp to draw it
+    /// (600 — let go, and the frame is drawn again properly).
+    static func side(rough: Bool, shown: CGFloat = 0, playing: Bool = false, shapes: Bool = false) -> CGFloat {
+        let slow = shapes && !VZRetouchRender.warpsOnChip
+        if rough && slow { return 600 }
+        if slow { return previewSide }
+        let wanted = max(previewSide, min(1920, shown))
+        return playing ? min(wanted, playingSide) : wanted
     }
 
     /// Stage 1 (see above). `image` is the oriented frame with its origin at (0,0).
     /// `time` runs forwards as the clip plays (it is what the looks of consecutive frames are leaned on);
     /// `shotTime` is the frame's time in the video as shot, which differs for a clip playing backwards.
+    /// `shown`: the longer side the preview is drawing at (0: not known), and `playing`: whether it is playing
+    /// — what the preview's working size is decided by (`side`).
     static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, shotTime: VETime? = nil, fast: Bool, hdr: Bool,
-                      rough: Bool = false) -> CIImage {
+                      rough: Bool = false, shown: CGFloat = 0, playing: Bool = false) -> CIImage {
         var img = image
         // Things painted out go first, on the frame as it was shot: their places are fractions of that frame
         // (and of the frames a followed region was tracked through).
@@ -51,7 +65,8 @@ nonisolated enum VZFX {
             // What is found in a frame is found in the frame as the lens correction left it, so the looks kept
             // for a clip are kept per correction: changing it must not leave faces where they used to be.
             let looked = fx.lens.isOff ? key : "\(key)|\(fx.lens.amount)|\(fx.lens.zoom)"
-            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, frame: shotTime ?? time, fast: fast, hdr: hdr, rough: rough)
+            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, frame: shotTime ?? time, fast: fast, hdr: hdr, rough: rough,
+                                        shown: shown, playing: playing)
         }
         if !fx.warps.isEmpty { img = VZWarpRender.apply(fx.warps, to: img) }
         // The camera's angle last: it turns the finished picture, retouch and all.
@@ -512,12 +527,13 @@ nonisolated enum VZRetouchRender {
     static var warpsOnChip: Bool { fastWarp && VZKernels.meshWorks }
 
     static func apply(_ fx: VZClipFX, to image: CIImage, key: String, time: VETime, frame: VETime? = nil, fast: Bool, hdr: Bool,
-                      rough: Bool = false) -> CIImage {
+                      rough: Bool = false, shown: CGFloat = 0, playing: Bool = false) -> CIImage {
         let full = image.extent
         guard !full.isInfinite, !full.isNull, full.width >= 16, full.height >= 16 else { return image }
 
         // The preview works on a smaller copy; everything below is in that copy's pixels.
-        let k = fast ? min(1, VZFX.side(rough: rough && !fx.shape.isZero) / max(full.width, full.height)) : 1
+        let side = VZFX.side(rough: rough, shown: shown, playing: playing, shapes: !fx.shape.isZero)
+        let k = fast ? min(1, side / max(full.width, full.height)) : 1
         var img = k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: true) : image
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         let e = CGRect(x: 0, y: 0, width: img.extent.width.rounded(.down), height: img.extent.height.rounded(.down))

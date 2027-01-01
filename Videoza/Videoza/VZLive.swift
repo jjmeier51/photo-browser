@@ -22,16 +22,20 @@ nonisolated final class VZLive: @unchecked Sendable {
         var overlays: [VZOverlayLayer]
         /// A control is being dragged: the retouch may work smaller still, to keep up with the finger.
         var dragging: Bool
+        /// The video is playing (`VEPlayback`): a retouched frame may be worked a little smaller than when it
+        /// is held still to be looked at.
+        var playing = false
     }
 
     private let lock = NSLock()
     private var current: Snapshot?
     private var dragging = false
+    private var playing = false
     private var drawn = 0
 
     /// The editor's document as it stands (main actor).
     func publish(looks: [String: VZLiveLook], overlays: [VZOverlayLayer]) {
-        lock.lock(); current = Snapshot(looks: looks, overlays: overlays, dragging: dragging); lock.unlock()
+        lock.lock(); current = Snapshot(looks: looks, overlays: overlays, dragging: dragging, playing: playing); lock.unlock()
     }
 
     /// A slider has been taken hold of / let go (`VZSlider`).
@@ -39,8 +43,13 @@ nonisolated final class VZLive: @unchecked Sendable {
         lock.lock(); dragging = on; current?.dragging = on; lock.unlock()
     }
 
+    /// Playback has started / stopped (`VEPlayback.play` / `pause`).
+    func setPlaying(_ on: Bool) {
+        lock.lock(); playing = on; current?.playing = on; lock.unlock()
+    }
+
     /// The editor has closed.
-    func clear() { lock.lock(); current = nil; dragging = false; lock.unlock() }
+    func clear() { lock.lock(); current = nil; dragging = false; playing = false; lock.unlock() }
 
     /// For the render queue.
     func snapshot() -> Snapshot? { lock.lock(); defer { lock.unlock() }; return current }
