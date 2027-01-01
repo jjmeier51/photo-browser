@@ -55,8 +55,7 @@ extension VEEditorSession {
     private func eraseCenterNow(_ r: VZEraseRegion) -> (x: Double, y: Double) {
         guard let c = selectedClip, let i = project.mainIndex(of: c.id) else { return (r.x, r.y) }
         let start = project.mainStarts()[i]
-        let offset = max(0, playback.currentTime - start)
-        return r.center(at: c.sourceRange.start + VETime(Double(offset) * c.rate))
+        return r.center(at: c.sourceTime(atOffset: max(0, playback.currentTime - start)))
     }
 
     /// The preview's selection frame, laid over the region being placed — so it is moved and sized with the

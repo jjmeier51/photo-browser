@@ -94,6 +94,16 @@ Guidance for AI assistants working in this repository.
 > app is left, carries on **with the chip**, else **on the processor** (`VZRenderMode`; never a retouched project),
 > else **holds** — **no export frame may be drawn on the chip in the background without its grant**; **(n)** in
 > the editor glass is only over the video (clear, dark layer beneath) — its own rows' buttons are solid.
+> **Jan 1, 2027 (fourth round) (`docs/videoza.md` §6d):** **(o)** a person's outline is **made grey where it is
+> made** (`personMask`: Vision's one-channel mask is red-only to Core Image) and, for the background tools, drawn in
+> by `VZRetouchRender.edged`; the background is blurred *without the people in it* (`backdrop`); the blur's radius is
+> `VZBackdrop.blurSigma` only — never change what `blurCurve` 1 or 2 means (saved clips keep their look), a new scale
+> is a new number; **(p)** Videoza finds bodies with `VZBodyFinder` (the same person kept to, a closer second look,
+> lost joints carried ≤ `mostCarried` frames, per-joint steadying) — Photo Browser's `BodyPose.detect` is left as it
+> is; **(q)** a clip plays backwards only from its **reversed copy** (`VZReverser` → `media/derived/<id>.reversed.mp4`,
+> picture only, the original only read): a timeline time becomes a video time through `VEClip.sourceTime(atOffset:)` /
+> the compositor's `shotTime`, never `sourceRange.start + offset`; a missing copy is made again on opening
+> (`remakeReversedCopies`) and **an export refuses rather than write the clip forwards**.
 
 ## What this is
 

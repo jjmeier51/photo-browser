@@ -9922,3 +9922,26 @@ Asked for: the ideas in `docs/videoza-design-research.md` committed, and exports
 
 What cannot be promised: iOS may pause a background export when the iPhone is short of resources, and a
 force-quit ends it. **Not run on an iPhone** — including whether the build signs with the new entitlement.
+
+### 15.5 Videoza: a blur that can be barely there, a better outline and body, and Reverse (Jan 1, 2027, fourth round)
+
+Asked for: more granularity in the background blur ("just barely blurred"), better body recognition, and the
+ability to reverse clips. Detail: `docs/videoza.md` §6d.
+
+- **Blur.** A new scale for the slider — a curve with no floor (`VZBackdrop.blurSigma`, `blurCurve` 2) — and five
+  named steps, Barely to Most. Clips blurred before keep their old scale, and so their look, until touched.
+- **The outline of people.** It is made grey where it is made (Vision's one-channel outline is read by Core Image
+  as red only, which the blend and the mask arithmetic may take for a fraction of itself — quite possibly why
+  people were blurred with their background); its edge is enlarged smoothly and drawn in for the background
+  tools; the background is blurred without the people in it, so no ghost of them is smeared round their edge;
+  Settings ▸ Background ▸ Finer outline of people in exports for Vision's most careful outline (slow, off).
+- **The body** (`VZBodyFinder`): the same person kept to from frame to frame when there are several; a closer
+  second look at a person who is small in the frame; a joint that drops out carried over for a few frames; each
+  joint steadied by how far it moved. Photo Browser's own finder is untouched.
+- **Reverse**: tool bar ▸ Reverse. A reversed copy of the video is written once into the project (picture only —
+  a reversed clip is silent), and the clip plays from it; trim, split, freeze frame and a followed Remove region
+  know which way the clip runs; a project that has lost the copy makes it again on opening, and an export waits
+  for it rather than write the clip forwards.
+
+Run here: the model test (**184 checks**, with the blur's scale and a reversed clip's arithmetic) and the
+hand-over test (51); every Swift file parses. **None of it has been run on an iPhone.**

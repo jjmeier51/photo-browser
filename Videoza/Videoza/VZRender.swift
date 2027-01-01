@@ -38,11 +38,14 @@ nonisolated enum VZFX {
     }
 
     /// Stage 1 (see above). `image` is the oriented frame with its origin at (0,0).
-    static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool, rough: Bool = false) -> CIImage {
+    /// `time` runs forwards as the clip plays (it is what the looks of consecutive frames are leaned on);
+    /// `shotTime` is the frame's time in the video as shot, which differs for a clip playing backwards.
+    static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, shotTime: VETime? = nil, fast: Bool, hdr: Bool,
+                      rough: Bool = false) -> CIImage {
         var img = image
         // Things painted out go first, on the frame as it was shot: their places are fractions of that frame
         // (and of the frames a followed region was tracked through).
-        if !fx.erase.isEmpty { img = VZEraseRender.apply(fx.erase, to: img, time: time) }
+        if !fx.erase.isEmpty { img = VZEraseRender.apply(fx.erase, to: img, time: shotTime ?? time) }
         if !fx.lens.isOff { img = VZLensRender.apply(fx.lens, to: img) }
         if fx.needsAnalysis {
             // What is found in a frame is found in the frame as the lens correction left it, so the looks kept
@@ -282,6 +285,8 @@ nonisolated struct VZLook: @unchecked Sendable {
     /// nothing, the last one found is kept for a moment (`VZAnalyzer.hold`) — these say how old it is.
     var faceSeen: VETime?
     var bodySeen: VETime?
+    /// Joint by joint, for how many frames running it has been carried over from earlier frames (`VZBodyFinder`).
+    var bodyCarried: [Int] = []
 }
 
 /// Finds the face, the body and the person's outline in frames, on the device (Vision), and remembers them.
@@ -325,7 +330,7 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
 
     /// The frame drawn once, small, into a buffer of its own. The three lookers used to be handed the frame's
     /// whole recipe — decode, turn, lens correction, shrink — and each drew it again for itself.
-    private static func drawn(_ image: CIImage) -> CVPixelBuffer? {
+    static func drawn(_ image: CIImage) -> CVPixelBuffer? {
         let e = image.extent
         let w = Int(e.width.rounded(.down)), h = Int(e.height.rounded(.down))
         guard w >= 16, h >= 16 else { return nil }
@@ -341,9 +346,10 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
     }
 
     /// `image`: the frame (any size, origin at 0,0). `key`: the clip. `time`: the frame's time in its source.
-    func look(at image: CIImage, key: String, time: VETime, face: Bool, body: Bool, person: Bool) -> VZLook {
+    /// `fine`: the person's outline at Vision's best (`fineOutline`; several times slower — exports only).
+    func look(at image: CIImage, key: String, time: VETime, face: Bool, body: Bool, person: Bool, fine: Bool = false) -> VZLook {
         let bucket = time / 20_000                      // 1/50 s: one entry per frame at any usual rate
-        let id = "\(key)|\(bucket)|\(face ? 1 : 0)\(body ? 1 : 0)\(person ? 1 : 0)"
+        let id = "\(key)|\(bucket)|\(face ? 1 : 0)\(body ? 1 : 0)\(person ? 1 : 0)\(fine ? 1 : 0)"
         lock.lock()
         if let hit = kept[id] { lock.unlock(); return hit }
         let before = last[key]
@@ -351,27 +357,40 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
 
         // Vision scales its input anyway; a small copy keeps the hand-over cheap.
         let e = image.extent
-        let k = min(1, 720 / max(e.width, e.height, 1))
+        // (The outline is drawn at up to 960 × 540 by the usual looker and far larger by the fine one, so it is
+        // given more to look at than the face and body lookers need.)
+        let k = min(1, (person ? (fine ? 1600 : 960) : 720) / max(e.width, e.height, 1))
         let shrunk = k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k)) : image
         let buffer = Self.drawn(shrunk)
         let small = buffer.map { CIImage(cvPixelBuffer: $0) } ?? shrunk
         var found = VZLook()
         found.askedFace = face; found.askedBody = body
-        if body { found.body = BodyPose.detect(in: small) }
+        if body {
+            // Videoza's own finder: the right person, looked at again close up, with joints it lost carried over.
+            let near = before.flatMap { time > $0.0 && time - $0.0 < Self.hold ? $0.1 : nil }
+            if let got = VZBodyFinder.find(in: small, whole: image, before: near?.body, carried: near?.bodyCarried ?? []) {
+                found.body = got.marks
+                found.bodyCarried = got.carried
+            }
+        }
         if face { found.face = FaceDetect.detect(in: small) }
-        if person { found.person = personMask(small, buffer: buffer, key: key, time: time) }
+        if person { found.person = personMask(small, buffer: buffer, key: key, time: time, fine: fine) }
 
         if found.body != nil { found.bodySeen = time }
         if found.face != nil { found.faceSeen = time }
         // Frames that follow one another: lean on the one before, so landmarks don't jump about.
         if let (t0, prev) = before, time > t0, time - t0 < 250_000 {
+            let freshBody = found.body
             // A frame in which the face or the body is missed — a turn of the head, a blur, an arm across —
             // keeps the last one found, for up to `hold`. Without this the shaping snapped off for that one
             // frame and back on the next: the flicker that made a retouch look worst.
             if body, found.body == nil, let seen = prev.bodySeen, time - seen <= Self.hold {
-                found.body = prev.body; found.bodySeen = seen
+                found.body = prev.body; found.bodySeen = seen; found.bodyCarried = prev.bodyCarried
             } else {
-                found.body = Self.mix(prev.body, found.body, 0.55)
+                // Steadied joint by joint: one that has barely moved leans on where it was (which is what
+                // stops a still body from trembling), one that has really moved is followed at once (so a
+                // fast arm or leg isn't left behind, as an even blend left it).
+                found.body = VZBodyFinder.steadied(freshBody, on: prev.body)
             }
             if face, found.face == nil, let seen = prev.faceSeen, time - seen <= Self.faceHold {
                 found.face = prev.face; found.faceSeen = seen
@@ -389,15 +408,15 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
         return found
     }
 
-    private func personMask(_ image: CIImage, buffer: CVPixelBuffer?, key: String, time: VETime) -> CIImage? {
+    private func personMask(_ image: CIImage, buffer: CVPixelBuffer?, key: String, time: VETime, fine: Bool) -> CIImage? {
         visionLock.lock(); defer { visionLock.unlock() }
         let follows = personAt.map { $0.key == key && time > $0.time && time - $0.time < 250_000 } ?? false
         let request: VNGeneratePersonSegmentationRequest
-        if follows, let kept = personRequest {
+        if follows, let kept = personRequest, (kept.qualityLevel == .accurate) == fine {
             request = kept
         } else {
             request = VNGeneratePersonSegmentationRequest()
-            request.qualityLevel = .balanced
+            request.qualityLevel = fine ? .accurate : .balanced
             request.outputPixelFormat = kCVPixelFormatType_OneComponent8
             personRequest = request
         }
@@ -408,7 +427,13 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
             personRequest = nil
             return nil
         }
-        return CIImage(cvPixelBuffer: mask)
+        // **Made grey.** The outline comes as a one-channel picture, which Core Image reads as *red only*
+        // (green and blue nothing). The things it is then used by — "blend with mask", multiplying with
+        // other masks, the warp — are written for a grey one; given red alone, a mask can count for a
+        // fraction of what it says or for nothing, and people are then left in with their background:
+        // blurred with it, filtered with it. (Apple's own example uses the red-mask blend for this reason.)
+        // The largest of the three channels is the outline whichever way it was read.
+        return CIImage(cvPixelBuffer: mask).applyingFilter("CIMaximumComponent")
     }
 
     // MARK: Smoothing
@@ -474,6 +499,10 @@ nonisolated enum VZRetouchRender {
     /// editor's own Core Graphics warp. On unless the person turns it off in Settings — and even then only
     /// used once the kernel has passed its trial (`VZKernels.meshWorks`).
     nonisolated(unsafe) static var fastWarp = (UserDefaults.standard.object(forKey: "videoza.fastWarp") as? Bool) ?? true
+    /// Settings ▸ Retouch ▸ Finer outline of people in exports: Vision's most careful outline (hair, fingers,
+    /// the gap between an arm and the body) in place of its usual one. Several times slower a frame, so it is
+    /// for exports only — the preview keeps the usual one — and off unless asked for.
+    nonisolated(unsafe) static var fineOutline = UserDefaults.standard.bool(forKey: "videoza.fineOutline")
     static var warpsOnChip: Bool { fastWarp && VZKernels.meshWorks }
 
     static func apply(_ fx: VZClipFX, to image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool, rough: Bool = false) -> CIImage {
@@ -488,10 +517,11 @@ nonisolated enum VZRetouchRender {
         img = img.cropped(to: e)
 
         let look = VZAnalyzer.shared.look(at: img, key: key, time: time,
-                                          face: fx.needsFace, body: fx.needsBody, person: fx.needsPerson || !fx.shape.isZero)
+                                          face: fx.needsFace, body: fx.needsBody, person: fx.needsPerson || !fx.shape.isZero,
+                                          fine: !fast && fineOutline && !fx.backdrop.isOff)
         let person = look.person.map { stretch($0, over: e) }
 
-        if !fx.backdrop.isOff, let person { img = backdrop(fx.backdrop, image: img, person: person) }
+        if !fx.backdrop.isOff, let raw = look.person { img = backdrop(fx.backdrop, image: img, person: edged(raw, over: e)) }
         if !fx.skin.isZero { img = skin(fx.skin, image: img, look: look, person: person) }
         if !fx.makeup.isZero, let face = look.face {
             // Foundation goes under the colour; contour, highlighter, gloss and the eyes over it.
@@ -531,8 +561,41 @@ nonisolated enum VZRetouchRender {
             let look = VEFilter(id: b.filter, intensity: max(0, min(1, b.filterAmount)))
             behind = (look.isActive ? VEFilterCatalog.apply(look, to: image) : image).cropped(to: e)
         } else {
-            let radius = 2 + b.blur * 0.045 * Double(max(e.width, e.height))
-            behind = image.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: e)
+            let radius = b.blurSigma(side: Double(max(e.width, e.height)))
+            if radius < 0.05 {
+                behind = image
+            } else {
+                // The background blurred **without the people in it**. Blurring the whole frame and laying
+                // the people back over it smears their colours outward — a ghost of each person round their
+                // edge, plainer the stronger the blur. So the people are cut out first (made clear), what is
+                // left is blurred, and each pixel is then made solid again: Core Image blurs colour and
+                // coverage together, and the colour matrix divides the one by the other as it sets coverage
+                // to 1 — which is the blur of the background alone. Under that, the plain blur, for the
+                // places so deep inside a person that no background reaches them (they are covered anyway).
+                let plain = image.clampedToExtent().applyingGaussianBlur(sigma: radius).cropped(to: e)
+                let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: e)
+                let alone = clear.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: image, kCIInputMaskImageKey: person,
+                ]).cropped(to: e)
+                let soft = alone.clampedToExtent().applyingGaussianBlur(sigma: radius)
+                let solid = soft
+                    .applyingFilter("CIColorMatrix", parameters: [
+                        "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                    ]).cropped(to: e)
+                // (Only where enough background reached the pixel for the division to mean something.)
+                let reached = soft
+                    .applyingFilter("CIColorMatrix", parameters: [
+                        "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 12), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 12),
+                        "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 12), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                        "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                    ])
+                    .applyingFilter("CIColorClamp", parameters: [
+                        "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 1), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+                    ]).cropped(to: e)
+                behind = solid.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: plain, kCIInputMaskImageKey: reached,
+                ]).cropped(to: e)
+            }
         }
         return image.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: behind, kCIInputMaskImageKey: person,
@@ -766,6 +829,36 @@ nonisolated enum VZRetouchRender {
     }
 
     // MARK: Masks
+
+    /// The person's outline for a **cut-out** (the background tools), laid over `e`: enlarged smoothly — the
+    /// outline comes far smaller than the frame, and a plain enlargement left its edge in visible steps —
+    /// and its edge **drawn in**. Vision's outline fades from person to background over a band several pixels
+    /// of the *small* outline wide; stretched over a 4K frame that band was a soft fringe of unblurred
+    /// background round everyone. The middle of the fade is kept where it is and the fade made about twice as
+    /// quick, so the edge is where Vision put it and half as wide.
+    static func edged(_ mask: CIImage, over e: CGRect) -> CIImage {
+        let m = mask.extent
+        guard m.width > 0, m.height > 0 else { return mask }
+        let k = e.height / m.height
+        var big = mask.transformed(by: CGAffineTransform(translationX: -m.minX, y: -m.minY))
+        if k > 1.05 {
+            // (A smooth enlargement — no ringing, which would put light and dark lines along the edge.)
+            big = big.clampedToExtent().applyingFilter("CIBicubicScaleTransform", parameters: [
+                kCIInputScaleKey: k, kCIInputAspectRatioKey: (e.width / m.width) / k, "inputB": 1.0, "inputC": 0.0,
+            ])
+        } else {
+            big = big.transformed(by: CGAffineTransform(scaleX: e.width / m.width, y: k))
+        }
+        big = big.transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY)).cropped(to: e)
+        let gain: CGFloat = 1.9
+        let bias = 0.5 - 0.5 * gain
+        return big.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: gain, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: gain, w: 0), "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0),
+        ]).applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 1), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+        ]).cropped(to: e)
+    }
 
     /// `mask` (any size) laid over `e`.
     static func stretch(_ mask: CIImage, over e: CGRect) -> CIImage {

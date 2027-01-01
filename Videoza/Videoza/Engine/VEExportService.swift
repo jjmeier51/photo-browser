@@ -108,6 +108,13 @@ nonisolated enum VEExportPreflight {
             return !FileManager.default.fileExists(atPath: store.resolve(s.path, package: package).path)
         }
         if !missing.isEmpty { r.blockers.append(.missingMedia(missing.map(\.id))) }
+        // Videoza: a clip that plays backwards is exported from its reversed copy — without it the clip
+        // would come out playing forwards, so the export waits for it instead.
+        let unreversed = project.reversedSources.filter { id in
+            guard let made = project.source(id)?.derived.reversed else { return true }
+            return !FileManager.default.fileExists(atPath: store.resolve(made, package: package).path)
+        }
+        if !unreversed.isEmpty { r.blockers.append(.exportFailed(VZReverser.waitingMessage)) }
         if let free = store.freeSpace() {
             r.freeBytes = free
             let needed = Int64(Double(r.estimatedBytes) * 1.5)
@@ -574,6 +581,7 @@ nonisolated enum VEExportService {
         }
         built.videoComposition.renderSize = exportCanvas.size
         if !built.missingClipIDs.isEmpty { return .failure(.missingMedia(built.missingClipIDs)) }
+        if !built.unreversedClipIDs.isEmpty { return .failure(.exportFailed(VZReverser.waitingMessage)) }
 
         // What the file says about itself: the sources' metadata with the oldest capture date.
         let metadata = await VEExportMetadata.collect(project: project, package: package, store: store)

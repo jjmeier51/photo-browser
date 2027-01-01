@@ -181,9 +181,13 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
             img = img.transformed(by: CGAffineTransform(translationX: -img.extent.origin.x, y: -img.extent.origin.y))
             // Videoza: lens correction, retouch and contort, on the whole frame before it is cropped.
             if let fx = layer.fx {
-                img = VZFX.shape(fx, image: img.cropped(to: CGRect(origin: .zero, size: layer.sourceSize)), key: layer.clipID,
+                img = VZFX.shape(fx, image: img.cropped(to: CGRect(origin: .zero, size: layer.sourceSize)),
+                                 // (What was found in a clip's frames is remembered by its id and the time: a
+                                 // clip turned round shows other frames at the same times.)
+                                 key: layer.reversed ? layer.clipID + "<" : layer.clipID,
                                  // (A still is one picture however long it is shown: looked at once.)
                                  time: layer.trackID == kCMPersistentTrackID_Invalid && layer.loopDuration == 0 ? 0 : sourceTime(for: layer, at: time),
+                                 shotTime: layer.trackID == kCMPersistentTrackID_Invalid && layer.loopDuration == 0 ? 0 : shotTime(for: layer, at: time),
                                  fast: instruction.fast, hdr: instruction.hdr, rough: live?.dragging ?? false)
             }
             // Crop + straighten (TL-8).
@@ -225,6 +229,16 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         result = VZOverlayRender.draw(live?.overlays ?? instruction.overlays, at: time, canvas: canvas, scale: scale, bounds: bounds,
                                       lift: lift, over: result)
         return result.cropped(to: bounds)
+    }
+
+    /// The time in the clip's own video — as it was shot — of the frame shown at `t`: the same as
+    /// `sourceTime` for a clip playing forwards, and counted back from the end of its stretch for one playing
+    /// backwards. (What was marked on the video by its own time — a followed region — is looked up by this.)
+    static func shotTime(for layer: VELayerSpec, at t: CMTime) -> VETime {
+        guard layer.reversed else { return sourceTime(for: layer, at: t) }
+        let offset = max(0, VETimeUtil.us(t - layer.compositionStart))
+        let length = VETime(Double(VETimeUtil.us(layer.compositionDuration)) * layer.rate)
+        return max(layer.sourceStart, layer.sourceStart + length - VETime(Double(offset) * layer.rate))
     }
 
     /// Source time for a still/GIF layer at composition time `t` (GIFs loop at their natural length).

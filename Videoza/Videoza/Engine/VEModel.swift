@@ -530,7 +530,9 @@ nonisolated struct VEClip: Codable, Equatable, Sendable, Identifiable {
     /// Source time for a timeline offset inside the clip (constant speed; reverse handled by the builder).
     func sourceTime(atOffset offset: VETime) -> VETime {
         let o = max(0, min(timelineDuration, offset))
-        return sourceRange.start + (hasSpeed ? VETime((Double(o) * rate).rounded()) : o)
+        let along = hasSpeed ? VETime((Double(o) * rate).rounded()) : o
+        // Videoza: a clip playing backwards shows its range from the far end.
+        return reversed ? max(sourceRange.start, sourceRange.end - along) : sourceRange.start + along
     }
 }
 

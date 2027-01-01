@@ -349,6 +349,7 @@ struct VZSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     private let workspace = VZWorkspace.shared
     @AppStorage("videoza.fastWarp") private var fastWarp = true
+    @AppStorage("videoza.fineOutline") private var fineOutline = false
     @AppStorage(VZHDR.settingKey) private var hdrOverlays = "match"
 
     var body: some View {
@@ -367,6 +368,12 @@ struct VZSettingsView: View {
                     LabeledContent("In use", value: VZRetouchRender.warpsOnChip ? "Graphics chip" : "Photo editor's method")
                 } header: { Text("Retouch") } footer: {
                     Text("Many times faster in the preview and the export, and what lets a slider be followed as it moves. It is tried on a test picture first and only used if it moves it correctly; otherwise — or with this off — the photo editor's own, slower method is used. Turn it off if a shaped body or face ever looks wrong.")
+                }
+                Section {
+                    Toggle("Finer outline of people in exports", isOn: $fineOutline)
+                        .onChange(of: fineOutline) { _, on in VZRetouchRender.fineOutline = on }
+                } header: { Text("Background") } footer: {
+                    Text("For a clip with a blurred, coloured or filtered background: the export cuts people out with the most careful outline the iPhone can make — hair, fingers, the gap between an arm and the body. Each frame takes several times longer, so such an export can take many times as long, and the time shown before exporting doesn't allow for it. The preview always uses the quicker outline.")
                 }
                 Section {
                     LabeledContent("With Videoza out of sight", value: {

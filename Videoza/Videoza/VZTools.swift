@@ -563,7 +563,18 @@ struct VZBackdropPanel: View {
                 }
                 VZSlider(value: backdrop.filterAmount, range: 0...1) { v in set { $0.filterAmount = v } }.padding(.horizontal, 16)
             } else if backdrop.kind == "blur" {
-                VZSlider(value: backdrop.blur, range: 0.05...1) { v in set { $0.blur = v } }.padding(.horizontal, 16)
+                // Named steps, and a slider whose low end is only just out of focus (the fine scale).
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(VZBackdrop.blurSteps, id: \.name) { step in
+                            VZChip(title: step.name, on: backdrop.blurCurve >= 2 && abs(backdrop.blur - step.blur) < 0.005) {
+                                set { $0.blur = step.blur; $0.blurCurve = 2 }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                VZSlider(value: backdrop.blur, range: 0.01...1) { v in set { $0.blur = v; $0.blurCurve = 2 } }.padding(.horizontal, 16)
             } else if backdrop.kind == "color" {
                 HStack(spacing: 10) {
                     ForEach([VZColor(0, 0.7, 0.25), VZColor(0.1, 0.3, 0.95), VZColor(1, 1, 1), VZColor(0, 0, 0), VZColor(0.98, 0.3, 0.62)], id: \.self) { c in

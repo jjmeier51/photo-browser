@@ -110,6 +110,21 @@ struct VEEditorView: View {
         .overlay(alignment: .bottom) { toastView }
         .overlay { importOverlay }
         .overlay {
+            // A clip's reversed copy being made (once per video: it is kept with the project).
+            if let p = session.reverseProgress {
+                // (Nothing else is to be touched meanwhile: the step it ends in is an edit of its own.)
+                Color.black.opacity(0.45).ignoresSafeArea().contentShape(Rectangle()).onTapGesture { }
+                VStack(spacing: 10) {
+                    ProgressView(value: p).tint(VZTheme.accent)
+                    Text("Reversing… \(Int(p * 100))%").font(.footnote.monospacedDigit())
+                    Text("Done once for this video; after that it turns round at once.").font(.caption2).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Cancel") { session.cancelReverse() }.font(.footnote.weight(.semibold))
+                }
+                .padding(16).frame(width: 270).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .overlay {
             // Saving and drawing the cover can take a moment on a drive: say so (a greyed Close looked like a hang).
             if closing {
                 VStack(spacing: 10) {
@@ -489,6 +504,10 @@ struct VEEditorView: View {
                     toolButton("Lens", "camera.aperture") { tool = .vz(.lens) }
                     toolButton("Opacity", "circle.lefthalf.filled") { tool = .opacity }
                     toolButton("Canvas", "rectangle.on.rectangle") { tool = .canvas }
+                    if !isStill {
+                        toolButton(session.selectedPlaysBackwards ? "Forwards" : "Reverse",
+                                   session.selectedPlaysBackwards ? "forward.fill" : "backward.fill") { session.toggleReverse() }
+                    }
                     if !isStill { toolButton("Freeze", "snowflake") { session.freezeFrame() } }
                     toolButton("Copy", "plus.square.on.square") { session.duplicateSelected() }
                     toolButton("Reorder", "arrow.up.arrow.down") { showReorder = true }

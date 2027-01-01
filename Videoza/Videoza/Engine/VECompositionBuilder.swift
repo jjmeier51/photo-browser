@@ -76,6 +76,8 @@ nonisolated struct VEBuiltComposition: @unchecked Sendable {
     let duration: CMTime
     let usesProxy: Bool
     let missingClipIDs: [String]
+    /// Videoza: clips set to play backwards whose reversed copy isn't there — they were built playing forwards.
+    var unreversedClipIDs: [String] = []
     /// BT.2020 / HLG working space (CAN-7); false = BT.709 SDR.
     let isHDR: Bool
 
@@ -138,6 +140,7 @@ nonisolated enum VECompositionBuilder {
         var mixParams: [AVMutableAudioMixInputParameters] = []
         var instructions: [VEInstruction] = []
         var missing: [String] = []
+        var unreversed: [String] = []
         var usesProxy = false
         let canvas = project.settings.canvas.size
         let fps = options.frameRate ?? project.settings.frameRate
@@ -175,8 +178,18 @@ nonisolated enum VECompositionBuilder {
                         spec.imageURL = url
                         spec.loopDuration = source.kind == .gif ? source.duration : 0
                     case .video:
+                        // Videoza: a clip that plays backwards is played from its *reversed copy* (`VZReverser` —
+                        // AVFoundation can't run a track backwards, so the frames are written out once in the
+                        // opposite order). Without the copy (not made yet, or lost) the clip plays forwards.
+                        var backwards = false
+                        if clip.reversed, let r = source.derived.reversed {
+                            let copy = store.resolve(r, package: package)
+                            if fm.fileExists(atPath: copy.path) { url = copy; backwards = true }
+                        }
+                        if clip.reversed, !backwards { unreversed.append(clip.id) }
+                        spec.reversed = backwards
                         // Proxy for preview when allowed and present (PRV-3); export always uses originals.
-                        if options.useProxies, let p = source.derived.proxy {
+                        if !backwards, options.useProxies, let p = source.derived.proxy {
                             let proxyURL = store.resolve(p, package: package)
                             if fm.fileExists(atPath: proxyURL.path) { url = proxyURL; usesProxy = true }
                         }
@@ -195,7 +208,10 @@ nonisolated enum VECompositionBuilder {
                                 spec.rotation = VEMediaService.rotation(from: preferred)
                             }
                             spec.sourceSize = source.displaySize.cgSize
-                            let srcStart = min(clip.sourceRange.start, max(0, assetDur - 1))
+                            // (In the reversed copy the clip's stretch runs from the other end: what was the
+                            // last frame of its range is the first.)
+                            let wanted = backwards ? max(0, assetDur - clip.sourceRange.end) : clip.sourceRange.start
+                            let srcStart = min(wanted, max(0, assetDur - 1))
                             let srcDur = max(1, min(clip.sourceRange.duration, assetDur - srcStart))
                             let srcRange = CMTimeRange(start: VETimeUtil.cm(srcStart), duration: VETimeUtil.cm(srcDur))
                             do {
@@ -211,7 +227,8 @@ nonisolated enum VECompositionBuilder {
                                 missing.append(clip.id)
                             }
                             // Embedded audio (TL-11, "Mute original audio").
-                            if !options.muteAll, source.hasAudio, !clip.audioExtracted, !project.settings.muteOriginalAudio,
+                            // (A clip playing backwards has no sound: the reversed copy is the picture only.)
+                            if !backwards, !options.muteAll, source.hasAudio, !clip.audioExtracted, !project.settings.muteOriginalAudio,
                                let srcAudio = try? await asset.loadTracks(withMediaType: .audio).first {
                                 do {
                                     try aTrack.insertTimeRange(srcRange, of: srcAudio, at: start)
@@ -337,8 +354,10 @@ nonisolated enum VECompositionBuilder {
             m.inputParameters = mixParams
             mix = m
         }
-        return VEBuiltComposition(composition: composition, videoComposition: video, audioMix: mix,
-                                  duration: VETimeUtil.cm(total), usesProxy: usesProxy, missingClipIDs: missing, isHDR: hdr)
+        var built = VEBuiltComposition(composition: composition, videoComposition: video, audioMix: mix,
+                                       duration: VETimeUtil.cm(total), usesProxy: usesProxy, missingClipIDs: missing, isHDR: hdr)
+        built.unreversedClipIDs = unreversed
+        return built
     }
 
     /// Preview renders at the view's pixel size capped at 1920 on the long edge (PRV-3); export at

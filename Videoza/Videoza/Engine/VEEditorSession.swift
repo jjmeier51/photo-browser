@@ -41,12 +41,15 @@ import AVFoundation
     @ObservationIgnored var followTask: Task<Void, Never>?
     @ObservationIgnored var followRun = 0
     @ObservationIgnored var eraseGestureBase: (region: VZEraseRegion, scale: Double)?
+    /// Videoza: a clip's reversed copy is being made (how far along; nil: not under way).
+    var reverseProgress: Double?
+    @ObservationIgnored var reverseTask: Task<Void, Never>?
     /// Videoza: the Compare button is held — the selected clip is shown without its effects (nothing is changed).
     var comparing = false { didSet { if comparing != oldValue { rebuildPreview() } } }
     @ObservationIgnored private var rebuildTask: Task<Void, Never>?
     @ObservationIgnored private var trimOriginal: VEClip?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var closed = false
+    @ObservationIgnored var closed = false
     @ObservationIgnored private var started = false
 
     var project: VEProject { document.project }
@@ -110,12 +113,14 @@ import AVFoundation
         validateReferences()
         scheduleDerivedAssets()
         rebuildPreview()
+        remakeReversedCopies()
     }
 
     /// Save, cover, locks, player — then the editor can go away.
     func close() async {
         guard !closed else { return }
         closed = true
+        reverseTask?.cancel()
         playback.shutdown()
         VZLive.shared.clear()
         monitor.stop()
@@ -131,6 +136,7 @@ import AVFoundation
     func abandon() {
         guard !closed else { return }
         closed = true
+        reverseTask?.cancel()
         playback.shutdown()
         VZLive.shared.clear()
         monitor.stop()
@@ -222,7 +228,14 @@ import AVFoundation
             var left = hit.clip
             var right = hit.clip
             right.id = VEIDs.new()
-            if left.hasSpeed {
+            if left.hasSpeed, left.reversed {
+                // Videoza: a clip playing backwards shows the *end* of its range first, so the half before
+                // the cut is the later part of the video and the half after it the earlier.
+                let srcOffset = min(hit.clip.sourceRange.duration - 1, max(1, VETime((Double(offset) * left.rate).rounded())))
+                left.sourceRange.start = hit.clip.sourceRange.end - srcOffset
+                left.sourceRange.duration = srcOffset
+                right.sourceRange.duration = max(1, hit.clip.sourceRange.duration - srcOffset)
+            } else if left.hasSpeed {
                 let srcOffset = VETime((Double(offset) * left.rate).rounded())
                 left.sourceRange.duration = srcOffset
                 right.sourceRange.start += srcOffset
@@ -440,7 +453,18 @@ import AVFoundation
             guard let o = trimOriginal else { return }
             let frame = VETimeUtil.frame(project.settings.frameRate)
             var c = o
-            if side == .left {
+            if o.reversed, c.hasSpeed {
+                // Videoza: playing backwards, the clip's left edge is the *end* of its range and its right
+                // edge the start — so each handle trims the end of the video it is drawn at.
+                let d = VETime((Double(delta) * c.rate).rounded())
+                if side == .left {
+                    c.sourceRange.duration = max(frame, o.sourceRange.duration - d)
+                } else {
+                    let start = max(0, min(o.sourceRange.end - frame, o.sourceRange.start - d))
+                    c.sourceRange.start = start
+                    c.sourceRange.duration = max(frame, o.sourceRange.end - start)
+                }
+            } else if side == .left {
                 if c.hasSpeed {
                     let d = VETime((Double(delta) * c.rate).rounded())
                     c.sourceRange.start = max(0, o.sourceRange.start + d)
@@ -766,6 +790,7 @@ import AVFoundation
             }
             scheduleDerivedAssets()
             rebuildPreview()
+            remakeReversedCopies()
         }
     }
 

@@ -366,7 +366,13 @@ nonisolated struct VZLens: Codable, Equatable, Sendable {
 nonisolated struct VZBackdrop: Codable, Equatable, Sendable {
     /// "none" | "blur" | "color" | "filter"
     var kind = "none"
+    /// How blurred, 0.01…1. On the fine scale (`blurCurve` 2) the low end is *barely* out of focus — the
+    /// softness of a lens a stop or two open — and each step up is a little more; the top is as blurred as ever.
     var blur = 0.5
+    /// Which scale `blur` is on: 2, the fine one (Jan 2027), or 1, the first one (a straight line with a floor,
+    /// whose lowest setting was already plainly blurred). A clip saved before the fine scale keeps 1, so it
+    /// looks as it did, until its slider is next moved.
+    var blurCurve = 2
     var color = VZColor(0, 0.7, 0.25)
     /// With `kind == "filter"`: the look (a `VEFilterCatalog` id) put on what is behind the people — they stay
     /// as shot — and how much of it (0…1).
@@ -374,11 +380,27 @@ nonisolated struct VZBackdrop: Codable, Equatable, Sendable {
     var filterAmount = 1.0
     var isOff: Bool { kind == "none" }
 
+    /// The blur's radius (a Gaussian's sigma) in pixels of a picture whose longer side is `side` — a part of
+    /// the picture's size, so the preview's small copy and the export's full frame look alike.
+    func blurSigma(side: Double) -> Double {
+        let b = max(0, min(1, blur))
+        if blurCurve < 2 { return 2 + b * 0.045 * side }
+        // A curve, not a line: most of the slider's travel is spent on the gentle end.
+        return side * 0.05 * pow(b, 2.2)
+    }
+
+    /// Named places on the fine scale.
+    static let blurSteps: [(name: String, blur: Double)] = [
+        ("Barely", 0.12), ("Soft", 0.28), ("Medium", 0.5), ("Strong", 0.75), ("Most", 1.0),
+    ]
+
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: VEDynamicKey.self)
         kind = VECoding.get(c, "kind", "none"); blur = VECoding.get(c, "blur", 0.5)
+        blurCurve = VECoding.get(c, "blurCurve", 1)
+        if kind != "blur" { blurCurve = 2 }            // (no blur was in use: nothing to keep the old scale for)
         color = VECoding.get(c, "color", VZColor(0, 0.7, 0.25))
         filter = VECoding.get(c, "filter", "mono"); filterAmount = VECoding.get(c, "filterAmount", 1.0)
     }
@@ -786,6 +808,13 @@ nonisolated struct VZBuildKey: Equatable, Sendable {
 }
 
 nonisolated extension VEProject {
+    /// The videos a clip plays backwards: each needs its reversed copy (`VZReverser`) — the ids of the
+    /// media, each once, in the order their clips come.
+    var reversedSources: [String] {
+        var seen = Set<String>()
+        return tracks.main.filter { $0.reversed && $0.kind == .video }.map(\.mediaId).filter { seen.insert($0).inserted }
+    }
+
     /// The project with every look taken out: two projects that are equal here differ only in things the
     /// preview can be shown without rebuilding its composition (see `VZLive`).
     var vzStructure: VEProject {

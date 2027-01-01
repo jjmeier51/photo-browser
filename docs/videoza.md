@@ -169,7 +169,7 @@ and Adjust, which still cover the whole picture.
 A strip under the timeline shows when each text and sticker is on screen; a tap selects one.
 
 **Not built** (each is a CapCut feature, see the research file): transitions between clips, keyframes, overlay
-(picture-in-picture) tracks, masks, chroma key, speed curves, reverse, auto captions, text-to-speech, voice
+(picture-in-picture) tracks, masks, chroma key, speed curves, auto captions, text-to-speech, voice
 effects, noise reduction for sound, stabilising, auto reframe, video effects, templates, beat markers.
 
 **Upscaling** is the export's resolution: choosing one larger than the footage (2K and 4K say "· upscales" when no
@@ -319,6 +319,85 @@ person, round and well below the head, not skin, not the face) **and** *what thi
 colour is averaged from the band above the forehead and only what is near it is kept — except close to the head,
 where the shape is trusted by itself. All on the chip (an area average and a difference; no read-back).
 
+## 6d. A blur that can be barely there, a better outline and body, and Reverse (Jan 1, 2027, fourth round)
+
+Asked for: finer steps in the background blur ("just barely blurred"), better body recognition, and clips that
+play backwards.
+
+**The blur's scale** (`VZBackdrop.blurSigma(side:)`, `blurCurve`). The first scale was a straight line with a
+floor — radius = 2 px + blur × 4.5 % of the longer side — so the slider's lowest setting was already plainly
+blurred and every step was a large one. The fine scale (`blurCurve` 2) is a curve with no floor:
+radius = 5 % of the longer side × blur^2.2. Its lowest setting is nothing to speak of, "Barely" (0.12) is about a
+pixel on a 1080p frame — the softness of a lens slightly open — and half the slider's travel is spent under a
+fifth of the strongest blur; the top is as strong as before. Five named steps (`blurSteps`: Barely, Soft, Medium,
+Strong, Most) sit above the slider. **A clip saved on the first scale keeps it** (a document without `blurCurve`
+reads as 1) so it looks as it did, until its slider or a step is next touched; a clip with no blur starts on the
+fine one. The radius is a part of the picture's size, so the preview's small copy and the export agree.
+
+**The person's outline** — three faults, all in how the outline was *used*:
+
+1. *It may not have counted at all.* Vision hands the outline over as a one-channel picture, which Core Image
+   reads as **red only**. The blend, the multiplying of masks and the warp are written for a grey mask; given red
+   alone a mask counts for a fraction of what it says, or for nothing — people left in with their background,
+   blurred and filtered with it. `personMask` now makes it grey (`CIMaximumComponent`) as it is made. (Apple's own
+   example uses the red-mask blend for this reason. Which of the two it was on the device is not known — nobody
+   has looked; the grey mask is right either way.)
+2. *Its edge was a fringe.* The outline is far smaller than the frame and fades from person to background over
+   several of its own pixels; stretched over a 4K frame that was a soft band of unblurred background round
+   everyone, in visible steps. For the background tools it is now enlarged smoothly (a bicubic with no ringing)
+   and the fade made about twice as quick about its middle (`VZRetouchRender.edged`). The other users of the
+   outline (the warp, skin, hair) want it soft and get it as before.
+3. *The blur smeared people into the background.* Blurring the whole frame and laying the people back over it
+   puts a ghost of each person round their edge. The background is now blurred **without the people in it**: they
+   are cut out (made clear), what is left is blurred, and each pixel is made solid again — Core Image blurs colour
+   and coverage together and the colour matrix divides one by the other as it sets coverage to 1 — with the plain
+   blur underneath for the places no background reaches. Three blurs a frame where there was one.
+
+The lookers are also given more to look at when an outline is wanted (a 960-pixel copy, not 720: the usual
+outline is drawn at up to 960 × 540). **Settings ▸ Background ▸ Finer outline of people in exports**
+(`VZRetouchRender.fineOutline`, off by default) uses Vision's most careful outline for an export's frames — hair,
+fingers, the gap between arm and body — at several times the time per frame; the preview never does.
+
+**The body** (`VZBodyFinder`; the photo editor's `BodyPose.detect` is untouched and no longer used by Videoza).
+The editor's finder asks Vision once and takes the first body listed. In a video that went wrong four ways:
+
+| What went wrong | What is done |
+|---|---|
+| With several people, "the first" is no one in particular and changes from frame to frame — the shaping jumped between people | every body is weighed (joints found, how sure, size, how central) and, once there is a body from the frame before, **the one nearest it** is kept to |
+| A person small in the frame is a few dozen pixels tall to Vision; joints come out vague or missing | a body under about 45 % of the frame's height is **looked at again close up** — the frame cut to that person and drawn at the lookers' full size — and the surer look of each joint is used |
+| A joint dropping out for a moment (a wrist behind a hip) switched that limb's shaping off | a joint not found is **carried over** from the frame before, moved with the body — for at most `mostCarried` (10) frames, so a limb that has left the picture stops being shaped |
+| An even blend with the frame before shimmered on a still body and trailed a fast one | each joint is **steadied by how far it moved**: under ~1 % of the frame it mostly stays, over ~4 % it is followed at once (`steadied`) |
+
+A joint now counts from a confidence of 0.2 (it was 0.1) and a body needs four joints, two of them on its trunk.
+It is still Vision's pose model: someone turned fully away, mostly hidden or tiny stays not found.
+
+**Reverse** (`VZReverse.swift`). AVFoundation cannot play a track backwards — a player, a composition and an
+export all read forwards — so, like every editor that has this, Videoza writes a **reversed copy** of the video
+once (`VZReverser`): the frames decoded forwards a run at a time from the end of the file (a run is what fits in
+about 320 MB — a dozen frames of 4K HDR, sixty of 1080p) and written out in the opposite order, HEVC, at the
+original's data rate or more, 10-bit with its colour description when the video is HDR. The copy is
+`media/derived/<media id>.reversed.mp4` in the project (`VEMediaSource.derived.reversed`); the original is only
+read. A clip with `reversed` set is then built from the copy, its range counted from the copy's other end
+(`VECompositionBuilder`: start = length − the range's end), and everything after that is an ordinary clip.
+
+- **Tool bar ▸ Reverse / Forwards** (`toggleReverse`). The first time for a video shows "Reversing…" with a
+  Cancel; after that it is one undo step and immediate, in either direction. Split clips of one video share the
+  one copy, and the whole video is reversed — not the clip's stretch — so a clip can still be trimmed wider.
+- **No sound.** The copy is the picture only: a clip playing backwards is silent (its toast says so). Reversed
+  sound was left out deliberately; it can be added.
+- **What knows about it**: `VEClip.sourceTime(atOffset:)` (freeze frame, the crop screen, a followed Remove
+  region's gizmo) counts from the end of the range; the compositor gives the first stage `shotTime` — the frame's
+  time in the video as shot — so a region that follows something is looked up where it was marked, while the
+  lookers keep a time that runs forwards (their frame-to-frame steadying needs that) under a key of their own
+  (`clipID + "<"`); Split gives the half before the cut the *later* part of the video; each trim handle trims
+  the end of the video it is drawn at.
+- **When the copy isn't there** — a duplicated project starts without its derived files, a relinked video's is
+  of the old file — the clip is built playing forwards and reported (`VEBuiltComposition.unreversedClipIDs`);
+  opening the project makes the missing copies again (`remakeReversedCopies`), and **an export refuses** until
+  they exist (`VEExportService`: preflight and run) rather than write the clip forwards. Clear Caches does not
+  touch the copy (`media/derived` is not a cache folder).
+- Following (Remove ▸ Follow) is still not offered on a reversed clip.
+
 ## 6b. Export (Jan 1, 2027)
 
 **Leaving the app no longer ends an export.** iOS takes the graphics chip and the video encoder from an app the
@@ -408,6 +487,14 @@ unsupported encoder key is an exception that ends the app. They are listed in
   (`docs/videoza-design-research.md`).
 - Anything new in a clip's first stage must work in **linear, extended-range light** (no 8-bit rasters, no
   clamping to 0…1 on the way) — that is what keeps HDR clips HDR through Remove and Camera.
+- **A person's outline is made grey where it is made** (`personMask`, `CIMaximumComponent`): Vision's is one
+  channel and Core Image reads that as red only. Any new mask from a one-channel buffer needs the same.
+- **The blur's scale is `VZBackdrop.blurSigma`** — never put the formula anywhere else, and never change what
+  `blurCurve` 1 or 2 means (saved clips would change their look); a new scale is a new number.
+- **A reversed clip plays from its reversed copy or not at all backwards** — there is no other way to play a
+  track in reverse. Anything that turns a time on the timeline into a time in the video goes through
+  `VEClip.sourceTime(atOffset:)` (or the compositor's `shotTime`), never `sourceRange.start + offset`; an export
+  must never be written with a reversed clip whose copy is missing; and the original is only ever read.
 - The music in `Videoza/Videoza/Music/` is **generated** (`python3 mac/videoza_music.py`); never edit it by hand.
 - The mesh kernel is trusted only through `VZKernels.meshWorks`; if `vzMesh`'s arguments change, `meshOnChip`
   and the trial change with it.
@@ -517,7 +604,31 @@ isolation, member import visibility):
   is let work at all (the encoder may be refused there — then it holds), and how the Live Activity looks are all
   to be seen on a device.
 
+- **Jan 1, 2027, fourth round** (blur, outline, body, Reverse — §6d). Run here: the model test, now **184
+  checks** — the blur's fine scale (its bottom is no blur, Barely is about a pixel at 1080p, it only ever rises,
+  its top matches the old top, it scales with the picture, an older clip keeps the first scale through a save),
+  a reversed clip's arithmetic (where in the video it is at each moment, at any speed; which videos need a
+  reversed copy; that turning a clip round is structure); the hand-over test (51); every Swift file parses.
+  The reverser, the body finder, the outline and the cut-out blur are AVFoundation, Vision and Core Image: none
+  of it could be run here.
+
 ## 9. What has never been run — and where trouble is likeliest
+
+**From Jan 1, 2027 (fourth round) (blur, outline, body, Reverse) — none of it has run on an iPhone:**
+
+- **Background ▸ Blur**: does "Barely" look barely blurred, and is the person now sharp with the background
+  blurred — no ghost round them, no fringe? If the person's edge looks hard or eaten into, the number to change
+  is `edged`'s `gain` (1.9; 1 is the old soft edge). If the background near a person looks dark or wrong in
+  colour, the cut-out blur's colour-matrix step is the suspect (`backdrop`, `solid`).
+- **A clip blurred before this round** should look exactly as it did until its slider is touched.
+- **Body**: two people in the frame (the shaping should stay on one); a person far from the camera (their legs
+  and waist should now be found); an arm passing behind the body (no blink). The closer look costs a second pose
+  request on frames where the person is small — watch the preview's smoothness there.
+- **Reverse**: the first reverse of a clip (does the copy get made, how long does it take, does the clip then
+  play backwards, right way up, in the right colours — HDR especially); Forwards and Reverse again (immediate);
+  trim and split a reversed clip; export it; duplicate the project and open the duplicate (Reversing should run
+  again by itself). The reverser's writer settings and its run-by-run reading are the likeliest place for
+  trouble: if it fails the toast says the video couldn't be reversed and nothing is changed.
 
 **From Jan 1, 2027 (third round) (background export):**
 

@@ -100,6 +100,45 @@ nonisolated func check(_ ok: Bool, _ what: String) {
             check(old.backdrop.kind == "blur" && old.backdrop.filter == "mono" && old.backdrop.filterAmount == 1, "a backdrop saved before filters existed opens")
         } else { check(false, "older backdrop decodes") }
 
+        // --- a blur that can be barely there ---
+        do {
+            // (On the first scale the lowest setting was already 2 px + a little: plainly blurred.)
+            var fine = VZBackdrop(); fine.kind = "blur"
+            check(fine.blurCurve == 2 && fine.blur == 0.5, "a new background blur is on the fine scale")
+            let side = 1920.0
+            fine.blur = 0.01
+            check(fine.blurSigma(side: side) < 0.05, "the very bottom of the slider is no blur to speak of")
+            fine.blur = 0.12
+            let barely = fine.blurSigma(side: side)
+            check(barely > 0.5 && barely < 1.5, "Barely is about a pixel of blur on a 1080p frame (\(barely))")
+            var before = 0.0, rising = true
+            for step in 1...100 { fine.blur = Double(step) / 100; let r = fine.blurSigma(side: side); if r <= before { rising = false }; before = r }
+            check(rising, "more slider is always more blur")
+            fine.blur = 1
+            var first = VZBackdrop(); first.kind = "blur"; first.blurCurve = 1; first.blur = 1
+            check(abs(fine.blurSigma(side: side) - side * 0.05) < 0.001 && fine.blurSigma(side: side) >= first.blurSigma(side: side) - 3,
+                  "the top of the fine scale is as blurred as the first scale's top")
+            fine.blur = 0.3
+            check(abs(fine.blurSigma(side: 3840) / fine.blurSigma(side: 960) - 4) < 0.001, "the blur is a part of the picture's size: preview and export look alike")
+            // half the slider's travel is spent below a fifth of the strongest blur
+            fine.blur = 0.5
+            check(fine.blurSigma(side: side) < 0.25 * side * 0.05, "half-way is well under half the strongest blur: the travel is spent on the gentle end")
+            // older documents keep the look they were saved with
+            if let old = try? dec.decode(VZClipFX.self, from: Data(#"{"backdrop":{"kind":"blur","blur":0.3}}"#.utf8)) {
+                check(old.backdrop.blurCurve == 1 && abs(old.backdrop.blurSigma(side: side) - (2 + 0.3 * 0.045 * side)) < 0.001,
+                      "a blur saved on the first scale looks as it did")
+                let again = try? dec.decode(VZClipFX.self, from: enc.encode(old))
+                check(again == old, "…and stays on it through a save")
+            } else { check(false, "older blur decodes") }
+            if let off = try? dec.decode(VZClipFX.self, from: Data(#"{"backdrop":{"kind":"none","blur":0.5}}"#.utf8)) {
+                check(off.backdrop.blurCurve == 2, "a clip that had no blur starts on the fine scale")
+            } else { check(false, "a backdrop that is off decodes") }
+            var kept = VZClipFX(); kept.backdrop.kind = "blur"; kept.backdrop.blur = 0.07
+            check((try? dec.decode(VZClipFX.self, from: enc.encode(kept))) == kept, "a fine blur round-trips")
+            check(VZBackdrop.blurSteps.first?.name == "Barely" && VZBackdrop.blurSteps.map(\.blur) == VZBackdrop.blurSteps.map(\.blur).sorted(),
+                  "the named steps run from Barely upward")
+        }
+
         // --- the face and body sliders that were asked for ---
         let face = Dictionary(uniqueKeysWithValues: VZShape.face.map { ($0.id, $0) })
         let body = Dictionary(uniqueKeysWithValues: VZShape.body.map { ($0.id, $0) })
@@ -211,6 +250,25 @@ nonisolated func check(_ ok: Bool, _ what: String) {
             check(nothing.vzLooks["one"]?.fx == nil, "effects that do nothing are no effects")
             var cut = base; cut.tracks.main[0].sourceRange.duration = 3 * VETimeUtil.second
             check(cut.vzStructure != base.vzStructure, "a trim is structure")
+            var back = base; back.tracks.main[0].reversed = true
+            check(back.vzStructure != base.vzStructure, "a clip turned round is structure (it plays from another file)")
+            check(base.reversedSources.isEmpty && back.reversedSources == [base.tracks.main[0].mediaId], "the videos that need a reversed copy are those of reversed clips")
+            var both = back; both.tracks.main[1].reversed = true; both.tracks.main[1].mediaId = both.tracks.main[0].mediaId
+            check(both.reversedSources.count == 1, "…each once, however many clips play it backwards")
+            do {
+                // where in the video a clip is, playing backwards
+                var c = base.tracks.main[0]
+                c.sourceRange = VERange(start: 2 * VETimeUtil.second, duration: 4 * VETimeUtil.second)
+                c.speed.rate = 1
+                check(c.sourceTime(atOffset: 0) == 2 * VETimeUtil.second && c.sourceTime(atOffset: VETimeUtil.second) == 3 * VETimeUtil.second, "forwards, a clip starts at the start of its range")
+                c.reversed = true
+                check(c.sourceTime(atOffset: 0) == 6 * VETimeUtil.second && c.sourceTime(atOffset: VETimeUtil.second) == 5 * VETimeUtil.second
+                      && c.sourceTime(atOffset: 4 * VETimeUtil.second) == 2 * VETimeUtil.second, "backwards, it starts at the end of its range and runs to the start")
+                c.speed.rate = 2
+                check(c.sourceTime(atOffset: VETimeUtil.second) == 4 * VETimeUtil.second, "…twice as fast at double speed")
+                let again = try? dec.decode(VEClip.self, from: enc.encode(c))
+                check(again?.reversed == true, "a reversed clip round-trips")
+            }
             var fast = base; fast.tracks.main[1].speed.rate = 2
             check(fast.vzStructure != base.vzStructure, "a change of speed is structure")
             var loud = base; loud.tracks.main[0].volume = 0.3
