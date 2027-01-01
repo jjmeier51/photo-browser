@@ -188,6 +188,45 @@ nonisolated func check(_ ok: Bool, _ what: String) {
         check(!clash, "no two on a row are on screen at once (while rows last)")
         check(VZOverlay.rows([]).isEmpty, "no overlays, no rows")
 
+        // --- what the preview can show without rebuilding (VZLive) ---
+        do {
+            var base = VEProject(name: "Live")
+            var one = VEClip(mediaId: "m1", kind: .video, sourceRange: VERange(start: 0, duration: 4 * VETimeUtil.second))
+            one.id = "one"
+            var two = VEClip(mediaId: "m1", kind: .video, sourceRange: VERange(start: 0, duration: 2 * VETimeUtil.second))
+            two.id = "two"
+            base.tracks.main = [one, two]
+            var looked = base
+            var shaped = VZClipFX(); shaped.shape.waist = 0.4; shaped.adjust.contrast = 0.2
+            looked.tracks.main[0].fx = shaped
+            looked.tracks.main[0].opacity = 0.5
+            looked.tracks.main[1].transform.scale = 1.7
+            looked.tracks.main[1].filter = VEFilter(id: "mono", intensity: 0.8)
+            looked.tracks.vzOverlays = [VZOverlay(kind: .text)]
+            looked.name = "Renamed"
+            check(looked != base && looked.vzStructure == base.vzStructure, "a retouch, a filter, a move, a sticker and a name are looks: nothing to rebuild")
+            check(looked.vzLooks["one"]?.fx == shaped && looked.vzLooks["one"]?.opacity == 0.5 && looked.vzLooks["two"]?.transform.scale == 1.7
+                  && looked.vzLooks["two"]?.filter?.id == "mono", "the looks published are the document's")
+            var nothing = base; nothing.tracks.main[0].fx = VZClipFX()
+            check(nothing.vzLooks["one"]?.fx == nil, "effects that do nothing are no effects")
+            var cut = base; cut.tracks.main[0].sourceRange.duration = 3 * VETimeUtil.second
+            check(cut.vzStructure != base.vzStructure, "a trim is structure")
+            var fast = base; fast.tracks.main[1].speed.rate = 2
+            check(fast.vzStructure != base.vzStructure, "a change of speed is structure")
+            var loud = base; loud.tracks.main[0].volume = 0.3
+            check(loud.vzStructure != base.vzStructure, "a change of volume is structure (the sound mix is built)")
+            var fewer = base; fewer.tracks.main.removeLast()
+            check(fewer.vzStructure != base.vzStructure, "a clip taken out is structure")
+            var wide = base; wide.settings.frameRate = base.settings.frameRate == 60 ? 30 : 60
+            check(wide.vzStructure != base.vzStructure, "the frame rate is structure")
+            var blurred = base; blurred.tracks.main[0].background.kind = "blur"
+            check(blurred.vzStructure == base.vzStructure && blurred.vzLooks["one"]?.background?.kind == "blur", "a blurred background is a look")
+            var pic = base; pic.tracks.main[0].background.kind = "image"
+            check(pic.vzStructure != base.vzStructure && pic.vzLooks["one"]?.background == nil, "a background picture is built, not a look")
+            check(VZBuildKey(structure: base.vzStructure, proxies: false, size: CGSize(width: 10, height: 10))
+                  != VZBuildKey(structure: base.vzStructure, proxies: true, size: CGSize(width: 10, height: 10)), "proxies on or off is a rebuild")
+        }
+
         // --- the hand-off, as files ---
         let item = VideozaLink.Item(name: "a.mov", rel: "People/Ana/a.mov", file: nil, size: 123, created: Date(timeIntervalSince1970: 1_700_000_000),
                                     modified: Date(timeIntervalSince1970: 1_700_000_100), tags: ["beach", "Ana"])

@@ -47,9 +47,13 @@ nonisolated final class VEInstruction: NSObject, AVVideoCompositionInstructionPr
     let hdr: Bool
     /// How strongly a clip that is being enlarged is sharpened (0: not at all).
     let sharpen: Double
+    /// In an HDR frame: how far standard-range pictures (text, stickers, photos) are raised to sit at the
+    /// video's own white (`VZHDR`). 1 in a standard-range frame.
+    let sdrLift: Double
 
     init(timeRange: CMTimeRange, layers: [VELayerSpec], canvasSize: CGSize, overlays: [VZOverlayLayer] = [], fast: Bool = false, hdr: Bool = false,
-         sharpen: Double = 0) {
+         sharpen: Double = 0, sdrLift: Double = 1) {
+        self.sdrLift = sdrLift
         self.timeRange = timeRange
         self.layers = layers
         self.canvasSize = canvasSize
@@ -141,6 +145,7 @@ nonisolated enum VECompositionBuilder {
         let starts = project.mainStarts()
         let total = project.duration
         let fm = FileManager.default
+        let sdrLift = hdr ? VZHDR.lift : 1
         // Text and stickers: their pictures are made here, once, and ride in every instruction.
         let overlayLayers = await VZOverlayImages.layers(for: project, package: package, store: store)
 
@@ -247,7 +252,7 @@ nonisolated enum VECompositionBuilder {
             }
             instructions.append(VEInstruction(timeRange: CMTimeRange(start: start, duration: dur), layers: [spec], canvasSize: canvas,
                                               overlays: overlayLayers, fast: options.renderSize != nil, hdr: hdr,
-                                              sharpen: options.upscaleSharpen))
+                                              sharpen: options.upscaleSharpen, sdrLift: sdrLift))
         }
 
         // Independent audio lanes (Phase 2 populates them; built here so the schema is honoured).

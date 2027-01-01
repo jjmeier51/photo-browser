@@ -74,7 +74,7 @@ nonisolated struct VZOverlayLayer: @unchecked Sendable {
 /// Placing the overlays on a frame (render queue).
 nonisolated enum VZOverlayRender {
     static func draw(_ layers: [VZOverlayLayer], at time: CMTime, canvas: CGSize, scale: CGFloat, bounds: CGRect,
-                     over base: CIImage) -> CIImage {
+                     lift: Double = 1, over base: CIImage) -> CIImage {
         guard !layers.isEmpty else { return base }
         let t = VETimeUtil.us(time)
         var result = base
@@ -92,6 +92,8 @@ nonisolated enum VZOverlayRender {
             m = m.concatenating(CGAffineTransform(scaleX: scale, y: scale))
             var img = layer.image.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
                 .transformed(by: m, highQualityDownsample: true)
+            // On HDR video: raised to the video's white first (they were drawn at a quarter of it, and looked faded).
+            if lift != 1 { img = VZHDR.lifted(img, by: lift) }
             if alpha < 0.999 {
                 img = img.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(alpha))])
             }
@@ -105,5 +107,65 @@ nonisolated enum VZOverlayRender {
         let m = VELayerMath.placement(cropSize: imageSize, canvasSize: canvas, transform: transform)
         return [CGPoint(x: 0, y: 0), CGPoint(x: imageSize.width, y: 0), CGPoint(x: imageSize.width, y: imageSize.height),
                 CGPoint(x: 0, y: imageSize.height)].map { $0.applying(m) }
+    }
+}
+
+// MARK: - Standard-range pictures on HDR video
+
+/// **Why text and stickers looked faded on HDR video.** An HDR project's frames are worked on in linear light
+/// with the video's highlights above 1.0, and written out as HLG. A sticker is a standard-range picture: its
+/// white is 1.0. But where the *video's* white sits on that scale is decided by how Core Image reads HLG. If it
+/// reads it on HLG's own 0…12 scale (as Apple has described), HLG's reference white — signal 0.75, what a white
+/// sheet of paper is filmed at — comes out near 3.2, with 1.0 down at signal 0.5: a mid-grey. A white sticker
+/// is then drawn as grey next to the video, about a quarter of the light of anything white in the shot, and its
+/// colours go dull with it. That is the fault as reported ("white becomes grey" on HLG output).
+///
+/// The cure is to raise standard-range pictures to the video's own white before they are laid on. How far is
+/// **measured on the device, not assumed** (`referenceWhite`): Apple's own descriptions of the HLG scale differ
+/// (0…12 in one place, reference white at 1.0 in another), so a patch of HLG reference white is put through the
+/// same conversion the frames go through and read back. If that comes out at 1.0, nothing is raised and this
+/// does nothing; if the reading can't be made, likewise.
+///
+/// The same goes for photos and colour backgrounds in an HDR project — they were dim for the same reason.
+nonisolated enum VZHDR {
+    /// Settings ▸ Text and stickers on HDR video: "match" (the video's white — the default), "bright" (half as
+    /// bright again, for stickers that should stand out against bright scenes), "off" (as before).
+    static let settingKey = "videoza.hdrOverlays"
+
+    /// How far a standard-range picture is raised in an HDR frame (read when a composition is built).
+    static var lift: Double {
+        switch UserDefaults.standard.string(forKey: settingKey) ?? "match" {
+        case "off": return 1
+        case "bright": return referenceWhite * 1.5
+        default: return referenceWhite
+        }
+    }
+
+    /// Where HLG reference white (signal 0.75) lands in the HDR compositor's working space, measured once.
+    /// Never below 1 (that would dim pictures) and never taken above 6 (a reading that far out is a mistake).
+    static let referenceWhite: Double = {
+        guard let hlg = CGColorSpace(name: CGColorSpace.itur_2100_HLG),
+              let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB),
+              let patch = CIColor(red: 0.75, green: 0.75, blue: 0.75, colorSpace: hlg) else { return 1 }
+        let context = CIContext(options: [.workingFormat: CIFormat.RGBAh, .workingColorSpace: linear, .cacheIntermediates: false])
+        var pixel = [Float](repeating: 0, count: 4)
+        let image = CIImage(color: patch).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
+        pixel.withUnsafeMutableBytes { raw in
+            context.render(image, toBitmap: raw.baseAddress!, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                           format: .RGBAf, colorSpace: linear)
+        }
+        let level = Double(0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2])
+        guard level.isFinite, level >= 0.5, level <= 12 else { return 1 }
+        return min(6, max(1, level))
+    }()
+
+    /// The picture with its light multiplied (its transparency left alone).
+    static func lifted(_ image: CIImage, by k: Double) -> CIImage {
+        guard k != 1, k > 0 else { return image }
+        let v = CGFloat(k)
+        return image.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: v, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: v, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: v, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+        ])
     }
 }

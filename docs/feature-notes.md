@@ -9822,7 +9822,7 @@ how a frame is drawn, the rules for changing it, what was run and what never has
 - **Sending is reading**: no code path on either side writes to a video that is sent. Same drive folder in both apps
   (a marker file proves it) → the videos are named, not copied; otherwise Photo Browser asks before copying into
   the app group's folder.
-- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 77 checks) and this
+- **Run here:** the model, the notes and the hand-off format (`sh Videoza/tests/model/run.sh`, 88 checks) and this
   app's file work for the hand-over against real folders (`sh Videoza/tests/handoff/run.sh`, 31 checks — sources
   checked untouched). **Never run:** the app itself, in Xcode or on an iPhone.
 
@@ -9847,3 +9847,27 @@ background"; noses, lips and eyes bigger or smaller; ankles, arms and necks skin
   then glass, motion, tips and accessibility. **All fifteen of its functional slips, and the smaller ones, were
   fixed the same day** (`docs/videoza.md` §8 lists them); the look-and-feel steps have not been built.
 
+### 15.2 Videoza: sliders followed live, a zoom for the preview, exports that survive leaving the app, HDR stickers (Jan 1, 2027)
+
+Asked for: body adjustments shown as they are made ("right now it's laggy"); zooming the preview without cropping
+the video; a faster export that lets the person leave the app; stickers that don't look faded on HDR video; and
+research into what else could be better. Detail in `docs/videoza.md` §6 and §6b; the research and what was left
+unbuilt in `docs/videoza-performance-research.md`.
+
+- **Why it lagged.** Not mainly the warp: *every* step of a slider rebuilt the whole composition and gave the
+  player a new item. Looks now reach the compositor directly (`VZLive`) and the current frame is drawn again in
+  place (`VEPlayback.redraw`); only a change to the timeline's structure rebuilds. The same fixed a sticker or
+  clip dragged on the canvas, a filter's strength, opacity, the crop. The warp itself moved to the graphics chip
+  behind a self-test (`VZKernels.meshCheck`); Vision is handed one small drawing instead of three full ones.
+- **Zoom** is a transform of the preview's own view — two fingers, up to 8×, two taps back. A magnifier button
+  gives the gestures to the view when something is selected.
+- **Export.** iOS stops an app's chip and encoder the moment it leaves the front, on every iPhone so far. So an
+  export is written in stretches, held at a frame on `willResignActive`, carried on at `didBecomeActive`, and
+  joined without re-encoding. A continued-processing task is asked for only where iOS offers the chip in the
+  background. Faster through the chip warp, the single Vision drawing, shared contexts and no second write of
+  the file.
+- **HDR.** Standard-range pictures are raised to HLG reference white by a factor measured on the device.
+- **Also:** Compare (hold) in retouch panels; "No face / body found in this frame" under the shaping sliders.
+
+The model test has 88 checks. **None of the above has run on an iPhone** — `docs/videoza.md` §9 lists what to
+look at first and what each outcome means.

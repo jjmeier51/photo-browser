@@ -20,6 +20,17 @@
 	</array>
 	<!-- With no drive chosen, projects and exports live in Documents/Videoza: these two make that
 	     folder show in the Files app ("On My iPhone ▸ Videoza"). -->
+	<!-- An export that iOS lets run on out of sight (VZBackgroundExport.swift): the identifiers it may ask
+	     for a continued-processing task under — one per export, hence the pattern — and the background mode
+	     the task scheduler wants. Where iOS doesn't offer this, the export pauses and resumes instead. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).export.*</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>processing</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

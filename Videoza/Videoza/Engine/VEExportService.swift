@@ -126,7 +126,7 @@ nonisolated enum VEExportPreflight {
 
 @MainActor @Observable final class VEExportJob {
     nonisolated enum Status: Equatable, Sendable {
-        case preparing, exporting, finishing, done(URL), failed(VEError), cancelled
+        case preparing, exporting, paused, finishing, done(URL), failed(VEError), cancelled
     }
     private(set) var status: Status = .preparing
     private(set) var fraction: Double = 0
@@ -134,61 +134,150 @@ nonisolated enum VEExportPreflight {
     private(set) var framesWritten = 0
     private(set) var thumbnail: UIImage?
     private(set) var outputBytes: Int64 = 0
+    /// Videoza: iOS has agreed to let this export run on with the app out of sight (a "continued processing"
+    /// task, with the graphics chip — see `VZBackgroundExport`). Where it hasn't, the export waits instead.
+    private(set) var runsInBackground = false
+    /// Time spent waiting (not in front), left out of "elapsed" and of the time-left guess.
+    private var waited: TimeInterval = 0
+    private var waitingSince: Date?
     let settings: VEExportSettings
     let duration: VETime
     @ObservationIgnored private let cancelFlag = VECancelFlag()
+    @ObservationIgnored private let gate = VEExportGate()
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var away = false
+    /// The system's continued-processing task, when there is one (`BGContinuedProcessingTask`; kept untyped
+    /// because the type only exists from iOS 26).
+    @ObservationIgnored var systemTask: AnyObject?
+    @ObservationIgnored var systemTitle = ""
 
     init(settings: VEExportSettings, duration: VETime) {
         self.settings = settings
         self.duration = duration
     }
 
-    var elapsed: TimeInterval { Date().timeIntervalSince(startedAt) }
+    var elapsed: TimeInterval {
+        Date().timeIntervalSince(startedAt) - waited - (waitingSince.map { Date().timeIntervalSince($0) } ?? 0)
+    }
     var remaining: TimeInterval? {
-        guard fraction > 0.02 else { return nil }
+        guard fraction > 0.02, status != .paused else { return nil }
         return elapsed / fraction - elapsed
     }
-    var isRunning: Bool { status == .preparing || status == .exporting || status == .finishing }
+    var isRunning: Bool { status == .preparing || status == .exporting || status == .paused || status == .finishing }
 
     func cancel() {
         cancelFlag.cancel()
-        if status == .preparing { status = .cancelled }
+        gate.release()
+        if status == .preparing || status == .paused { status = .cancelled }
     }
 
-    /// Runs the export with a best-effort background window (EXP-7). Expiry cancels the export and
-    /// posts a local notification telling the user to open the app and export again.
+    /// Runs the export. Leaving the app no longer ends it (EXP-7 used to cancel it when the few minutes iOS
+    /// allows ran out): see `VEExportService` and `resignedActive` below.
     func start(project: VEProject, package: URL, store: VEDriveStore) {
         startedAt = Date()
         UIApplication.shared.isIdleTimerDisabled = true
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "VideoEditor.export") { [weak self] in
-            self?.cancelFlag.cancel()
-            Self.postInterruptedNotification()
-            self?.endBackgroundTask()
-        }
+        watchTheApp()
         let flag = cancelFlag
+        let gate = self.gate
         let settings = self.settings
         Task {
-            let result = await VEExportService.run(project: project, package: package, store: store, settings: settings, cancel: flag) { [weak self] update in
+            // Asked before the export begins: the question itself takes the app out of "active" for a moment,
+            // which would otherwise hold an export that had only just started.
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            VZBackgroundExport.begin(for: self, title: "Exporting \(settings.fileName)")
+            let result = await VEExportService.run(project: project, package: package, store: store, settings: settings, cancel: flag,
+                                                   gate: gate) { [weak self] update in
                 Task { @MainActor in self?.apply(update) }
             }
             switch result {
             case .success(let url):
                 outputBytes = store.fileSize(url)
+                fraction = 1
                 status = .done(url)
                 if settings.saveToPhotos { Self.saveCopyToPhotos(url) }
+                if away { Self.notify("Export finished", "\(settings.fileName) is ready in Videoza.") }
             case .failure(let e):
                 status = flag.isCancelled ? .cancelled : .failed(e)
+                if away, !flag.isCancelled { Self.notify("Export didn't finish", "Open Videoza to see what went wrong.") }
             }
+            VZBackgroundExport.end(for: self, success: { if case .done = status { return true } else { return false } }())
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+            observers.removeAll()
             UIApplication.shared.isIdleTimerDisabled = false
             endBackgroundTask()
+        }
+    }
+
+    // MARK: Leaving the app and coming back (Videoza)
+
+    private func watchTheApp() {
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.resignedActive() }
+        })
+        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.wentAway() }
+        })
+        observers.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.cameBack() }
+        })
+    }
+
+    /// The app is about to be out of front — the Home gesture, the app switcher, a lock, but also Control
+    /// Centre or a call's banner. The export is held **now**, while the encoder can still close what it has
+    /// written: a moment later, in the background, iOS has taken it away. (If the app doesn't go anywhere after
+    /// all, the export carries straight on and the only cost is that the file is joined from two parts.)
+    private func resignedActive() {
+        guard isRunning, !runsInBackground else { return }
+        gate.hold()
+        if waitingSince == nil { waitingSince = Date() }
+        // A little time to close the stretch under way, which iOS allows.
+        if backgroundTask == .invalid {
+            backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Videoza.export.hold") { [weak self] in
+                Task { @MainActor [weak self] in self?.endBackgroundTask() }
+            }
+        }
+    }
+
+    private func wentAway() {
+        away = true
+        guard isRunning, !runsInBackground else { return }
+        Self.notify("Export paused at \(Int(fraction * 100))%",
+                    "iOS doesn't let Videoza make video in the background. Open it and the export carries on from where it stopped.")
+    }
+
+    private func cameBack() {
+        away = false
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.noticeID])
+        if let since = waitingSince { waited += Date().timeIntervalSince(since); waitingSince = nil }
+        gate.release()
+        endBackgroundTask()
+    }
+
+    /// iOS has granted (true) or taken back (false) the right to run on out of sight.
+    func systemTaskChanged(granted: Bool) {
+        runsInBackground = granted
+        // Granted while the export was being held for leaving the front: it needn't wait any longer.
+        if granted, gate.isHeld {
+            if let since = waitingSince { waited += Date().timeIntervalSince(since); waitingSince = nil }
+            gate.release()
+        }
+        // Taken back while the app is away: hold, like any other time the app isn't in front.
+        if !granted, isRunning, UIApplication.shared.applicationState != .active {
+            gate.hold()
+            if waitingSince == nil { waitingSince = Date() }
+            Self.notify("Export paused at \(Int(fraction * 100))%", "Open Videoza and the export carries on from where it stopped.")
         }
     }
 
     private func apply(_ u: VEExportService.Update) {
         switch u {
         case .status(let s): if isRunning { status = s }
-        case .progress(let f, let frames): fraction = f; framesWritten = frames
+        case .progress(let f, let frames):
+            fraction = max(fraction, f)
+            framesWritten = max(framesWritten, frames)
+            VZBackgroundExport.progress(for: self, fraction: fraction)
         case .thumbnail(let img): thumbnail = img
         }
     }
@@ -197,11 +286,13 @@ nonisolated enum VEExportPreflight {
         if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask); backgroundTask = .invalid }
     }
 
-    private static func postInterruptedNotification() {
+    private static let noticeID = "Videoza.export"
+
+    private static func notify(_ title: String, _ body: String) {
         let content = UNMutableNotificationContent()
-        content.title = "Export was interrupted"
-        content.body = "Open the app to export again."
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "VideoEditor.exportInterrupted", content: content, trigger: nil))
+        content.title = title
+        content.body = body
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: noticeID, content: content, trigger: nil))
     }
 
     /// EXP-10: the optional Photos copy; a failure here never fails the export.
@@ -329,12 +420,42 @@ nonisolated final class VECancelFlag: @unchecked Sendable {
     func cancel() { lock.lock(); flag = true; lock.unlock() }
 }
 
+// MARK: - Pausing (Videoza)
+
+/// Lets the export be held where it is and carried on later. iOS takes the graphics chip and the video encoder
+/// away from an app the moment it is no longer in front (on an iPhone there is no permission that keeps them),
+/// so an export can't simply run on in the background: it used to be cancelled. Now it **stops at a frame**,
+/// keeps what it has made, and goes on from that frame when the app is in front again (`VEExportService.run`).
+nonisolated final class VEExportGate: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var held = false
+
+    var isHeld: Bool { condition.lock(); defer { condition.unlock() }; return held }
+    func hold() { condition.lock(); held = true; condition.unlock() }
+    func release() { condition.lock(); held = false; condition.broadcast(); condition.unlock() }
+    /// Blocks while held. Returns early when `cancel` is set (whoever sets it calls `release` too).
+    func waitWhileHeld(cancel: VECancelFlag) {
+        condition.lock()
+        while held && !cancel.isCancelled { condition.wait(until: Date().addingTimeInterval(0.5)) }
+        condition.unlock()
+    }
+}
+
 // MARK: - Export pipeline (EXP-3, EXP-5, EXP-6)
 
 /// `AVAssetReaderVideoCompositionOutput` (same composition and compositor as preview) →
 /// `AVAssetWriter` with explicit bitrate, profile and keyframe interval. Writes to the package's
 /// `renders/` on the same volume and renames into `Exports/` on success; a cancel or failure
 /// leaves no partial file.
+///
+/// **Videoza: in stretches, so it can be left and come back to.** The timeline is written a stretch at a time
+/// (`stretch` of it, each its own small file, video only but for the first). A video no longer than one stretch
+/// that is never held is written in one go, picture and sound together, straight to its final file — exactly as
+/// before, with nothing added. Otherwise the stretches are joined at the end without being encoded again
+/// (`join`), with the sound, which is encoded once for the whole timeline (it needs neither the graphics chip nor
+/// the video encoder). When the export is held (`VEExportGate`) the stretch under way is closed at the frame it
+/// has reached and kept; if closing it fails because iOS has already taken the encoder, only that stretch is
+/// made again. So leaving the app costs at most one stretch, never the export.
 nonisolated enum VEExportService {
     nonisolated enum Update: Sendable {
         case status(VEExportJob.Status)
@@ -342,9 +463,22 @@ nonisolated enum VEExportService {
         case thumbnail(UIImage)
     }
 
+    /// How much of the timeline one stretch covers at most.
+    static let stretch = CMTime(seconds: 120, preferredTimescale: 600)
+
+    private nonisolated struct Piece: Sendable { let url: URL; let start: CMTime; let end: CMTime; let whole: Bool }
+
+    private nonisolated enum Outcome: Sendable {
+        case finished                       // the stretch asked for, all of it
+        case held(CMTime)                   // closed early at this time; the file is good up to it
+        case lost(String)                   // nothing usable was made of this stretch
+        case failed(VEError)
+    }
+
     /// `@concurrent`: started from the main actor by `VEExportJob`; the pre-flight file checks,
     /// the composition build and the metadata reads must not run there.
     @concurrent static func run(project: VEProject, package: URL, store: VEDriveStore, settings: VEExportSettings, cancel: VECancelFlag,
+                                gate: VEExportGate = VEExportGate(),
                                 update: @escaping @Sendable (Update) -> Void) async -> Result<URL, VEError> {
         let pre = VEExportPreflight.check(project: project, settings: settings, store: store, package: package)
         if let b = pre.blockers.first { return .failure(b) }
@@ -375,47 +509,155 @@ nonisolated enum VEExportService {
         try? DriveWriter.createDirectory(at: exportsDir)
         let finalName = VENames.unique(VENames.sanitize(settings.fileName, fallback: "Export"), ext: "mp4", in: exportsDir)
         let partial = rendersDir.appendingPathComponent(".\(finalName).part.mp4")
-        try? FileManager.default.removeItem(at: partial)
+        // Anything an earlier export left behind under this name (the app was closed part-way).
+        func pieceURL(_ n: Int) -> URL { rendersDir.appendingPathComponent(".\(finalName).piece\(n).mp4") }
+        let soundURL = rendersDir.appendingPathComponent(".\(finalName).sound.m4a")
+        var made: [URL] = [partial, soundURL]
+        func clearUp() { for u in made { try? FileManager.default.removeItem(at: u) } }
+        clearUp()
+        // …and the parts of any export that never finished (the app was closed part-way): nothing else makes
+        // hidden files in `renders/`, and only one export of a project runs at a time.
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: rendersDir.path)) ?? []
+        where name.hasPrefix(".") && (name.hasSuffix(".mp4") || name.hasSuffix(".m4a")) {
+            try? FileManager.default.removeItem(at: rendersDir.appendingPathComponent(name))
+        }
         store.assertUnderDrive(partial)
 
-        // A dedicated serial queue (EXP-12): the pump blocks on the writer, which must not tie up a
-        // cooperative-pool thread.
-        let result: Result<URL, VEError> = await withCheckedContinuation { cont in
-            DispatchQueue(label: "VideoEditor.export", qos: .userInitiated).async {
-                cont.resume(returning: encode(built: built, to: partial, canvas: exportCanvas, settings: settings, metadata: metadata,
-                                              cancel: cancel, update: update))
+        let total = built.duration
+        let queue = DispatchQueue(label: "VideoEditor.export", qos: .userInitiated)
+        /// Waits out a hold (on the export's own queue — never a thread of the shared pool). False: cancelled.
+        func front() async -> Bool {
+            if gate.isHeld {
+                update(.status(.paused))
+                await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                    queue.async { gate.waitWhileHeld(cancel: cancel); cont.resume() }
+                }
+            }
+            return !cancel.isCancelled
+        }
+        var pieces: [Piece] = []
+        var cursor = CMTime.zero
+        var stumbles = 0
+        var number = 0
+        while cursor < total {
+            guard await front() else { clearUp(); return .failure(.cancelled) }
+            update(.status(.exporting))
+            let end = min(total, cursor + stretch)
+            // One go, picture and sound together, when the whole timeline fits in the first stretch.
+            let whole = pieces.isEmpty && cursor == .zero && end == total
+            let url = whole ? partial : pieceURL(number)
+            number += 1
+            if !whole { made.append(url) }
+            try? FileManager.default.removeItem(at: url)
+            let from = cursor
+            // A dedicated serial queue (EXP-12): the pump blocks on the writer, which must not tie up a
+            // cooperative-pool thread.
+            let outcome: Outcome = await withCheckedContinuation { cont in
+                queue.async {
+                    cont.resume(returning: encode(built: built, to: url, from: from, until: end, withSound: whole, canvas: exportCanvas,
+                                                  settings: settings, metadata: whole ? metadata : VEExportMetadata(),
+                                                  cancel: cancel, gate: gate, update: update))
+                }
+            }
+            switch outcome {
+            case .finished:
+                pieces.append(Piece(url: url, start: from, end: end, whole: whole))
+                cursor = end
+                stumbles = 0
+            case .held(let at):
+                if at > from {
+                    // What was to be the whole file is now only its first part: out of the final file's place,
+                    // which the join will write to.
+                    var kept = url
+                    if whole {
+                        kept = pieceURL(number)
+                        number += 1
+                        made.append(kept)
+                        try? FileManager.default.removeItem(at: kept)
+                        do { try FileManager.default.moveItem(at: url, to: kept) } catch {
+                            try? FileManager.default.removeItem(at: url)
+                            continue                       // (couldn't be kept: made again from `from`)
+                        }
+                    }
+                    pieces.append(Piece(url: kept, start: from, end: at, whole: false))
+                    cursor = at
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                stumbles = 0
+            case .lost(let why):
+                try? FileManager.default.removeItem(at: url)
+                // Held: iOS took the encoder before the stretch could be closed — it is made again on return.
+                // Not held: a real fault; tried once more, then reported.
+                if !gate.isHeld {
+                    stumbles += 1
+                    if stumbles > 1 { clearUp(); return .failure(.exportFailed(why)) }
+                }
+            case .failed(let e):
+                clearUp()
+                return .failure(e)
             }
         }
+        if cancel.isCancelled { clearUp(); return .failure(.cancelled) }
 
-        switch result {
-        case .failure(let e):
+        // One piece that is the whole video is already the file. Otherwise: the sound, then the join.
+        if !(pieces.count == 1 && pieces[0].whole) {
+            // Each of the two steps is tried again once if it fails — most likely because the app was left
+            // while it ran — and a video whose sound couldn't be made is a failure, not a silent success.
+            var sound: URL?
+            if !built.composition.tracks(withMediaType: .audio).isEmpty {
+                var ok = false
+                for _ in 0..<2 where !ok {
+                    guard await front() else { clearUp(); return .failure(.cancelled) }
+                    update(.status(.finishing))
+                    ok = await withCheckedContinuation { cont in
+                        queue.async { cont.resume(returning: encodeSound(built: built, to: soundURL, settings: settings, cancel: cancel)) }
+                    }
+                    if cancel.isCancelled { clearUp(); return .failure(.cancelled) }
+                }
+                guard ok else { clearUp(); return .failure(.exportFailed("The video's sound couldn't be made.")) }
+                sound = soundURL
+            }
+            var problem: String? = "The parts of the video couldn't be put together."
+            for _ in 0..<2 where problem != nil {
+                guard await front() else { clearUp(); return .failure(.cancelled) }
+                update(.status(.finishing))
+                problem = await join(pieces, sound: sound, to: partial, metadata: metadata, total: total)
+            }
+            if let problem {
+                clearUp()
+                return .failure(.exportFailed(problem))
+            }
+            for u in made where u != partial { try? FileManager.default.removeItem(at: u) }
+            DriveWriter.fullSyncFileAndParent(partial)
+        }
+
+        update(.status(.finishing))
+        let dest = exportsDir.appendingPathComponent(finalName)
+        // File-system dates = the oldest source date too, so the browser's date sort, year
+        // filter and Age treat the export like the footage it came from. Set on the temp so the
+        // final directory entry is written once.
+        if let d = metadata.date {
+            try? FileManager.default.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: partial.path)
+            DriveWriter.fullSync(partial)
+        }
+        do {
+            try store.coordinatedMove(from: partial, to: dest)
+            VELog.export.log("exported \(finalName)")
+            VELog.file("export \(finalName) ok")
+            update(.progress(1, 0))
+            return .success(dest)
+        } catch {
             try? FileManager.default.removeItem(at: partial)
-            return .failure(e)
-        case .success:
-            update(.status(.finishing))
-            let dest = exportsDir.appendingPathComponent(finalName)
-            // File-system dates = the oldest source date too, so the browser's date sort, year
-            // filter and Age treat the export like the footage it came from. Set on the temp so the
-            // final directory entry is written once.
-            if let d = metadata.date {
-                try? FileManager.default.setAttributes([.creationDate: d, .modificationDate: d], ofItemAtPath: partial.path)
-                DriveWriter.fullSync(partial)
-            }
-            do {
-                try store.coordinatedMove(from: partial, to: dest)
-                VELog.export.log("exported \(finalName)")
-                VELog.file("export \(finalName) ok")
-                return .success(dest)
-            } catch {
-                try? FileManager.default.removeItem(at: partial)
-                if VEDriveStore.isDriveLoss(error) { return .failure(.driveUnavailable) }
-                return .failure(.exportFailed("The finished video couldn't be moved into Exports."))
-            }
+            if VEDriveStore.isDriveLoss(error) { return .failure(.driveUnavailable) }
+            return .failure(.exportFailed("The finished video couldn't be moved into Exports."))
         }
     }
 
-    private static func encode(built: VEBuiltComposition, to url: URL, canvas: VECanvas, settings: VEExportSettings, metadata: VEExportMetadata,
-                               cancel: VECancelFlag, update: @escaping @Sendable (Update) -> Void) -> Result<URL, VEError> {
+    /// One stretch of the timeline, `from` up to `end`, into its own file.
+    private static func encode(built: VEBuiltComposition, to url: URL, from: CMTime, until end: CMTime, withSound: Bool, canvas: VECanvas,
+                               settings: VEExportSettings, metadata: VEExportMetadata,
+                               cancel: VECancelFlag, gate: VEExportGate, update: @escaping @Sendable (Update) -> Void) -> Outcome {
         let composition = built.composition
         let hdr = built.isHDR
         let reader: AVAssetReader
@@ -424,8 +666,9 @@ nonisolated enum VEExportService {
             reader = try AVAssetReader(asset: composition)
             writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         } catch {
-            return .failure(.exportFailed("The encoder couldn't be started."))
+            return .lost("The encoder couldn't be started.")
         }
+        reader.timeRange = CMTimeRange(start: from, end: end)
 
         // Reader outputs. HDR frames come out of the compositor as 64-bit RGBA half; the reader
         // hands them to the encoder as 10-bit 4:2:0 (the HEVC Main 10 native input).
@@ -435,16 +678,13 @@ nonisolated enum VEExportService {
                                                            videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: readerFormat])
         videoOut.videoComposition = built.videoComposition
         videoOut.alwaysCopiesSampleData = false
-        guard reader.canAdd(videoOut) else { return .failure(.exportFailed("The video track couldn't be read.")) }
+        guard reader.canAdd(videoOut) else { return .failed(.exportFailed("The video track couldn't be read.")) }
         reader.add(videoOut)
 
         let audioTracks = composition.tracks(withMediaType: .audio)
         var audioOut: AVAssetReaderAudioMixOutput?
-        if !audioTracks.isEmpty {
-            let pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
-                                      AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-                                      AVLinearPCMIsNonInterleaved: false]
-            let a = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: pcm)
+        if withSound, !audioTracks.isEmpty {
+            let a = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: pcmSettings)
             a.audioMix = built.audioMix
             a.audioTimePitchAlgorithm = .spectral
             a.alwaysCopiesSampleData = false
@@ -480,45 +720,52 @@ nonisolated enum VEExportService {
         ]
         guard writer.canApply(outputSettings: videoSettings, forMediaType: .video) else {
             let what = hdr ? "10-bit HDR HEVC" : settings.effectiveCodec.label
-            return .failure(.exportFailed("This device can't encode \(what) at \(settings.resolution.label)."))
+            return .failed(.exportFailed("This device can't encode \(what) at \(settings.resolution.label)."))
         }
         let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         videoIn.expectsMediaDataInRealTime = false
-        guard writer.canAdd(videoIn) else { return .failure(.exportFailed("The video encoder couldn't be configured.")) }
+        guard writer.canAdd(videoIn) else { return .failed(.exportFailed("The video encoder couldn't be configured.")) }
         writer.add(videoIn)
 
         var audioIn: AVAssetWriterInput?
         if audioOut != nil {
-            let aac: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
-                                      AVEncoderBitRateKey: settings.audioBitrateBps]
-            let a = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
+            let a = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings(settings))
             a.expectsMediaDataInRealTime = false
             if writer.canAdd(a) { writer.add(a); audioIn = a }
         }
-        writer.shouldOptimizeForNetworkUse = true
+        // Videoza: not "optimised for network use". That made the finished file be written out a second time
+        // with its index moved to the front — a full extra pass over a large file on the drive, for the sake
+        // of playing while downloading from a web server, which these files never do.
+        writer.shouldOptimizeForNetworkUse = false
         writer.metadata = metadata.items
 
         guard reader.startReading() else {
-            return .failure(.exportFailed("The timeline couldn't be read: \(reader.error?.localizedDescription ?? "unknown error")."))
+            return .lost("The timeline couldn't be read: \(reader.error?.localizedDescription ?? "unknown error").")
         }
         guard writer.startWriting() else {
             reader.cancelReading()
-            return .failure(.exportFailed("The file couldn't be created on the drive."))
+            if let e = writer.error, VEDriveStore.isDriveLoss(e) { return .failed(.driveUnavailable) }
+            return .lost("The file couldn't be created on the drive.")
         }
-        writer.startSession(atSourceTime: .zero)
+        writer.startSession(atSourceTime: from)
         update(.status(.exporting))
 
         let total = max(0.001, built.duration.seconds)
+        let frame = CMTime(value: 1, timescale: CMTimeScale(max(1, settings.frameRate)))
         let group = DispatchGroup()
         let videoQueue = DispatchQueue(label: "VideoEditor.export.video")
         let audioQueue = DispatchQueue(label: "VideoEditor.export.audio")
         let thumbContext = CIContext(options: [.cacheIntermediates: false])
-        let state = ExportProgressState()
+        let state = ExportProgressState(start: from)
 
         group.enter()
         videoIn.requestMediaDataWhenReady(on: videoQueue) {
             while videoIn.isReadyForMoreMediaData {
                 if cancel.isCancelled { videoIn.markAsFinished(); state.finishVideo(group); return }
+                // Held: no more frames are asked for. What has been written is closed below. (Once either the
+                // picture or the sound has stopped for a hold, the stretch ends there even if the hold has
+                // already been let go — or it would finish as a whole file with its sound cut short.)
+                if gate.isHeld || state.wasHeld { state.hold(); videoIn.markAsFinished(); state.finishVideo(group); return }
                 guard let sb = videoOut.copyNextSampleBuffer() else {
                     videoIn.markAsFinished(); state.finishVideo(group); return
                 }
@@ -526,7 +773,10 @@ nonisolated enum VEExportService {
                     state.fail("The encoder rejected a frame: \(writer.error?.localizedDescription ?? "unknown error").")
                     videoIn.markAsFinished(); state.finishVideo(group); return
                 }
-                let pts = CMSampleBufferGetPresentationTimeStamp(sb).seconds
+                let stamp = CMSampleBufferGetPresentationTimeStamp(sb)
+                let length = CMSampleBufferGetDuration(sb)
+                state.reached(stamp + (length.isValid && length > .zero ? length : frame))
+                let pts = stamp.seconds
                 let frames = state.bumpFrames()
                 if frames % 10 == 0 { update(.progress(min(0.99, pts / total), frames)) }
                 // Live thumbnail about once a second (EXP-6).
@@ -542,7 +792,8 @@ nonisolated enum VEExportService {
             group.enter()
             audioIn.requestMediaDataWhenReady(on: audioQueue) {
                 while audioIn.isReadyForMoreMediaData {
-                    if cancel.isCancelled { audioIn.markAsFinished(); state.finishAudio(group); return }
+                    if gate.isHeld || state.wasHeld { state.hold() }
+                    if cancel.isCancelled || state.wasHeld { audioIn.markAsFinished(); state.finishAudio(group); return }
                     guard let sb = audioOut.copyNextSampleBuffer() else { audioIn.markAsFinished(); state.finishAudio(group); return }
                     if !audioIn.append(sb) { audioIn.markAsFinished(); state.finishAudio(group); return }
                 }
@@ -552,29 +803,123 @@ nonisolated enum VEExportService {
 
         if cancel.isCancelled {
             reader.cancelReading(); writer.cancelWriting()
-            return .failure(.cancelled)
+            return .failed(.cancelled)
         }
         if let msg = state.failure {
             reader.cancelReading(); writer.cancelWriting()
-            return .failure(.exportFailed(msg))
+            if let e = writer.error, VEDriveStore.isDriveLoss(e) { return .failed(.driveUnavailable) }
+            return .lost(msg)
         }
-        if reader.status == .failed {
+        let heldAt: CMTime? = state.wasHeld ? state.end : nil
+        if let heldAt {
+            reader.cancelReading()
+            guard heldAt > from else { writer.cancelWriting(); return .held(from) }
+            writer.endSession(atSourceTime: heldAt)
+        } else if reader.status == .failed {
             writer.cancelWriting()
             let e = reader.error
-            if let e, VEDriveStore.isDriveLoss(e) { return .failure(.driveUnavailable) }
-            return .failure(.exportFailed("Reading the timeline failed: \(e?.localizedDescription ?? "unknown error")."))
+            if let e, VEDriveStore.isDriveLoss(e) { return .failed(.driveUnavailable) }
+            return .lost("Reading the timeline failed: \(e?.localizedDescription ?? "unknown error").")
         }
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
         guard writer.status == .completed else {
             let e = writer.error
-            if let e, VEDriveStore.isDriveLoss(e) { return .failure(.driveUnavailable) }
-            return .failure(.exportFailed("Writing the file failed: \(e?.localizedDescription ?? "unknown error")."))
+            if let e, VEDriveStore.isDriveLoss(e) { return .failed(.driveUnavailable) }
+            return .lost("Writing the file failed: \(e?.localizedDescription ?? "unknown error").")
         }
         DriveWriter.fullSyncFileAndParent(url)
-        update(.progress(1, state.frames))
-        return .success(url)
+        if let heldAt { return .held(heldAt) }
+        return .finished
+    }
+
+    private static let pcmSettings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+                                                     AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+                                                     AVLinearPCMIsNonInterleaved: false]
+
+    private static func aacSettings(_ settings: VEExportSettings) -> [String: Any] {
+        [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2, AVEncoderBitRateKey: settings.audioBitrateBps]
+    }
+
+    /// The whole timeline's sound, by itself (for an export made in stretches). No picture is drawn, so this
+    /// needs nothing that iOS withholds in the background, and takes seconds.
+    private static func encodeSound(built: VEBuiltComposition, to url: URL, settings: VEExportSettings, cancel: VECancelFlag) -> Bool {
+        let tracks = built.composition.tracks(withMediaType: .audio)
+        guard !tracks.isEmpty, let reader = try? AVAssetReader(asset: built.composition) else { return false }
+        try? FileManager.default.removeItem(at: url)
+        guard let writer = try? AVAssetWriter(outputURL: url, fileType: .m4a) else { return false }
+        let out = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: pcmSettings)
+        out.audioMix = built.audioMix
+        out.audioTimePitchAlgorithm = .spectral
+        out.alwaysCopiesSampleData = false
+        guard reader.canAdd(out) else { return false }
+        reader.add(out)
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aacSettings(settings))
+        input.expectsMediaDataInRealTime = false
+        guard writer.canAdd(input) else { return false }
+        writer.add(input)
+        guard reader.startReading(), writer.startWriting() else { reader.cancelReading(); return false }
+        writer.startSession(atSourceTime: .zero)
+        let finished = DispatchSemaphore(value: 0)
+        input.requestMediaDataWhenReady(on: DispatchQueue(label: "VideoEditor.export.sound")) {
+            while input.isReadyForMoreMediaData {
+                guard !cancel.isCancelled, let sb = out.copyNextSampleBuffer(), input.append(sb) else {
+                    input.markAsFinished(); finished.signal(); return
+                }
+            }
+        }
+        finished.wait()
+        if cancel.isCancelled || reader.status == .failed { reader.cancelReading(); writer.cancelWriting(); return false }
+        let done = DispatchSemaphore(value: 0)
+        writer.finishWriting { done.signal() }
+        done.wait()
+        return writer.status == .completed
+    }
+
+    /// The stretches end to end, with the sound, into one file — the pictures and the sound are copied as they
+    /// are, not encoded again. Returns what went wrong, or nil.
+    @concurrent private static func join(_ pieces: [Piece], sound: URL?, to url: URL, metadata: VEExportMetadata, total: CMTime) async -> String? {
+        let joined = AVMutableComposition()
+        guard let video = joined.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            return "The parts of the video couldn't be put together."
+        }
+        do {
+            for piece in pieces {
+                let asset = AVURLAsset(url: piece.url)
+                guard let track = try await asset.loadTracks(withMediaType: .video).first else { return "A part of the video couldn't be read back." }
+                let range = try await track.load(.timeRange)
+                // Each goes on where the last one ended, so no gap can open between two of them.
+                let take = CMTimeRange(start: range.start, duration: min(range.duration, piece.end - piece.start))
+                try video.insertTimeRange(take, of: track, at: joined.duration)
+            }
+            if let sound {
+                let asset = AVURLAsset(url: sound)
+                if let track = try await asset.loadTracks(withMediaType: .audio).first,
+                   let lane = joined.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+                    let range = try await track.load(.timeRange)
+                    try lane.insertTimeRange(CMTimeRange(start: range.start, duration: min(range.duration, joined.duration)), of: track, at: .zero)
+                }
+            }
+        } catch {
+            return "The parts of the video couldn't be put together: \(error.localizedDescription)"
+        }
+        guard let session = AVAssetExportSession(asset: joined, presetName: AVAssetExportPresetPassthrough) else {
+            return "The parts of the video couldn't be put together."
+        }
+        try? FileManager.default.removeItem(at: url)
+        session.outputURL = url
+        session.outputFileType = .mp4
+        session.metadata = metadata.items
+        session.shouldOptimizeForNetworkUse = false
+        nonisolated(unsafe) let running = session
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            running.exportAsynchronously { cont.resume() }
+        }
+        guard running.status == .completed else {
+            return "The parts of the video couldn't be put together: \(running.error?.localizedDescription ?? "unknown error")."
+        }
+        return nil
     }
 
     /// Mutable progress shared by the two writer callbacks.
@@ -582,8 +927,16 @@ nonisolated enum VEExportService {
         private let lock = NSLock()
         private(set) var frames = 0
         private(set) var failure: String?
+        /// Where the last frame written ends (the stretch's start until one is).
+        private var reachedEnd: CMTime
+        private var heldFlag = false
+        var end: CMTime { lock.lock(); defer { lock.unlock() }; return reachedEnd }
+        var wasHeld: Bool { lock.lock(); defer { lock.unlock() }; return heldFlag }
         private var videoDone = false, audioDone = false
+        init(start: CMTime) { reachedEnd = start }
         func bumpFrames() -> Int { lock.lock(); frames += 1; let f = frames; lock.unlock(); return f }
+        func reached(_ t: CMTime) { lock.lock(); if t > reachedEnd { reachedEnd = t }; lock.unlock() }
+        func hold() { lock.lock(); heldFlag = true; lock.unlock() }
         func fail(_ m: String) { lock.lock(); if failure == nil { failure = m }; lock.unlock() }
         func finishVideo(_ g: DispatchGroup) { lock.lock(); let was = videoDone; videoDone = true; lock.unlock(); if !was { g.leave() } }
         func finishAudio(_ g: DispatchGroup) { lock.lock(); let was = audioDone; audioDone = true; lock.unlock(); if !was { g.leave() } }

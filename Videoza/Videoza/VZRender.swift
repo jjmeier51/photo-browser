@@ -3,6 +3,7 @@ import CoreImage
 import CoreGraphics
 import CoreVideo
 import Vision
+import Metal
 import UIKit
 
 /// Drawing Videoza's clip effects (`VZClipFX`) — called by the compositor (`VECompositor.compose`) for every
@@ -18,24 +19,33 @@ import UIKit
 /// are main-actor by default there; they are called from the render queue here, which the compiler notes as
 /// warnings in this file and which is sound: none of them touches shared state.
 ///
-/// **Speed.** Looking at a frame (faces, the body, the person's outline) and the photo editor's mesh warp
-/// (Core Graphics, on the processor) cost tens of milliseconds, so the preview works on a smaller copy
-/// (`previewSide`) and still plays below full speed while a retouch is on; the export does every frame at
-/// full size and simply takes longer. Looks are kept per frame (`VZAnalyzer`) so a paused frame redraws at
-/// once while a slider moves, and smoothed from frame to frame so a shape doesn't shimmer.
+/// **Speed.** What costs time is looking at a frame (faces, the body, the person's outline — Vision) and the
+/// mesh warp. The warp runs on the graphics chip (`VZKernels.mesh`, checked against a known picture before it
+/// is trusted — `meshWorks`); the photo editor's own warp (Core Graphics, on the processor, with the frame
+/// read back from the chip and sent up again) is what is left when that check fails or the person turns it
+/// off, and is many times slower. A frame is drawn small once for all three lookers (`VZAnalyzer`), looks
+/// are kept per frame so a paused frame redraws at once while a slider moves, and they are smoothed from
+/// frame to frame so a shape doesn't shimmer. The preview works on a smaller copy (`side`); the export does
+/// every frame at full size.
 nonisolated enum VZFX {
     /// The longer side the retouch works at in the preview.
     static let previewSide: CGFloat = 960
 
+    /// …and while a control is being dragged with only the slow warp to draw it: smaller still, so the
+    /// picture keeps up with the finger. (Let go, and the frame is drawn again at `previewSide`.)
+    static func side(rough: Bool) -> CGFloat {
+        rough && !VZRetouchRender.warpsOnChip ? 600 : previewSide
+    }
+
     /// Stage 1 (see above). `image` is the oriented frame with its origin at (0,0).
-    static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool) -> CIImage {
+    static func shape(_ fx: VZClipFX, image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool, rough: Bool = false) -> CIImage {
         var img = image
         if !fx.lens.isOff { img = VZLensRender.apply(fx.lens, to: img) }
         if fx.needsAnalysis {
             // What is found in a frame is found in the frame as the lens correction left it, so the looks kept
             // for a clip are kept per correction: changing it must not leave faces where they used to be.
             let looked = fx.lens.isOff ? key : "\(key)|\(fx.lens.amount)|\(fx.lens.zoom)"
-            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, fast: fast, hdr: hdr)
+            img = VZRetouchRender.apply(fx, to: img, key: looked, time: time, fast: fast, hdr: hdr, rough: rough)
         }
         if !fx.warps.isEmpty { img = VZWarpRender.apply(fx.warps, to: img) }
         return img
@@ -145,6 +155,50 @@ nonisolated enum VZKernels {
         guard let library else { return nil }
         return try? CIKernel(functionName: "vzMesh", fromMetalLibraryData: library)
     }()
+
+    /// Whether the mesh kernel is there **and does what it should**. It has never been run on a device, so
+    /// before any frame is trusted to it, it is given a small picture with a known mesh and the answer is
+    /// read back: the part that should have moved right and down must have. A kernel that didn't build, or
+    /// moves things the wrong way, fails here and the photo editor's own warp is used instead.
+    /// `rowsFromBottom` is found by the same trial: which way up the mesh's picture has to be handed over.
+    static let meshCheck: (works: Bool, rowsFromBottom: Bool) = {
+        guard mesh != nil else { return (false, false) }
+        for flipped in [false, true] where trial(rowsFromBottom: flipped) { return (true, flipped) }
+        return (false, false)
+    }()
+    static var meshWorks: Bool { meshCheck.works }
+
+    /// A 32 × 32 picture: red on its right half, green in its top eighth. A 5 × 5 mesh moves the row a quarter
+    /// of the way down from the top a quarter of the picture right and a quarter down, and nothing else. At
+    /// (20, 24) — on that row — the picture was red, not green; after the warp it is what was at (12, 32):
+    /// not red, green. Anything else (no move, a move the other way, the mesh upside down) reads otherwise.
+    private static func trial(rowsFromBottom: Bool) -> Bool {
+        let n = 32
+        var pixels = [Float](repeating: 0, count: n * n * 4)
+        for row in 0..<n {                                   // row 0 is the top
+            for x in 0..<n {
+                let i = (row * n + x) * 4
+                pixels[i] = x >= 16 ? 1 : 0
+                pixels[i + 1] = row < 4 ? 1 : 0
+                pixels[i + 3] = 1
+            }
+        }
+        let picture = CIImage(bitmapData: pixels.withUnsafeBufferPointer { Data(buffer: $0) }, bytesPerRow: n * 16,
+                              size: CGSize(width: n, height: n), format: .RGBAf, colorSpace: nil)
+        var field = ReshapeField(cols: 5, rows: 5)
+        for i in 1...3 { field.dx[1 * 5 + i] = 0.25; field.dy[1 * 5 + i] = 0.25 }
+        guard let out = VZRetouchRender.meshOnChip(picture, field: field, mask: nil, rowsFromBottom: rowsFromBottom) else { return false }
+        var back = [Float](repeating: 0, count: n * n * 4)
+        let context = CIContext(options: [.workingColorSpace: NSNull(), .cacheIntermediates: false])
+        back.withUnsafeMutableBytes { raw in
+            context.render(out, toBitmap: raw.baseAddress!, rowBytes: n * 16, bounds: CGRect(x: 0, y: 0, width: n, height: n),
+                           format: .RGBAf, colorSpace: nil)
+        }
+        // (20, 24) counted from the bottom is row 7 from the top; the three pixels round it must agree.
+        var red: Float = 0, green: Float = 0
+        for row in 6...8 { for x in 19...21 { red += back[(row * n + x) * 4]; green += back[(row * n + x) * 4 + 1] } }
+        return red / 9 < 0.25 && green / 9 > 0.75
+    }
 }
 
 // MARK: - Lens
@@ -216,6 +270,9 @@ nonisolated struct VZLook: @unchecked Sendable {
     var face: FaceLandmarks?
     /// White where a person is (any size; stretched over the frame when used).
     var person: CIImage?
+    /// Whether a face / a body was looked for in this frame (so "not found" can be told from "not asked").
+    var askedFace = false
+    var askedBody = false
 }
 
 /// Finds the face, the body and the person's outline in frames, on the device (Vision), and remembers them.
@@ -228,8 +285,46 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
     /// The last look per clip, for smoothing: (source time, look).
     private var last: [String: (VETime, VZLook)] = [:]
 
+    /// Draws the small copy the lookers are given (see `drawn`).
+    private static let context: CIContext = {
+        let options: [CIContextOption: Any] = [.cacheIntermediates: false, .name: "Videoza.look"]
+        if let device = MTLCreateSystemDefaultDevice() { return CIContext(mtlDevice: device, options: options) }
+        return CIContext(options: options)
+    }()
+    /// The person-outline request is kept from frame to frame while they follow one another: it is the kind
+    /// that steadies itself over a run of frames, and making one anew for every frame costs time. A jump
+    /// (a scrub, another clip) starts a fresh one so nothing of the old place is carried over.
+    private let visionLock = NSLock()
+    private var personRequest: VNGeneratePersonSegmentationRequest?
+    private var personAt: (key: String, time: VETime)?
+
     func forget() {
         lock.lock(); kept.removeAll(); order.removeAll(); last.removeAll(); lock.unlock()
+        visionLock.lock(); personRequest = nil; personAt = nil; visionLock.unlock()
+    }
+
+    /// What was last found for a clip (`key` as the compositor gives it — the clip's id), for the panels'
+    /// "no face in this frame" line. nil: nothing has been looked at yet.
+    func latest(for clip: String) -> VZLook? {
+        lock.lock(); defer { lock.unlock() }
+        return last.first { $0.key == clip || $0.key.hasPrefix(clip + "|") }?.value.1
+    }
+
+    /// The frame drawn once, small, into a buffer of its own. The three lookers used to be handed the frame's
+    /// whole recipe — decode, turn, lens correction, shrink — and each drew it again for itself.
+    private static func drawn(_ image: CIImage) -> CVPixelBuffer? {
+        let e = image.extent
+        let w = Int(e.width.rounded(.down)), h = Int(e.height.rounded(.down))
+        guard w >= 16, h >= 16 else { return nil }
+        var made: CVPixelBuffer?
+        let attributes: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+                                           kCVPixelBufferMetalCompatibilityKey: true]
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &made) == kCVReturnSuccess,
+              let buffer = made else { return nil }
+        let moved = image.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+        context.render(moved, to: buffer, bounds: CGRect(x: 0, y: 0, width: w, height: h),
+                       colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return buffer
     }
 
     /// `image`: the frame (any size, origin at 0,0). `key`: the clip. `time`: the frame's time in its source.
@@ -244,11 +339,14 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
         // Vision scales its input anyway; a small copy keeps the hand-over cheap.
         let e = image.extent
         let k = min(1, 720 / max(e.width, e.height, 1))
-        let small = k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k)) : image
+        let shrunk = k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k)) : image
+        let buffer = Self.drawn(shrunk)
+        let small = buffer.map { CIImage(cvPixelBuffer: $0) } ?? shrunk
         var found = VZLook()
+        found.askedFace = face; found.askedBody = body
         if body { found.body = BodyPose.detect(in: small) }
         if face { found.face = FaceDetect.detect(in: small) }
-        if person { found.person = Self.personMask(small) }
+        if person { found.person = personMask(small, buffer: buffer, key: key, time: time) }
 
         // Frames that follow one another: lean on the one before, so landmarks don't jump about.
         if let (t0, prev) = before, time > t0, time - t0 < 250_000 {
@@ -265,13 +363,26 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
         return found
     }
 
-    private static func personMask(_ image: CIImage) -> CIImage? {
-        let request = VNGeneratePersonSegmentationRequest()
-        request.qualityLevel = .balanced
-        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
-        let handler = VNImageRequestHandler(ciImage: image, options: [:])
-        guard (try? handler.perform([request])) != nil, let buffer = request.results?.first?.pixelBuffer else { return nil }
-        return CIImage(cvPixelBuffer: buffer)
+    private func personMask(_ image: CIImage, buffer: CVPixelBuffer?, key: String, time: VETime) -> CIImage? {
+        visionLock.lock(); defer { visionLock.unlock() }
+        let follows = personAt.map { $0.key == key && time > $0.time && time - $0.time < 250_000 } ?? false
+        let request: VNGeneratePersonSegmentationRequest
+        if follows, let kept = personRequest {
+            request = kept
+        } else {
+            request = VNGeneratePersonSegmentationRequest()
+            request.qualityLevel = .balanced
+            request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+            personRequest = request
+        }
+        personAt = (key, time)
+        let handler = buffer.map { VNImageRequestHandler(cvPixelBuffer: $0, options: [:]) }
+            ?? VNImageRequestHandler(ciImage: image, options: [:])
+        guard (try? handler.perform([request])) != nil, let mask = request.results?.first?.pixelBuffer else {
+            personRequest = nil
+            return nil
+        }
+        return CIImage(cvPixelBuffer: mask)
     }
 
     // MARK: Smoothing
@@ -333,17 +444,18 @@ nonisolated final class VZAnalyzer: @unchecked Sendable {
 // MARK: - Retouch
 
 nonisolated enum VZRetouchRender {
-    /// Whether the mesh warp runs on the graphics chip (`VZKernels.mesh`) rather than through the photo
-    /// editor's own Core Graphics warp. Off unless the person turns it on in Settings: the kernel has not
-    /// been tried on a device.
-    nonisolated(unsafe) static var fastWarp = UserDefaults.standard.bool(forKey: "videoza.fastWarp")
+    /// Whether the mesh warp may run on the graphics chip (`VZKernels.mesh`) rather than through the photo
+    /// editor's own Core Graphics warp. On unless the person turns it off in Settings — and even then only
+    /// used once the kernel has passed its trial (`VZKernels.meshWorks`).
+    nonisolated(unsafe) static var fastWarp = (UserDefaults.standard.object(forKey: "videoza.fastWarp") as? Bool) ?? true
+    static var warpsOnChip: Bool { fastWarp && VZKernels.meshWorks }
 
-    static func apply(_ fx: VZClipFX, to image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool) -> CIImage {
+    static func apply(_ fx: VZClipFX, to image: CIImage, key: String, time: VETime, fast: Bool, hdr: Bool, rough: Bool = false) -> CIImage {
         let full = image.extent
         guard !full.isInfinite, !full.isNull, full.width >= 16, full.height >= 16 else { return image }
 
         // The preview works on a smaller copy; everything below is in that copy's pixels.
-        let k = fast ? min(1, VZFX.previewSide / max(full.width, full.height)) : 1
+        let k = fast ? min(1, VZFX.side(rough: rough && !fx.shape.isZero) / max(full.width, full.height)) : 1
         var img = k < 1 ? image.transformed(by: CGAffineTransform(scaleX: k, y: k), highQualityDownsample: true) : image
         img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
         let e = CGRect(x: 0, y: 0, width: img.extent.width.rounded(.down), height: img.extent.height.rounded(.down))
@@ -467,43 +579,61 @@ nonisolated enum VZRetouchRender {
         s.head = shape.head; s.forehead = shape.forehead; s.eyes = shape.eyes; s.nose = -shape.nose
         s.ears = shape.ears; s.chin = shape.chin; s.lips = shape.lips; s.smile = shape.smile
         let marks = EditLandmarks(body: look.body, face: look.face)
-        guard var field = BodyWarp.field(for: s, landmarks: marks, imageAspect: e.width / e.height) else { return image }
-        // Only the person moves: the background stays where it is.
-        if let person { field = BodyWarp.modulate(field, byMask: person, context: PhotoEditorIO.context) }
-        if fastWarp, let out = meshOnChip(image, field: field) { return out }
-        return ReshapeWarp.apply(image, field: field, hdr: hdr, fast: fast).cropped(to: e)
+        guard let field = BodyWarp.field(for: s, landmarks: marks, imageAspect: e.width / e.height) else { return image }
+        // On the graphics chip: the frame never leaves it, and only the person moves (the outline is applied
+        // there too, softened to about a mesh square as the other way's is).
+        if warpsOnChip {
+            let soft = person.map { $0.clampedToExtent().applyingGaussianBlur(sigma: Double(e.width) / Double(max(8, field.cols)) * 0.5).cropped(to: e) }
+            if let out = meshOnChip(image, field: field, mask: soft, rowsFromBottom: VZKernels.meshCheck.rowsFromBottom) { return out }
+        }
+        // The photo editor's own way. Only the person moves: the background stays where it is.
+        var held = field
+        if let person { held = BodyWarp.modulate(held, byMask: person, context: PhotoEditorIO.context) }
+        return ReshapeWarp.apply(image, field: held, hdr: hdr, fast: fast).cropped(to: e)
     }
 
-    /// The mesh as a displacement picture, warped by `VZKernels.mesh`.
-    private static func meshOnChip(_ image: CIImage, field: ReshapeField) -> CIImage? {
+    /// The mesh as a displacement picture, warped by `VZKernels.mesh` (see the kernel for how the numbers
+    /// are stored). `mask`: white where the picture may move (nil: everywhere).
+    static func meshOnChip(_ image: CIImage, field: ReshapeField, mask: CIImage?, rowsFromBottom: Bool) -> CIImage? {
         guard let kernel = VZKernels.mesh else { return nil }
         let e = image.extent
         let cols = field.cols, rows = field.rows
         guard cols >= 3, rows >= 3, field.dx.count == cols * rows, field.dy.count == cols * rows else { return nil }
-        var values = [Float](repeating: 0, count: cols * rows * 4)
-        var most = 0.0
+        // The outer ring stays put, as in the photo editor's warp.
+        func pinned(_ i: Int, _ j: Int) -> Bool { i == 0 || j == 0 || i == cols - 1 || j == rows - 1 }
+        var range = 0.0
+        for j in 0..<rows { for i in 0..<cols where !pinned(i, j) {
+            range = max(range, abs(field.dx[j * cols + i]), abs(field.dy[j * cols + i]))
+        } }
+        guard range > 0 else { return image }
+        var values = [Float](repeating: 0.5, count: cols * rows * 4)
         for j in 0..<rows {
+            // The field's rows run from the top; which end of the data is the picture's top was found by trial.
+            let row = rowsFromBottom ? rows - 1 - j : j
             for i in 0..<cols {
-                let n = j * cols + i
-                // The outer ring stays put, as in the photo editor's warp.
-                let pinned = i == 0 || j == 0 || i == cols - 1 || j == rows - 1
-                let dx = pinned ? 0 : field.dx[n], dy = pinned ? 0 : field.dy[n]
-                values[n * 4] = Float(dx); values[n * 4 + 1] = Float(dy); values[n * 4 + 3] = 1
-                most = max(most, abs(dx) * Double(e.width), abs(dy) * Double(e.height))
+                let n = j * cols + i, at = (row * cols + i) * 4
+                if !pinned(i, j) {
+                    values[at] = Float(0.5 + 0.5 * field.dx[n] / range)
+                    values[at + 1] = Float(0.5 + 0.5 * field.dy[n] / range)
+                }
+                values[at + 2] = 0; values[at + 3] = 1
             }
         }
         let data = values.withUnsafeBufferPointer { Data(buffer: $0) }
-        // Rows of the data run from the top, as the field's do. Each value belongs at a mesh point, so the
-        // little picture's pixel centres are laid on those points.
+        // Each value belongs at a mesh point, so the little picture's pixel centres are laid on those points.
         var small = CIImage(bitmapData: data, bytesPerRow: cols * 16, size: CGSize(width: cols, height: rows),
                             format: .RGBAf, colorSpace: nil)
         small = small.clampedToExtent()
-        var m = CGAffineTransform(scaleX: e.width / CGFloat(cols - 1), y: e.height / CGFloat(rows - 1))
+        var m = CGAffineTransform(translationX: e.minX, y: e.minY)
+        m = m.scaledBy(x: e.width / CGFloat(cols - 1), y: e.height / CGFloat(rows - 1))
         m = m.translatedBy(x: -0.5, y: -0.5)
         let stretched = small.transformed(by: m)
-        let reach = CGFloat(most.rounded(.up)) + 2
-        return kernel.apply(extent: e, roiCallback: { index, rect in index == 0 ? rect.insetBy(dx: -reach, dy: -reach) : rect },
-                            arguments: [image.clampedToExtent(), stretched, CIVector(x: e.width, y: e.height)])?.cropped(to: e)
+        let reach = CGFloat((range * Double(max(e.width, e.height))).rounded(.up)) + 2
+        let everywhere = CIImage(color: CIColor(red: 1, green: 1, blue: 1))
+        // (The picture and the outline are both read up to `reach` away from the pixel being drawn.)
+        return kernel.apply(extent: e, roiCallback: { index, rect in index == 1 ? rect : rect.insetBy(dx: -reach, dy: -reach) },
+                            arguments: [image.clampedToExtent(), stretched, mask?.clampedToExtent() ?? everywhere,
+                                        CIVector(x: e.width, y: e.height), range, mask == nil ? 0.0 : 1.0])?.cropped(to: e)
     }
 
     private static func recipe(_ m: VZMakeup) -> MakeupRecipe {

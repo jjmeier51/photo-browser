@@ -288,7 +288,10 @@ struct VEExportProgressView: View {
             } else {
                 RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.15)).frame(height: 160).overlay(ProgressView())
             }
-            Text(job.status == .preparing ? "Preparing…" : (job.status == .finishing ? "Finishing…" : "Exporting \(Int(job.fraction * 100))%"))
+            Text(job.status == .preparing ? "Preparing…"
+                 : job.status == .finishing ? "Finishing…"
+                 : job.status == .paused ? "Paused at \(Int(job.fraction * 100))%"
+                 : "Exporting \(Int(job.fraction * 100))%")
                 .font(.title3.bold())
             ProgressView(value: job.fraction).tint(.accentColor)
             HStack {
@@ -300,7 +303,13 @@ struct VEExportProgressView: View {
             // Videoza: only the two times are remade on each tick. The whole column used to be — and the
             // "cancel?" question hangs off the Cancel button in it, so it could flicker or close by itself.
             .id(tick)
-            Text("Keep the app open while exporting").font(.caption).foregroundStyle(.secondary)
+            // Videoza: the export no longer has to be sat through.
+            Text(job.status == .paused
+                 ? "Carries on from here as soon as Videoza is in front again."
+                 : job.runsInBackground
+                   ? "You can leave Videoza — the export carries on, and its progress shows on the Lock Screen."
+                   : "You can leave Videoza. The export waits where it is and carries on when you come back — iOS doesn't let an app make video in the background.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Cancel", role: .destructive) {
                 if job.fraction > 0.1 { confirmCancel = true } else { job.cancel() }
             }

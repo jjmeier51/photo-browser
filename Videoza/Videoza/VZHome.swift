@@ -270,7 +270,8 @@ struct VZHome: View {
 struct VZSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     private let workspace = VZWorkspace.shared
-    @AppStorage("videoza.fastWarp") private var fastWarp = false
+    @AppStorage("videoza.fastWarp") private var fastWarp = true
+    @AppStorage(VZHDR.settingKey) private var hdrOverlays = "match"
 
     var body: some View {
         NavigationStack {
@@ -283,10 +284,20 @@ struct VZSettingsView: View {
                     Text("When Videoza and Photo Browser use the same drive folder, videos sent over are edited where they are — nothing is copied — and a finished video is moved, not copied, into the folder you choose in Photo Browser. Otherwise the videos are copied across. The originals are never changed either way.")
                 }
                 Section {
-                    Toggle("Faster body and face shaping", isOn: $fastWarp)
+                    Toggle("Shape bodies and faces on the graphics chip", isOn: $fastWarp)
                         .onChange(of: fastWarp) { _, on in VZRetouchRender.fastWarp = on }
+                    LabeledContent("In use", value: VZRetouchRender.warpsOnChip ? "Graphics chip" : "Photo editor's method")
                 } header: { Text("Retouch") } footer: {
-                    Text("Shapes bodies and faces on the graphics chip instead of the photo editor's own method. Much faster in the preview and the export; new and not yet proven on a device — if a shape looks wrong (mirrored, or pulling the wrong way), turn this off.")
+                    Text("Many times faster in the preview and the export, and what lets a slider be followed as it moves. It is tried on a test picture first and only used if it moves it correctly; otherwise — or with this off — the photo editor's own, slower method is used. Turn it off if a shaped body or face ever looks wrong.")
+                }
+                Section {
+                    Picker("Text and stickers on HDR video", selection: $hdrOverlays) {
+                        Text("Match the video's white").tag("match")
+                        Text("Brighter").tag("bright")
+                        Text("Off (as before)").tag("off")
+                    }
+                } header: { Text("HDR") } footer: {
+                    Text("A sticker's white used to be drawn well below the white of an HDR video, so text and stickers looked faded. They are now raised to match (photos and colour backgrounds too). Brighter makes them stand out more; Off draws them as before. Takes effect the next time a project is opened or exported.")
                 }
                 Section("About") {
                     LabeledContent("Stickers and fonts", value: "Photo Browser's")

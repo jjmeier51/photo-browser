@@ -471,3 +471,57 @@ nonisolated struct VZOverlay: Codable, Equatable, Sendable, Identifiable {
         return (scale, dy)
     }
 }
+
+// MARK: - The preview's short cut (see `VZLive`)
+
+/// What a clip looks like, apart from where it sits in time — everything the compositor can be handed afresh
+/// for a frame it has already been asked for.
+nonisolated struct VZLiveLook: Sendable, Equatable {
+    var fx: VZClipFX?
+    var filter: VEFilter?
+    var opacity: Double
+    var transform: VETransform
+    var crop: VECrop
+    /// nil: as the composition was built (a background picture's path is found at build time).
+    var background: VEBackground?
+}
+
+/// What a preview composition was built from. While this is unchanged, nothing needs rebuilding.
+nonisolated struct VZBuildKey: Equatable, Sendable {
+    var structure: VEProject
+    var proxies: Bool
+    var size: CGSize
+}
+
+nonisolated extension VEProject {
+    /// The project with every look taken out: two projects that are equal here differ only in things the
+    /// preview can be shown without rebuilding its composition (see `VZLive`).
+    var vzStructure: VEProject {
+        var p = self
+        p.modifiedAt = .distantPast
+        p.name = ""
+        p.cover = VECover()
+        p.extra = [:]
+        for i in p.tracks.main.indices {
+            p.tracks.main[i].fx = nil
+            p.tracks.main[i].filter = nil
+            p.tracks.main[i].opacity = 1
+            p.tracks.main[i].transform = VETransform()
+            p.tracks.main[i].crop = VECrop()
+            if p.tracks.main[i].background.kind != "image" { p.tracks.main[i].background = VEBackground() }
+        }
+        p.tracks.vzOverlays = []
+        return p
+    }
+
+    /// Every main clip's look (see `VZLive`).
+    var vzLooks: [String: VZLiveLook] {
+        var out: [String: VZLiveLook] = [:]
+        for c in tracks.main {
+            let fx = c.fx.flatMap { $0.isIdentity ? nil : $0 }
+            out[c.id] = VZLiveLook(fx: fx, filter: c.filter, opacity: c.opacity, transform: c.transform, crop: c.crop,
+                                   background: c.background.kind == "image" ? nil : c.background)
+        }
+        return out
+    }
+}

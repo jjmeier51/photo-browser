@@ -16,6 +16,10 @@ struct VEEditorView: View {
     @State private var showRename = false
     @State private var renameDraft = ""
     @State private var fullScreen = false
+    /// Videoza: the preview looked at closer (the view only — see `VEPreviewUIView`).
+    @State private var previewZoom: CGFloat = 1
+    @State private var zoomLocked = false
+    @State private var zoomReset = 0
     @State private var showMissing = false
     @State private var relinkSource: VEMediaSource?
     @State private var closing = false
@@ -139,7 +143,38 @@ struct VEEditorView: View {
                           onTransform: { t, phase in
                               if session.selectedOverlayID != nil { session.overlayTransform(t, phase: phase) } else { session.canvasTransform(t, phase: phase) }
                           },
-                          onTapCanvas: { tapCanvas() })
+                          onTapCanvas: { tapCanvas() },
+                          zoomLocked: zoomLocked, zoomReset: zoomReset,
+                          onZoom: { z in if abs(z - previewZoom) > 0.01 { previewZoom = z } })
+            // Looking closer: the magnifier gives two-finger gestures to the view (they otherwise resize what is
+            // selected); once zoomed, the badge says how far and puts the whole picture back.
+            VStack {
+                Spacer()
+                HStack(spacing: 6) {
+                    Spacer()
+                    if previewZoom > 1.01 {
+                        Button { zoomReset += 1; zoomLocked = false } label: {
+                            Label(String(format: "%.1f×", Double(previewZoom)), systemImage: "xmark")
+                                .font(.caption2.bold().monospacedDigit())
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                        .accessibilityLabel("Show the whole picture")
+                    }
+                    Button {
+                        zoomLocked.toggle()
+                        if zoomLocked { session.toast = "Pinch the picture to look closer. The video itself isn't cropped or changed." }
+                    } label: {
+                        Image(systemName: zoomLocked ? "plus.magnifyingglass" : "magnifyingglass")
+                            .font(.caption.bold())
+                            .padding(7)
+                            .background(zoomLocked ? AnyShapeStyle(VZTheme.accent) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+                    }
+                    .accessibilityLabel(zoomLocked ? "Gestures zoom the picture" : "Zoom the picture")
+                }
+                .foregroundStyle(.white)
+                .padding(8)
+            }
             VStack {
                 HStack {
                     if session.playback.usesProxy {
@@ -460,11 +495,25 @@ struct VEToolSheet: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Button { session.cancelTool(); onDismiss() } label: { Image(systemName: "xmark").font(.headline) }
+                Button { session.comparing = false; session.cancelTool(); onDismiss() } label: { Image(systemName: "xmark").font(.headline) }
                 Spacer()
                 Text(title).font(.subheadline.bold())
+                if case .vz(let t) = tool, t.changesLook {
+                    // Held down: the clip as it was shot, so a retouch can be judged against what it started from.
+                    Image(systemName: "square.split.2x1").font(.subheadline)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(session.comparing ? VZTheme.accent : VZTheme.raised, in: Capsule())
+                        .contentShape(Capsule())
+                        // (A touch that lasts as long as the finger is down — a long-press gesture lets go the
+                        // moment it is recognised.)
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { _ in if !session.comparing { session.comparing = true } }
+                            .onEnded { _ in session.comparing = false })
+                        .accessibilityLabel("Compare with the original")
+                        .accessibilityHint("Hold to see the clip without its effects")
+                }
                 Spacer()
-                Button { session.confirmTool(); onDismiss() } label: { Image(systemName: "checkmark").font(.headline) }
+                Button { session.comparing = false; session.confirmTool(); onDismiss() } label: { Image(systemName: "checkmark").font(.headline) }
             }
             .padding(.horizontal, 16)
             content

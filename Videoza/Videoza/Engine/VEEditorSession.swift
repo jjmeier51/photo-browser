@@ -31,6 +31,8 @@ import AVFoundation
     @ObservationIgnored private var derivedActive = 0
     @ObservationIgnored var coverDirty = false
     @ObservationIgnored var vzGestureOwnsStep = false
+    /// Videoza: the Compare button is held — the selected clip is shown without its effects (nothing is changed).
+    var comparing = false { didSet { if comparing != oldValue { rebuildPreview() } } }
     @ObservationIgnored private var rebuildTask: Task<Void, Never>?
     @ObservationIgnored private var trimOriginal: VEClip?
     @ObservationIgnored private var lifecycleObservers: [NSObjectProtocol] = []
@@ -65,6 +67,9 @@ import AVFoundation
         monitor.onRestored = { [weak self] in
             guard let self else { return }
             self.driveLost = false
+            // What was built while the drive was away may be missing its clips: build again.
+            self.playback.forgetBuild()
+            self.rebuildPreview()
             Task { await self.document.saveNow() }
         }
         monitor.start()
@@ -75,6 +80,7 @@ import AVFoundation
             self.scheduleProxiesIfNeeded(force: true)
             self.rebuildPreview()
         }
+        playback.onRedrawFailed = { [weak self] in self?.rebuildPreview() }
         thumbs.onChanged = { [weak self] in self?.thumbsRevision &+= 1 }
         let nc = NotificationCenter.default
         lifecycleObservers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
@@ -101,6 +107,7 @@ import AVFoundation
         guard !closed else { return }
         closed = true
         playback.shutdown()
+        VZLive.shared.clear()
         monitor.stop()
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
         lifecycleObservers.removeAll()
@@ -115,6 +122,7 @@ import AVFoundation
         guard !closed else { return }
         closed = true
         playback.shutdown()
+        VZLive.shared.clear()
         monitor.stop()
         lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
         lifecycleObservers.removeAll()
@@ -125,7 +133,23 @@ import AVFoundation
 
     // MARK: Preview
 
+    /// Show the document as it now is. (The name is from when every change rebuilt the composition.)
+    /// Videoza: the looks go to the preview's compositor at once (`VZLive`), and when nothing but looks has
+    /// changed since the player's item was built, the current frame is simply drawn again — that is what
+    /// makes a retouch slider, a filter's strength or a sticker under a finger follow without a lag. Only a
+    /// change to the timeline itself is rebuilt.
     func rebuildPreview() {
+        guard !closed else { return }                 // (a late callback mustn't publish over the next project)
+        let now = document.project
+        var looks = now.vzLooks
+        // "Compare" held down: the selected clip as it was shot.
+        if comparing, let id = selectedClipID { looks[id]?.fx = nil; looks[id]?.filter = nil }
+        VZLive.shared.publish(looks: looks, overlays: VZOverlayImages.layers(for: now, package: document.packageURL, store: store))
+        if playback.canRedraw, playback.builtKey == playback.buildKey(for: now, proxies: previewUsesProxies) {
+            rebuildTask?.cancel()
+            playback.redraw()
+            return
+        }
         rebuildTask?.cancel()
         let delay: UInt64 = document.inTransaction ? 120_000_000 : 0
         rebuildTask = Task { [weak self] in

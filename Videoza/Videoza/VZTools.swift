@@ -20,6 +20,9 @@ enum VZTool: Equatable {
         case .overlay: return "Text & Sticker"
         }
     }
+
+    /// The tools whose panel gets a Compare button: they change how the clip looks, not what is laid over it.
+    var changesLook: Bool { self != .overlay && self != .fade }
 }
 
 struct VZToolPanel: View {
@@ -32,7 +35,7 @@ struct VZToolPanel: View {
             case .adjust: VZAdjustPanel(session: session)
             case .face: VZShapePanel(session: session, knobs: VZShape.face, first: "eyes",
                                      note: "Eyes, nose and lips can each be made bigger or smaller. Follows the face found in each frame.")
-            case .body: VZShapePanel(session: session, knobs: VZShape.body, first: "slim",
+            case .body: VZShapePanel(session: session, knobs: VZShape.body, first: "slim", looksFor: "body",
                                      note: "Arms, neck, ankles, legs and waist can each be slimmed. Follows the body found in each frame; the background stays still.")
             case .makeup: VZMakeupPanel(session: session)
             case .skin: VZSkinPanel(session: session)
@@ -117,7 +120,42 @@ struct VZSlider: View {
                                   set: { v in
                                       // A two-way slider settles on its middle.
                                       onChange(range.lowerBound < 0 && abs(v) < 0.02 ? 0 : v)
-                                  }), in: range)
+                                  }), in: range, onEditingChanged: { held in
+                // While it is held the preview may draw rougher to keep up (`VZFX.side`); let go, and the
+                // frame is drawn once more, properly.
+                VZLive.shared.setDragging(held)
+                if !held { onChange(value) }
+            })
+        }
+    }
+}
+
+/// The line under a panel's sliders: its usual note — or, when the sliders are in use and the frame on screen
+/// has no face (or body) for them to work on, that. Without it a slider that did nothing looked broken.
+/// (What was found is asked of `VZAnalyzer` a moment after the frame or a value changes, once it has been drawn.)
+struct VZFoundNote: View {
+    let session: VEEditorSession
+    let looksFor: String
+    let otherwise: String
+    @State private var missing = false
+
+    var body: some View {
+        let clip = session.selectedClipID ?? ""
+        Group {
+            if missing {
+                Label(looksFor == "body" ? "No body found in this frame — the sliders have nothing to move here."
+                                         : "No face found in this frame — the sliders have nothing to move here.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.yellow)
+            } else {
+                Text(otherwise).foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption2).padding(.horizontal, 16)
+        .task(id: "\(clip)|\(session.playback.currentTime / 100_000)|\(session.selectedFX.shape.isZero)|\(session.selectedFX.makeup.isZero)") {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled, !clip.isEmpty, let look = VZAnalyzer.shared.latest(for: clip) else { missing = false; return }
+            missing = looksFor == "body" ? (look.askedBody && look.body == nil) : (look.askedFace && look.face == nil)
         }
     }
 }
@@ -184,6 +222,8 @@ struct VZShapePanel: View {
     let session: VEEditorSession
     let knobs: [VZKnob<VZShape>]
     let first: String
+    /// What the sliders need found in the frame ("face" or "body"), for the line that says when it isn't.
+    var looksFor = "face"
     let note: String
     @State private var picked = ""
 
@@ -193,7 +233,7 @@ struct VZShapePanel: View {
                     picked: Binding(get: { picked.isEmpty ? first : picked }, set: { picked = $0 })) { path, v in
                 session.setFX("Reshape") { $0.shape[keyPath: path] = v }
             }
-            Text(note).font(.caption2).foregroundStyle(.secondary).padding(.horizontal, 16)
+            VZFoundNote(session: session, looksFor: looksFor, otherwise: note)
             VZPanelFoot(reset: {
                 session.setFX("Reshape") { fx in for k in knobs { fx.shape[keyPath: k.keyPath] = 0 } }
             }, applyAll: {

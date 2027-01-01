@@ -26,22 +26,34 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
     private let ciContext: CIContext
     private let colorSpace: CGColorSpace
     private let hdr: Bool
+    /// Videoza: bumped when AVFoundation drops what it has asked for (a scrub, a redraw for a slider). Requests
+    /// still waiting on the queue from before are answered "cancelled" rather than drawn — they used to be
+    /// drawn one after another, each already out of date, which is most of what made a drag trail the finger.
+    private let epochLock = NSLock()
+    private var epoch = 0
 
-    override required init() {
-        let hdr = Self.isHDR
-        self.hdr = hdr
-        colorSpace = (hdr ? CGColorSpace(name: CGColorSpace.itur_2100_HLG) : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+    /// Videoza: one context per pipeline for the life of the app, not one per compositor. AVFoundation makes a
+    /// new compositor whenever a player item is given a composition — and the preview now gives its item one
+    /// for every redraw (`VEPlayback.redraw`) — and a new context means compiling its kernels again.
+    private static let sharedSDR = makeContext(hdr: false)
+    private static let sharedHDR = makeContext(hdr: true)
+
+    private static func makeContext(hdr: Bool) -> CIContext {
         var options: [CIContextOption: Any] = [.cacheIntermediates: false, .name: hdr ? "VideoEditor.HDR" : "VideoEditor"]
         if hdr {
             // Linear, extended-range working space: values above 1.0 are the HDR highlights.
             options[.workingFormat] = CIFormat.RGBAh
             if let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) { options[.workingColorSpace] = linear }
         }
-        if let device = MTLCreateSystemDefaultDevice() {
-            ciContext = CIContext(mtlDevice: device, options: options)
-        } else {
-            ciContext = CIContext(options: options)
-        }
+        if let device = MTLCreateSystemDefaultDevice() { return CIContext(mtlDevice: device, options: options) }
+        return CIContext(options: options)
+    }
+
+    override required init() {
+        let hdr = Self.isHDR
+        self.hdr = hdr
+        colorSpace = (hdr ? CGColorSpace(name: CGColorSpace.itur_2100_HLG) : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        ciContext = hdr ? Self.sharedHDR : Self.sharedSDR
         super.init()
     }
 
@@ -72,14 +84,25 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         renderQueue.sync { renderContext = newRenderContext }
     }
 
+    /// Videoza: every preview request in the app goes through this one queue, whichever compositor it was made
+    /// for. The preview is given a new compositor for each redraw, and each has a queue of its own — on those,
+    /// redraws that overtook one another would be drawn side by side, each looking at the same frame afresh.
+    private static let previewQueue = DispatchQueue(label: "VideoEditor.compositor.preview", qos: .userInteractive)
+
     func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
-        renderQueue.async { [weak self] in
-            autoreleasepool { self?.render(request) }
+        epochLock.lock(); let asked = epoch; epochLock.unlock()
+        let preview = (request.videoCompositionInstruction as? VEInstruction)?.fast ?? false
+        if preview { VZLive.shared.noteDrawn() }          // (the player has asked: `VEPlayback.redraw`'s check)
+        (preview ? Self.previewQueue : renderQueue).async { [weak self] in
+            guard let self else { request.finishCancelledRequest(); return }
+            self.epochLock.lock(); let now = self.epoch; self.epochLock.unlock()
+            if now != asked { request.finishCancelledRequest(); return }
+            autoreleasepool { self.render(request) }
         }
     }
 
     func cancelAllPendingVideoCompositionRequests() {
-        // Requests are short; nothing is queued beyond the dispatch queue itself.
+        epochLock.lock(); epoch &+= 1; epochLock.unlock()
     }
 
     // MARK: Frame pipeline
@@ -113,10 +136,21 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         let scale = renderSize.width / max(1, canvas.width)
         let bounds = CGRect(origin: .zero, size: renderSize)
         var result = CIImage(color: .black).cropped(to: bounds)
+        // Videoza: the preview draws each clip as the document has it *now* (`VZLive`), so a slider or a finger
+        // on the picture shows at once without the composition being rebuilt. Exports and covers never do.
+        let live = instruction.fast ? VZLive.shared.snapshot() : nil
+        // Standard-range pictures drawn into an HDR frame — photos, text, stickers — at the video's own white.
+        let lift = instruction.hdr ? instruction.sdrLift : 1
 
-        for layer in instruction.layers {
+        for built in instruction.layers {
+            var layer = built
+            if let now = live?.looks[layer.clipID] {
+                layer.fx = now.fx; layer.filter = now.filter; layer.opacity = now.opacity
+                layer.transform = now.transform; layer.crop = now.crop
+                if let b = now.background { layer.background = b }
+            }
             // Background under this clip (CAN-4).
-            result = background(for: layer, source: nil, canvas: canvas, scale: scale, bounds: bounds, over: result)
+            result = background(for: layer, source: nil, canvas: canvas, scale: scale, bounds: bounds, lift: lift, over: result)
             var source: CIImage?
             if layer.trackID != kCMPersistentTrackID_Invalid, let f = frame(layer.trackID) {
                 source = VELayerMath.orient(f, rotation: layer.rotation)
@@ -124,10 +158,11 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
                 let sourceTime = sourceTime(for: layer, at: time)
                 source = VEImageCache.shared.image(url, maxPixel: Int(max(canvas.width, canvas.height) * 2), kind: layer.kind, sourceTime: sourceTime,
                                                    loopDuration: layer.loopDuration)
+                if lift != 1, let still = source { source = VZHDR.lifted(still, by: lift) }
             }
             guard var img = source else { continue }
             if layer.background.kind == "blur" {
-                result = background(for: layer, source: img, canvas: canvas, scale: scale, bounds: bounds, over: result)
+                result = background(for: layer, source: img, canvas: canvas, scale: scale, bounds: bounds, lift: lift, over: result)
             }
             // The frame may be a proxy or downsampled still: scale it to the recorded source size so
             // crop fractions and placement stay independent of the decode resolution.
@@ -141,7 +176,7 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
                 img = VZFX.shape(fx, image: img.cropped(to: CGRect(origin: .zero, size: layer.sourceSize)), key: layer.clipID,
                                  // (A still is one picture however long it is shown: looked at once.)
                                  time: layer.trackID == kCMPersistentTrackID_Invalid && layer.loopDuration == 0 ? 0 : sourceTime(for: layer, at: time),
-                                 fast: instruction.fast, hdr: instruction.hdr)
+                                 fast: instruction.fast, hdr: instruction.hdr, rough: live?.dragging ?? false)
             }
             // Crop + straighten (TL-8).
             let cropRect = VELayerMath.cropRect(sourceSize: layer.sourceSize, crop: layer.crop)
@@ -179,7 +214,8 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
             }
             result = img.cropped(to: bounds).composited(over: result)
         }
-        result = VZOverlayRender.draw(instruction.overlays, at: time, canvas: canvas, scale: scale, bounds: bounds, over: result)
+        result = VZOverlayRender.draw(live?.overlays ?? instruction.overlays, at: time, canvas: canvas, scale: scale, bounds: bounds,
+                                      lift: lift, over: result)
         return result.cropped(to: bounds)
     }
 
@@ -191,7 +227,8 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
         return s
     }
 
-    private static func background(for layer: VELayerSpec, source: CIImage?, canvas: CGSize, scale: CGFloat, bounds: CGRect, over: CIImage) -> CIImage {
+    private static func background(for layer: VELayerSpec, source: CIImage?, canvas: CGSize, scale: CGFloat, bounds: CGRect,
+                                   lift: Double = 1, over: CIImage) -> CIImage {
         switch layer.background.kind {
         case "none":
             return over
@@ -216,9 +253,9 @@ nonisolated class VECompositor: NSObject, AVVideoCompositing, @unchecked Sendabl
             let cover = max(bounds.width / e.width, bounds.height / e.height)
             var img = img0.transformed(by: CGAffineTransform(scaleX: cover, y: cover))
             img = img.transformed(by: CGAffineTransform(translationX: (bounds.width - e.width * cover) / 2, y: (bounds.height - e.height * cover) / 2))
-            return img.cropped(to: bounds).composited(over: over)
+            return VZHDR.lifted(img, by: lift).cropped(to: bounds).composited(over: over)
         default:
-            return CIImage(color: VEColor.ciColor(layer.background.color)).cropped(to: bounds).composited(over: over)
+            return VZHDR.lifted(CIImage(color: VEColor.ciColor(layer.background.color)), by: lift).cropped(to: bounds).composited(over: over)
         }
     }
 }

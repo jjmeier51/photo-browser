@@ -179,15 +179,71 @@ drawing code lives), and ride inside the compositor's instructions: the render q
 pictures.
 
 **The retouch looks at every frame** (`VZAnalyzer`: body pose, face landmarks, person segmentation — Vision, on
-the device) and leans each look on the frame before it so shapes don't shimmer. That and the photo editor's mesh
-warp (Core Graphics, on the processor) cost tens of milliseconds a frame, so:
+the device) and leans each look on the frame before it so shapes don't shimmer. The frame is drawn small **once**
+for all three lookers (they used to be handed the frame's whole recipe and each drew it again), and the
+person-outline request is kept from frame to frame while they follow one another.
 
-- the **preview** does the retouch on a copy at most 960 px on its longer side, and plays below full speed while a
-  retouch is on (pausing shows the true frame at once — looks are kept per frame);
-- the **export** does every frame at full size and takes correspondingly longer.
+**The mesh warp runs on the graphics chip** (`vzMesh` in `VZKernels.metal`; Jan 1, 2027 — it used to be off by
+default). The kernel has still never run on a device, so it is **tried before it is trusted**: the first time it
+is wanted, `VZKernels.meshCheck` warps a 32 × 32 test picture with a known mesh and reads the answer back — the
+part that should have moved right and down must have. A kernel that didn't build, or moves things the wrong way,
+fails there and the photo editor's own warp is used (Core Graphics on the processor, with the frame read back from
+the chip and sent up again — tens of milliseconds at preview size, far more at 4K). *Settings ▸ Retouch* shows
+which is in use and can turn the chip off. The person's outline is applied on the chip as well (it is a third
+input of the kernel), so a shaped frame never leaves it.
 
-*Settings ▸ Faster body and face shaping* moves the mesh warp to the graphics chip (`vzMesh` in `VZKernels.metal`).
-It is off by default because the kernel has never run on a device — see §9.
+- the **preview** does the retouch on a copy at most 960 px on its longer side (600 while a slider is held and
+  only the slow warp is available — `VZFX.side`);
+- the **export** does every frame at full size.
+
+### The preview's short cut (`VZLive`, Jan 1, 2027)
+
+Every change used to rebuild the whole composition and hand the player a new item — a tenth of a second's wait
+and then a reload for **every step of a slider**, a sticker under a finger, a pinch on a clip. That, more than the
+warp, was why body shaping trailed the finger.
+
+Now `VEEditorSession.rebuildPreview` (the name is historical):
+
+1. **publishes the document's current looks** — each clip's effects, filter, opacity, placement, crop and
+   (non-picture) background, and the text and sticker layers — to `VZLive.shared`;
+2. compares the project's **structure** (`VEProject.vzStructure`: the project with every look taken out) with
+   what the player's item was built from (`VEPlayback.builtKey`, which also holds the proxy choice and the preview
+   size). **Equal → nothing is rebuilt**: `VEPlayback.redraw()` asks for the frame under the playhead again.
+   Different → the composition is rebuilt as before.
+
+The preview's compositor reads `VZLive` for every frame in place of what its instructions were built with
+(`VECompositor.compose`, `instruction.fast` only — an export or a cover never does). What is published is always
+the newest document, so it can't be stale.
+
+`redraw()` hands the item a new instance of its video composition — Apple's documented way to have a paused frame
+drawn again (QA1966) — at most thirty times a second, the last always landing. Because some developers have found
+that this does *not* redraw, the first use checks that the player really asked for a frame (`VZLive.drawnCount`); if not it
+tries a seek to the same time, and if neither draws, `redrawWorks` goes false and the editor rebuilds as it always
+did. Requests the player drops are answered "cancelled" rather than drawn (`VECompositor`'s epoch), every preview
+request goes through one queue whichever compositor it was made for (each redraw gets a new compositor), and the
+two Core Image contexts are made once for the app. The short cut is not taken while the item in the player has
+failed or was built with clips missing (`VEPlayback.canRedraw`) — then the next change rebuilds, as it always did.
+
+**A new per-clip value that changes only how a clip looks goes in three places**: `VZLiveLook`, `vzLooks`, and
+the list of things `vzStructure` blanks. Leave it out of the third and every change to it rebuilds the player
+(slow, but right); leave it out of the first two with it blanked in the third and the preview never shows it.
+`sh Videoza/tests/model/run.sh` checks which changes count as which.
+
+**Compare** (the split-square button in a retouch panel's header, held down) publishes the selected clip without
+its effects and filter — the clip as shot — and changes nothing.
+
+### Standard-range pictures on HDR video (`VZHDR`, Jan 1, 2027)
+
+Text and stickers looked faded on HDR video. An HDR project is worked on in linear light and written as HLG; a
+sticker's white is 1.0 on that scale, and where the *video's* white sits depends on how Core Image reads HLG.
+Apple's own descriptions differ (HLG decoded to 0…12, which puts 1.0 at HLG signal 0.5 — a mid-grey, a quarter
+of the light of reference white; or reference white at 1.0), and the fault as reported — "white becomes grey"
+over HLG — fits the first. So it is **measured on the device**: `VZHDR.referenceWhite` puts a patch of HLG
+reference white (signal 0.75) through the compositor's own conversion and reads it back, and standard-range
+pictures — text, stickers, **photos and colour backgrounds too** — are multiplied by that before they are laid on
+(`VEInstruction.sdrLift`). If the reading is 1.0 nothing changes. *Settings ▸ HDR*: Match the video's white
+(default) / Brighter (× 1.5) / Off. **Unmeasured until it runs on an iPhone** — if stickers are still dull there,
+the reading came back 1.0 and Brighter is the setting to use; if they glare, Off.
 
 **Hair colour is an approximation.** iOS gives a hair matte only for a photo as it is taken, so the hair is taken
 to be: inside the person's outline, round and below the face, not skin, not the face's own middle. Clothes at the
@@ -196,6 +252,52 @@ shoulders can take some of the colour.
 **The photo editor's shaping code is called from the render queue.** Those types are main-actor by default in
 Photo Browser; calling their synchronous functions from a nonisolated context is a *warning* in Swift 5 mode
 (expect a batch of them in `VZRender.swift`) and is sound — none of them touches shared state.
+
+### Looking closer (the preview's zoom, Jan 1, 2027)
+
+`VEPreviewUIView` shows its picture, selection frame and guides inside a `stage` view whose transform is the
+zoom: **a zoom of the view only** — no crop, no change of shape, nothing saved, nothing in the export. Two
+fingers zoom (up to 8×) about the point between them and carry the picture along; one finger moves it once
+zoomed; two taps, or the badge that shows the zoom, put the whole picture back. With a clip or a sticker selected
+a pinch still resizes *that*, so the **magnifier button** on the preview gives the gestures to the view instead
+(`zoomLocked`); inside a retouch panel nothing has a frame, so a pinch zooms straight away. A closer look is
+drawn with more pixels (the preview size reported is scaled by the zoom, up to the usual 1920 cap).
+
+## 6b. Export (Jan 1, 2027)
+
+**Leaving the app no longer ends an export.** iOS takes the graphics chip and the video encoder from an app the
+moment it is not in front (`MTLCommandBufferError.notPermitted`; an `AVAssetWriter` fails with −11847 and, in
+Apple's words, "there is no way to reliably pick up where you left off"). So:
+
+- the timeline is written in **stretches** of at most two minutes (`VEExportService.stretch`), each its own file;
+- on `willResignActive` the job **holds** the export (`VEExportGate`): the stretch under way is closed at the
+  frame it has reached — while the encoder can still close it — and kept;
+- on `didBecomeActive` it carries on from that frame. If closing failed because the encoder had already gone,
+  only that stretch is made again;
+- at the end the stretches are joined **without being encoded again** (a passthrough `AVAssetExportSession`),
+  with the sound, which is encoded once for the whole timeline (it needs neither chip nor encoder);
+- a video of two minutes or less that is never held is written in one go, picture and sound together, straight
+  to its final file — exactly as before.
+
+A notification says when it pauses ("open Videoza and it carries on") and, if the app is away, when it finishes.
+Elapsed time and the time-left guess leave out the time spent waiting.
+
+**Where iOS allows it, the export runs on out of sight** (`VZBackgroundExport.swift`): on iOS 26 and later a
+*continued processing task* is asked for — progress on the Lock Screen — but only where
+`BGTaskScheduler.supportedResources` offers the graphics chip, and it only works in an app built with the
+**Background GPU Access** capability, which is *not* in `Videoza.entitlements` (an entitlement the signing
+profile lacks stops the build). Developers report no iPhone offering it so far; some iPads do. The export never
+depends on it.
+
+**Faster**: the mesh warp on the chip and the single small drawing for the lookers (above) are where most of the
+time went in a retouched export; the two Core Image contexts are shared; and the file is no longer "optimised for
+network use", which wrote a large file out a second time at the end to move its index to the front.
+
+Not done, and why: rendering straight into the encoder's own pixel format (4:2:0) instead of RGBA, letting the
+chip finish a frame while the next is prepared (`CIRenderDestination`), and the encoder's speed-over-quality key.
+Each is a real saving on paper; the first two risk wrong colours or torn frames that only a device shows, and an
+unsupported encoder key is an exception that ends the app. They are listed in
+[`videoza-performance-research.md`](videoza-performance-research.md) with their sources.
 
 ## 7. Rules for changing it
 
@@ -210,6 +312,14 @@ Photo Browser; calling their synchronous functions from a nonisolated context is
   And nothing may change the selection while it is open (`timelineDidSelect`, the strip's pills) — check
   `document.inTransaction` in any new way of selecting.
 - A value that changes the *picture* of a text or sticker must be in `VZOverlay.imageKey`.
+- **A change that is only a look must not rebuild the player** (§6, `VZLive`): a new per-clip look goes in
+  `VZLiveLook`, `vzLooks` and `vzStructure`'s blanking; anything that changes *when* something plays, or the
+  sound, stays structure. Anything that shows the document goes through `rebuildPreview()`.
+- **The export must be able to stop at any frame and carry on** (§6b): nothing in `VEExportService.encode` may
+  assume it runs to the end, and nothing that needs the graphics chip or the video encoder may be started while
+  `VEExportGate.isHeld`. Never go back to cancelling on a background-time expiry.
+- The mesh kernel is trusted only through `VZKernels.meshWorks`; if `vzMesh`'s arguments change, `meshOnChip`
+  and the trial change with it.
 - Change `VideozaLink.swift` only in ways the other app's older build survives (new fields optional).
 - `sh Videoza/tests/model/run.sh` and `sh Videoza/tests/handoff/run.sh` (with `SWIFTC` set) before changing the
   model, the notes, the hand-off format or Photo Browser's file work for it.
@@ -219,7 +329,7 @@ Photo Browser; calling their synchronous functions from a nonisolated context is
 On Linux, with the Swift 6.2 toolchain and the app's own compiler flags (Swift 5 mode, default main-actor
 isolation, member import visibility):
 
-- **`Videoza/tests/model/run.sh` — 77 checks, all passing.** The engine's model with Videoza's additions, the
+- **`Videoza/tests/model/run.sh` — 88 checks, all passing.** The engine's model with Videoza's additions, the
   notes and the hand-off format are compiled from the app's own source files and run: a project with every effect
   and overlays survives save → load byte for byte; a document without Videoza's keys opens; sparse and
   future-shaped effects keep their values; the result's tags are the used sources' union; a clip removed takes its
@@ -272,7 +382,34 @@ isolation, member import visibility):
     read-only project; texts and stickers are laid on rows of the strip so that none on a row overlap in time
     (`VZOverlay.rows`); a message repeated while it is up gets its full time again.
 
+- **Jan 1, 2027 — live preview, zoom, export in stretches, HDR stickers** (§6, §6b). Run here: the model test,
+  now **88 checks**, with the new ones on what is a look and what is structure (a retouch, a filter, a move, a
+  sticker, a rename and a blurred background rebuild nothing; a trim, a speed or volume change, a removed clip,
+  the frame rate, a background picture and the proxy choice do). Every changed file parses; an independent
+  read-through of the changes was made and its findings fixed — two compile errors and ten behaviour bugs, among
+  them: a short export held part-way would have had its first part overwritten by the join; Compare would have
+  flashed instead of holding; a failed sound pass would have been delivered as a silent video; a part that grows
+  (hips, a head) would have been cut off at the old outline on the chip; and redraws that overtook one another
+  would have been drawn side by side. **Nothing else could be run**: the redraw, the
+  kernel and its trial, the zoom's gestures, the HDR reading, the pause and resume of an export and the join of
+  its stretches all need an iPhone.
+
 ## 9. What has never been run — and where trouble is likeliest
+
+**From Jan 1, 2027, in the order to look at them on the first run:**
+
+1. **A retouch slider with a video paused** — the picture should follow the finger. If it only catches up after a
+   pause, `redraw()` isn't drawing and the fallback (a rebuild) has taken over; *Settings ▸ Retouch ▸ In use*
+   says whether the chip or the photo editor's method is warping.
+2. **A shaped body or face that looks wrong** (torn, mirrored, moved the wrong way) — the mesh kernel passed its
+   trial but is wrong on real frames: turn off *Shape bodies and faces on the graphics chip* and report it.
+3. **Text on an HDR video** — see §6 for what each outcome means.
+4. **Leave the app during an export, come back** — it should say Paused, then carry on; the finished video should
+   play through the join without a jump, a repeated frame or a click in the sound. An export longer than two
+   minutes is always joined, so check one of those even without leaving.
+5. **The zoom** — a pinch with nothing selected, then with the magnifier on and a clip selected; one tap must
+   still select when zoomed (it waits a moment for a second tap there).
+
 
 1. **Everything on screen and everything that touches AVFoundation, Core Image, Vision, Photos or UIKit.** None of
    it has met a compiler with the iOS SDK.

@@ -67,6 +67,16 @@ Guidance for AI assistants working in this repository.
 > all fixed; the look-and-feel steps are not built) — is [`docs/videoza-ux-research.md`](docs/videoza-ux-research.md); read it before reworking Videoza's
 > toolbars, panels or timeline. In the editor **a tool panel is one undo step, ended only by its ✓ / ✕**, and nothing
 > may change the selection while one is open (`document.inTransaction`).
+> **Since Jan 1, 2027 (`docs/videoza.md` §6, §6b):** **(a)** a change that only alters how a clip *looks* must not
+> rebuild the player — the editor publishes looks to `VZLive` and redraws the frame (`VEPlayback.redraw`); a new
+> per-clip look goes in `VZLiveLook`, `vzLooks` **and** `vzStructure`'s blanking (the model test checks which is
+> which); **(b)** the mesh warp runs on the graphics chip only through `VZKernels.meshWorks` (a self-test — change
+> `vzMesh`, `meshOnChip` and the trial together); **(c)** an export is written in **stretches**, held at a frame
+> when the app leaves the front and carried on when it returns (`VEExportGate`, `VEExportService.run`) — never
+> cancel it on a background expiry, and nothing in `encode` may assume it runs to the end; the "Background GPU
+> Access" entitlement is deliberately **not** in the entitlements file; **(d)** standard-range pictures in an HDR
+> frame are multiplied by `VZHDR.lift`, a factor measured on the device — don't hard-code it; **(e)** the preview's
+> zoom is a transform of `VEPreviewUIView.stage` only and must never reach the document.
 
 ## What this is
 
