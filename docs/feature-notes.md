@@ -10009,3 +10009,13 @@ played from 720p stand-ins on any drive under 80 MB/s, which is now decided by w
 against what the drive gives (`needsProxy`), with 1080p stand-ins and the old ones dropped. **Sliders that
 couldn't be moved**: a tool panel's ✕ / ✓ row is now under its controls, not over them, and the editor defers
 iOS's bottom-edge gestures. Detail: `docs/videoza.md` §6f. Not run on an iPhone.
+
+### 15.8 Videoza: the cut-off panels, properly; AI Director where it can be seen (Jan 1, 2027)
+
+A second screenshot showed the Adjust panel lying over the timeline and running off the bottom. The cause was
+not where the rows were (§15.7) but a **squeezable panel**: `.frame(minHeight: 72)` lets SwiftUI give a view 72
+points however much it holds, the picture above took the rest, and the panel's controls were drawn centred on a
+slot a third their height. The tool area is now `.fixedSize` (never squeezed), the panel is told how much room
+the screen has and scrolls within it, and the picture gives up a little more room while a panel is open. The
+crop screen is protected the same way. And **AI Director has a button in the editor's top bar** — it had been
+only in the bottom tool rows, and wasn't found. Detail: `docs/videoza.md` §6f. Not run on an iPhone.

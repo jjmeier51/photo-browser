@@ -431,7 +431,21 @@ down there. And the editor asks iOS to defer its bottom-edge gestures (`.defersS
 first drag there goes to the app, a second one goes home — which also protects the tool rows, which scroll
 sideways at the bottom.
 
-Rules from these: **a control that is dragged never goes in the bottom row of the editor** (taps only there);
+**The real cause of the cut-off panel (found from a second screenshot, the same day).** Moving the row was not
+the fault's cure. The panel was declared `.frame(minHeight: 72)`. In SwiftUI a minimum with no maximum does not
+mean "at least 72, and as tall as my contents": it means "anything from 72 up to my contents, as you offer" — so
+the view is *squeezable down to 72*. The picture above it has `layoutPriority(1)` and takes every point the rows
+below don't insist on, and what the panel insisted on was 72. It was given 72, and its 170 points of controls
+were drawn **centred on that slot**: fifty points up over the timeline and fifty down, past the home bar and off
+the screen. (The screenshot shows exactly that: the knobs lying over the clip strip, ✕ / ✓ half off the bottom.)
+Now `VEToolSheet` and the whole tool area are `.fixedSize(horizontal: false, vertical: true)` — "exactly what I
+hold" — and the panel is told how much room the screen has (`toolArea(room:)` → `most`), scrolling inside that
+when it holds more (its bar shows). With a panel open the picture may go down to 150 points, so a short iPhone
+fits too. The crop screen got the same two protections.
+
+Rules from these: **nothing under the picture in the editor may be squeezable** — no `.frame(minHeight:)`
+without `.fixedSize` on a row or a panel there (give a true height, or `fixedSize`); **a control that is dragged
+never goes in the bottom row of the editor** (taps only there);
 the preview's working size follows what is shown — don't put a fixed number back; a stand-in is for a drive that
 can't keep up, not for large footage.
 
@@ -452,8 +466,10 @@ first on the iPhone). In brief, for someone changing the editor:
 - **`aiSound` is the one engine change**: `VECompositionBuilder` plays, on a track of its own, the stretch of
   *another* video's sound that goes with the clip's stretch of the AI video (`VZAISound.range(for:)`), and leaves
   the clip's own sound out unless `keepOwn`. It is part of the clip, so it needs nothing from split, trim or speed.
-- In the editor: **AI** in the project's tool row (new footage, the queue), **AI Director** first in a video
-  clip's tools, **Original** on a clip that replaced something.
+- In the editor: a gradient **AI** button **in the top bar**, always in sight (`openAI`: the selected video
+  clip, else the one under the playhead, else new footage; the queue when a result is waiting — a green dot says
+  so); **AI Director** in the project's tool row and **AI Edit** first in a video clip's tools; **Original** on a
+  clip that replaced something. (At first it was only in the tool rows, and was not found.)
 
 ## 6b. Export (Jan 1, 2027)
 

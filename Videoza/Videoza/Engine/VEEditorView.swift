@@ -50,18 +50,23 @@ struct VEEditorView: View {
                             VStack(spacing: 0) { preview; transport }
                                 .frame(width: geo.size.width * 0.55)
                             Divider()
-                            VStack(spacing: 0) { timeline; Spacer(minLength: 0); toolArea }
+                            // (Room for a panel's controls: the height, less the timeline and the panel's own row.)
+                            VStack(spacing: 0) { timeline; Spacer(minLength: 0); toolArea(room: geo.size.height - 120 - 70) }
                         }
                     } else {
                         VStack(spacing: 0) {
                             // The picture takes whatever the rows below leave (it was a fixed 38 % of the
                             // height, which on a tall iPhone left a black band under the tools).
                             // It is never squeezed below a usable size: a tall tool panel scrolls instead (`VEToolSheet`).
-                            preview.frame(minHeight: 200, maxHeight: .infinity).layoutPriority(1)
+                            // With a tool panel open the picture may be a little smaller still, so the panel's
+                            // controls have room on a short iPhone.
+                            preview.frame(minHeight: tool == nil ? 200 : 150, maxHeight: .infinity).layoutPriority(1)
                             transport
                             if !fullScreen {
                                 timeline
-                                toolArea
+                                // (What is left for a panel's controls once the picture, the transport row, the
+                                // timeline and the panel's own ✕ / ✓ row have their least.)
+                                toolArea(room: geo.size.height - 150 - 46 - 120 - 70)
                             }
                         }
                     }
@@ -168,6 +173,29 @@ struct VEEditorView: View {
             .disabled(doc.readOnly)
             .accessibilityLabel("Project \(project.name)")
             .accessibilityHint("Rename")
+            // AI Director — always in sight, whatever is selected below. On a video clip (the selected one, else
+            // the one under the playhead) it opens to edit that clip; a dot says a result is waiting to be seen.
+            Button { openAI() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles").font(.system(size: 13, weight: .bold))
+                    Text("AI").font(.caption.weight(.heavy))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 11).frame(height: 32)
+                .background(VZTheme.gradient, in: Capsule())
+                .overlay(alignment: .topTrailing) {
+                    if !VZAIDirector.shared.waitingForReview.isEmpty {
+                        Circle().fill(Color.green).frame(width: 9, height: 9).overlay(Circle().stroke(Color.black, lineWidth: 1.5)).offset(x: 2, y: -2)
+                    }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(tool != nil)
+            .opacity(tool != nil ? 0.4 : 1)
+            .accessibilityLabel("AI Director")
+            .accessibilityHint("Edit this clip, or make new footage, with AI")
             Button { showSettings = true } label: {
                 HStack(spacing: 3) {
                     Text(project.settings.resolution.rawValue)
@@ -383,10 +411,19 @@ struct VEEditorView: View {
 
     // MARK: Tools (TL-2)
 
-    private var toolArea: some View {
+    /// The bottom of the editor: a row of tools, or the open tool's panel. `room`: the height there is for a
+    /// panel's controls (they scroll within it when there are more).
+    ///
+    /// **It is never squeezed.** The picture above takes every point the rows below don't insist on
+    /// (`layoutPriority`), and what a view "insists on" is the least it says it can live with. The panel used to
+    /// say 72 points (`.frame(minHeight: 72)` — which in SwiftUI means "at least 72", and so "72 will do"): it was
+    /// given 72, and its 170 points of controls were drawn centred on that slot — over the timeline above and off
+    /// the bottom of the screen below. That was the cut-off sliders. `.fixedSize` makes the answer "exactly what
+    /// I hold".
+    private func toolArea(room: CGFloat) -> some View {
         Group {
             if let activeTool = tool {
-                VEToolSheet(session: session, tool: activeTool, onDismiss: closeTool)
+                VEToolSheet(session: session, tool: activeTool, most: max(96, min(232, room)), onDismiss: closeTool)
                     .transition(.move(edge: .bottom))
             } else if session.selectedOverlay != nil {
                 overlayToolBar
@@ -397,10 +434,27 @@ struct VEEditorView: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
         .background(VZTheme.chrome)
         .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 0.5) }
         .animation(.easeInOut(duration: 0.15), value: tool)
         .animation(.easeInOut(duration: 0.15), value: retouchLevel)
+    }
+
+    /// Opens AI Director: on the selected video clip, else on the one under the playhead (which it selects),
+    /// else for new footage; on its queue when a finished result is waiting to be looked at.
+    private func openAI() {
+        guard tool == nil else { return }
+        session.playback.pause()
+        if !VZAIDirector.shared.waitingForReview.isEmpty { aiStart = .queue; return }
+        if let clip = session.selectedClip, clip.kind == .video { aiStart = .clip(clip.id); return }
+        if session.selectedClip == nil, let hit = project.mainClip(at: session.playback.currentTime), hit.clip.kind == .video {
+            session.selectedOverlayID = nil
+            session.selectedClipID = hit.clip.id
+            aiStart = .clip(hit.clip.id)
+            return
+        }
+        aiStart = .new
     }
 
     /// Closes the open tool sheet. A named method rather than an inline `{ tool = nil }`: inside
@@ -456,10 +510,7 @@ struct VEEditorView: View {
             toolButton("Add", "plus.square") { session.showImport = VEImportRequest(insertAtPlayhead: false) }
             // AI Director with nothing selected: new footage, and the queue of what is being made.
             // (Straight to the queue when something is waiting there to be looked at.)
-            toolButton("AI", "sparkles.tv", tint: VZTheme.accent2) {
-                session.playback.pause()
-                aiStart = VZAIDirector.shared.waitingForReview.isEmpty ? .new : .queue
-            }
+            toolButton("AI Director", "sparkles", tint: VZTheme.accent2) { openAI() }
             toolButton("Edit", "scissors") {
                 if let hit = project.mainClip(at: session.playback.currentTime) { session.selectedClipID = hit.clip.id }
                 else if let first = project.tracks.main.first { session.selectedClipID = first.id }
@@ -510,7 +561,7 @@ struct VEEditorView: View {
                 toolRow(back: { session.selectedClipID = nil }) {
                     // AI Director on this clip (a video; a clip playing backwards opens it for new footage only).
                     if clip?.kind == .video, let id = clip?.id {
-                        toolButton("AI Director", "wand.and.stars", tint: VZTheme.accent2) { session.playback.pause(); aiStart = .clip(id) }
+                        toolButton("AI Edit", "wand.and.stars", tint: VZTheme.accent2) { session.playback.pause(); aiStart = .clip(id) }
                     }
                     // An AI clip that took the place of something: the way back to the original.
                     if clip?.aiOriginal != nil {
@@ -623,6 +674,8 @@ enum VETool: Equatable { case speed, volume, opacity, duration, edit, filter, ra
 struct VEToolSheet: View {
     let session: VEEditorSession
     let tool: VETool
+    /// The most height its controls may take before they scroll (what the screen has room for).
+    var most: CGFloat = 232
     var onDismiss: () -> Void
 
     @State private var speed: Double = 1
@@ -640,8 +693,10 @@ struct VEToolSheet: View {
         VStack(spacing: 10) {
             // A panel is as tall as what it holds, up to a limit; past that it scrolls. (Remove's and Makeup's
             // would otherwise take the room the picture needs — and Remove is worked on the picture.)
-            ScrollView(.vertical, showsIndicators: false) { content }
-                .frame(maxHeight: 232)
+            // (Its bar shows when there is more than fits, and it doesn't bounce when there isn't.)
+            ScrollView(.vertical, showsIndicators: true) { content }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: most)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 VZRoundButton(symbol: "xmark", size: 34, label: "Cancel") { session.comparing = false; session.cancelTool(); onDismiss() }
@@ -672,7 +727,8 @@ struct VEToolSheet: View {
             .padding(.horizontal, 16)
         }
         .padding(.top, 12).padding(.bottom, 8)
-        .frame(minHeight: 72)
+        // (Exactly as tall as what it holds — never "at least": see `VEEditorView.toolArea`.)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             guard !started else { return }
             started = true

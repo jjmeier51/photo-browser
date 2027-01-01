@@ -125,7 +125,12 @@ Guidance for AI assistants working in this repository.
 > preview draws (`VZFX.side(… shown:)`) — never a fixed small size again — and a proxy is only for a drive that can't
 > deliver the video (`needsProxy`), at 1080p; **(y)** in a tool panel the ✕ / title / ✓ row is **under** the controls
 > (`VEToolSheet`) and the editor has `.defersSystemGestures(on: .bottom)`: nothing that is *dragged* goes in the
-> bottom row of the screen (iOS takes a drag there for "switch apps").
+> bottom row of the screen (iOS takes a drag there for "switch apps"); **(z)** **nothing under the editor's picture
+> may be squeezable**: the picture has `layoutPriority(1)` and takes every point the rows below don't insist on, and
+> `.frame(minHeight: N)` means "N will do" — the tool panel was given 72 pt and drew its controls centred on that,
+> over the timeline and off the screen. A row or panel there has a true height or
+> `.fixedSize(horizontal: false, vertical: true)` (`toolArea(room:)`, `VEToolSheet(most:)`); **AI Director's way in
+> is the gradient AI button in the top bar** (`openAI`), besides the tool rows.
 
 ## What this is
 

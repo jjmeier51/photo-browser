@@ -43,6 +43,9 @@ struct VECropScreen: View {
                 controls
             }
             .background(Color.black.ignoresSafeArea())
+            // (A slider and a row that scrolls sideways sit at the bottom edge here too: iOS is asked to take
+            // the first drag there for the app, as in the editor.)
+            .defersSystemGestures(on: .bottom)
             .navigationTitle("Crop")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -202,7 +205,8 @@ struct VECropScreen: View {
                 .padding(.horizontal)
             }
         }
-        .padding(.bottom, 12)
+        .padding(.bottom, 20)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func applyPreset(_ name: String, aspect: Double?) {
