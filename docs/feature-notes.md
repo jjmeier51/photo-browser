@@ -287,6 +287,9 @@ pass lost, against URLs re-read from the prompt (result URLs are signed and can 
 
 ### 1.12 Astria.ai Browser — `AstriaBrowserView.swift`
 
+> **Videos too, since Jan 2, 2027** — tiles with a play mark, a player, and a download with Mimic All Metadata /
+> Make HDR: §15.11.
+
 Folder menu → **"Astria.ai Browser…"** (full-screen cover, `currentFolder` = the folder it was
 opened from). Lists **every** prompt on the account newest first (`AIExtend.listPrompts`: the
 cross-tune `/prompts` listing, offset-paginated; if that endpoint fails it's assembled per tune —
@@ -10047,4 +10050,93 @@ there if needed; a brand new AI video that can be downloaded.*
   Photo Browser** (with the references' tags + "AI"), Save to Photos, Share.
 
 Detail and what was checked: `docs/videoza-ai-director.md` §12. **None of its screens has been run.**
+
+### 15.11 Mimic All Metadata, Make HDR, and videos in the Astria.ai Browser (Jan 2, 2027)
+
+Asked for: *(1) in Videoza, a generated video can be edited — upscaled, its frame rate changed — before it is sent
+to Photo Browser; once received there, two options: **Mimic all metadata** (pick an existing file; the new file
+inherits its dates, locations, tags, all metadata but the file name) and **Make HDR** (the same file's HDR
+colours and tone map applied to the new file). (2) In Photo Browser, videos can be downloaded from the Astria.ai
+Browser, with the same two options.*
+
+**The two options are one piece of code** — `MediaMimic.swift` (the engine, the two switches as a Form section
+`MimicOptions`, the file chooser `MimicFilePicker`, and `Library.applyMimic`) over `MimicMath.swift` (the
+arithmetic, Foundation only, **compiled and run on Linux**: `sh docs/mimic-tests/run.sh`, 31 checks). They are
+offered in two places: `VideozaReceiveSheet` (a video arriving from Videoza) and the Astria.ai Browser's video
+sheet.
+
+**How it is done, and why that way**
+
+- **The video is in its folder first, as it arrived.** What was asked is then done to it there, as an activity:
+  a new version is written beside it as a hidden temporary file and swapped in. Whatever fails — the reference
+  can't be read, the iPhone can't write the file, Stop is pressed — leaves the video as it arrived, and a notice
+  says which part wasn't done. (The other order — make the new version, then file it — loses the video when the
+  making fails.)
+- **Mimic All Metadata never re-encodes.** It is a pass-through export: the video's own picture and sound data
+  are carried across untouched and only what is written *about* it changes. From a reference **video**: every
+  item its container holds (`carried(fromVideo:)` — each metadata format the file has), its date and place
+  written again under both names a reader looks for. From a reference **photo**: when (in the clock it was taken
+  by — `OffsetTimeOriginal`), where (with the height), the camera's make, model and software
+  (`carried(fromPhoto:)`). Then the reference's two **file dates**, its **tags** (joined with any the video has)
+  and its **caption** (`applyMimic`).
+- **What is deliberately not copied**: a Live Photo's pairing (`MimicMath.drops` — copied, the new video would
+  claim to be that photo's moving half), and Favorite / To AI (the person's marks on *that* file, not facts
+  about it). The video's "AI-made" mark in the app stays.
+- **The ending can change.** A video's details live in its container, and an MP4 has nowhere for most of what a
+  QuickTime movie carries. So an MP4 mimicking a `.mov` becomes a `.mov` (a re-wrap, not a re-encode); an HDR
+  result is always a `.mov`. Its *name* is kept; the path-keyed stores follow (`itemMoved`). If a container still
+  refuses some item, the export is tried once more with the date and place alone, and the notice says so.
+- **Make HDR** needs the chosen file to be an **HDR video** (HLG or PQ; the switch says so otherwise). The picture
+  is encoded again — 10-bit HEVC, BT.2020, the reference's own curve — through Core Image in half-float linear
+  light (`HDRMaker`). The **tone** is the reference's, in two measured numbers: `white`, where an HDR curve's
+  paper white lands in Core Image's light (measured on the device, as Videoza's `VZHDR` does — not a constant),
+  and `peak`, how bright the reference ever gets (twelve of its frames, read small; all but the brightest
+  thousandth). The new video is multiplied by `white` everywhere, so its white sits on the reference's, and its
+  highlights — only what is above half-way in linear light — are stretched smoothly until its own white reaches
+  the reference's peak (`MimicMath.Tone`; never past 6×). Faces and midtones keep the brightness they had. A
+  reference that never goes above its white stretches nothing. **It is called HDR only if the file that was
+  written says so itself** (its track's transfer function is read back); otherwise the video is left as it was.
+- **A video that is HDR already is not made HDR again** (its light would be raised twice): that part is left
+  alone, said in a note, and anything else asked for is still done. A reference whose picture can't be measured
+  is not guessed at — Make HDR fails and the video stays as it was. A reference that never goes above its own
+  white gives HDR's colours at the brightness the video had, and the note says nothing was made brighter.
+- **The video is never put at risk while this is done.** The new version replaces it in one step
+  (`replaceItemAt`) or not at all — never "remove, then move", because by then it can be the only copy there is
+  (Videoza's hand-over has been cleared). If it was moved or deleted meanwhile, nothing is put back in its old
+  place. Its own file dates are put back on the new version unless it is taking another file's.
+- **What Make HDR is not**: it does not copy Dolby Vision's frame-by-frame data (that belongs to the reference's
+  own frames) and it does not widen colours — hue and saturation are as they were; it is the brightness range
+  and the HDR container that come from the reference.
+
+**The Astria.ai Browser's videos** (`AstriaBrowserView.swift`, `AIExtend`): Astria lists everything a prompt
+made in `images` — a video prompt's video is there, possibly beside a picture. Each entry now has a kind
+(`AstriaPrompt.kinds`: what Astria says of it, else its address's ending). An entry that says nothing is asked
+for **its first bytes only** (`AIExtend.leadingBytes`: a range request, read off the stream and stopped —
+`videoEnding(ofLeading:)` then tells a video from HEIC / AVIF / M4A, which share its container) before anything
+is fetched: taken for a picture, a video would have been downloaded whole, three times, to find out. What is
+learnt is kept across launches by the video's poster, which has **its own file** (`<key>.video.jpg` — sharing the
+picture thumbnail's file made a video found once pass for a picture ever after). A video is a tile with a play mark (its first frame read
+from Astria, cached like a thumbnail), opens in a sheet — a player, the folder, the two options — and
+**Download** fetches it to a temporary file (`downloadVideo`: streamed to disk; **named for what it is by its
+own first bytes**, and refused if those aren't a video's), files it through `DriveWriter` (`placeVideo`, never
+over a file), marks it AI-made with its model and prompt, and then writes inside it either the other file's
+details (mimicking) or when it was made and "AI-generated · Prompt: …" (a pass-through re-wrap — a saved picture
+is marked the same way). Select-mode saves take videos too, as they are. Read-only over the network, as before.
+
+**Videoza: Edit It First…** (`docs/videoza-ai-director.md` §13): on a result's Review, the video goes into the
+editor — on the open project's timeline when that is empty, else in a project of its own (`VZLaunch.ai`) — to be
+trimmed, retouched, exported larger (up to 4K) or at another frame rate, and sent on from Export's last screen
+with Save to Photo Browser.
+
+An independent read before it was committed found no compile error and a dozen faults of behaviour — the three
+that mattered are the ones described above (the poster's file, Make HDR on a video that is HDR already, the
+swap that could lose the only copy); all are fixed except two left as they are: nothing marks a video "busy"
+during a long HDR encode (moved meanwhile, the new version is simply not placed), and whether an MP4 keeps a
+reference's camera details through a pass-through can only be seen on the iPhone.
+
+**Not run**: none of the screens, the exports, or Make HDR's picture. The two things most likely to need a look
+on the iPhone: whether `AVAssetExportPresetHEVCHighestQuality` writes HLG for a standard-range source given HDR
+colour properties (if not, Make HDR reports "wrote the video in standard range" and changes nothing), and how
+the stretched highlights look on a real clip (the curve's knee and the 6× ceiling are `MimicMath.knee` /
+`mostGain`).
 

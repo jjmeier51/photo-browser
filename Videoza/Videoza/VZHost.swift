@@ -5,12 +5,14 @@ enum VZLaunch: Identifiable {
     case open(URL)                  // a project
     case new(items: [URL])          // a new project, with these files (none: the picker opens)
     case handoff(String)            // videos sent over by Photo Browser (`VideozaLink.Handoff`)
+    case ai(String)                 // a video AI Director made (the job's id), in a project of its own, to be edited
 
     var id: String {
         switch self {
         case .open(let u): return "open:" + u.path
         case .new(let items): return "new:" + items.map(\.path).joined(separator: "|")
         case .handoff(let id): return "handoff:" + id
+        case .ai(let id): return "ai:" + id
         }
     }
 }
@@ -93,6 +95,7 @@ struct VZEditorHost: View {
         case .open(let pkg): await open(pkg)
         case .new(let items): await create(named: VENames.defaultProjectName(), items: items, store: store)
         case .handoff(let id): await receive(id, store: store)
+        case .ai(let id): await editResult(id, store: store)
         }
     }
 
@@ -206,6 +209,40 @@ struct VZEditorHost: View {
         report(0.97, "Opening AI Director…")
         // (On its Create screen — not on the queue, whatever else is waiting there: these references are why it opens.)
         opensAI = .new
+        session = s
+    }
+
+    /// **Edit It First**: a video AI Director made becomes the one clip of a new project — so that it can be
+    /// trimmed, retouched, made larger or given another frame rate (Export has the size and the frame rate)
+    /// before it goes anywhere. The result itself stays in the queue as it is; the project has its own copy,
+    /// noted with what it was made from, so the export carries those tags to Photo Browser.
+    private func editResult(_ id: String, store: VEDriveStore) async {
+        let director = VZAIDirector.shared
+        guard let job = director.job(id), job.isVideo, let file = director.resultURL(of: job),
+              FileManager.default.fileExists(atPath: file.path) else {
+            problem = "That video is no longer in AI Director's queue on this iPhone."
+            return
+        }
+        let name = VENames.sanitize("AI " + String(job.title.prefix(40)), fallback: "AI Video")
+        guard let s = await create(named: name, items: [], store: store, present: false, bare: true) else { return }
+        report(0.4, "Bringing the video in…")
+        if let why = await s.aiApply(job, .insertAtPlayhead, audio: .generated) {
+            let package = s.document.packageURL
+            s.abandon()
+            await Task.detached(priority: .utility) { try? VEProjectCatalog.delete(package, store: store) }.value
+            problem = why
+            return
+        }
+        // (Cancel while it was coming in: the project made for it goes again; the result is in the queue as it was.)
+        if Task.isCancelled {
+            let package = s.document.packageURL
+            s.abandon()
+            await Task.detached(priority: .utility) { try? VEProjectCatalog.delete(package, store: store) }.value
+            return
+        }
+        await s.document.saveNow()
+        s.toast = "Edit it, then Export: the size and the frame rate are chosen there, and Save to Photo Browser is on the last screen."
+        report(0.97, "Building the preview…")
         session = s
     }
 

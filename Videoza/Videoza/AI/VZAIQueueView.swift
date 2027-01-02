@@ -13,6 +13,9 @@ struct VZAIReviewHooks {
     var close: () -> Void = {}
     /// Start a new video from this picture (an edited frame as a first frame).
     var animate: ((URL) -> Void)?
+    /// Leave this screen and the editor under it: a result is to be opened in a project of its own
+    /// (`VZWorkspace.pendingAIEdit` says which; Home opens it once nothing else is up).
+    var leave: (() -> Void)?
 }
 
 // MARK: - The queue and the history
@@ -624,6 +627,20 @@ struct VZAIReviewView: View {
     private func keep(_ job: VZAIJob, _ result: URL) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Keep it").font(.footnote.weight(.semibold))
+            if job.isVideo {
+                // Into the editor first: trimmed, retouched, made larger or given another frame rate there, and
+                // sent on from Export when it is as wanted.
+                Button { editFirst(job) } label: {
+                    if busy { ProgressView().tint(.white).frame(maxWidth: .infinity) }
+                    else { Label("Edit It First…", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(VZPrimaryCapsule())
+                .disabled(busy || handing)
+                Text(editsHere
+                     ? "Puts it on this project's timeline. Trim it, retouch it, then Export — the size (up to 4K) and the frame rate are chosen there, and Save to Photo Browser is on the last screen."
+                     : "Opens it in a project of its own. Trim it, retouch it, then Export — the size (up to 4K) and the frame rate are chosen there, and Save to Photo Browser is on the last screen.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
             // As it is — no export, nothing re-encoded. Photo Browser asks which folder, and files it with the
             // tags of what it was made from.
             if job.isVideo {
@@ -651,6 +668,34 @@ struct VZAIReviewView: View {
         }
         .font(.footnote)
         .padding(12).background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    /// This project was made for the video (nothing is on its timeline yet): editing it first happens here.
+    private var editsHere: Bool {
+        guard let session else { return false }
+        return session.project.tracks.main.isEmpty && !session.document.readOnly
+    }
+
+    /// The result into the editor, to be changed before it is sent anywhere: on this project's timeline when
+    /// the project has nothing else on it, else in a project of its own (this screen, and the editor under
+    /// it, close; Home opens the new project).
+    private func editFirst(_ job: VZAIJob) {
+        guard !busy else { return }
+        after.pause(); before.pause()
+        if editsHere, let session {
+            busy = true
+            let sound: VZAIAudioMode = audio == .mute ? .mute : .generated
+            Task {
+                let problem = await session.aiApply(job, .insertAtPlayhead, audio: sound)
+                busy = false
+                if let problem { note = problem; return }
+                session.toast = "On the timeline. When it is ready: Export — the size and the frame rate are chosen there — then Save to Photo Browser."
+                hooks.close()
+            }
+            return
+        }
+        VZWorkspace.shared.pendingAIEdit = job.id
+        hooks.leave?()
     }
 
     /// Hands the result to Photo Browser as the file it is. Its tags are those of what it was made from — the

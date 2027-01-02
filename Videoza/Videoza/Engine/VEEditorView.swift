@@ -95,7 +95,12 @@ struct VEEditorView: View {
         .sheet(isPresented: $showExport) { VEExportSheet(session: session) { _ in showExport = false } }
         .sheet(isPresented: $showAudio) { VZAudioSheet(session: session) }
         .sheet(isPresented: $showReorder) { VZReorderSheet(session: session) }
-        .sheet(item: $aiStart) { start in VZAIDirectorSheet(session: session, start: start) }
+        .sheet(item: $aiStart) { start in
+            // (`leave`: a result is to be edited in a project of its own — this editor closes, once the sheet has gone.)
+            VZAIDirectorSheet(session: session, start: start, leave: {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { close() }
+            })
+        }
         .task {
             // (Once, and after the editor has finished arriving: a sheet asked for while its cover is still
             // sliding in is dropped.)

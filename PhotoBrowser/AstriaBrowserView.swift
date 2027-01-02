@@ -1,6 +1,8 @@
 import SwiftUI
 import ImageIO
 import CryptoKit
+import AVFoundation
+import AVKit
 import UIKit
 
 /// The **Astria.ai Browser**: every image the account has ever generated (across Edit, Create,
@@ -8,6 +10,11 @@ import UIKit
 /// tap Select to pick many. Any image can be saved into any folder on the drive — the last
 /// destination is remembered and offered as a one-tap "Save to <folder>" next time. Read-only over
 /// the network: it only lists and downloads; nothing is uploaded.
+///
+/// **Videos too** (those made in Videoza's AI Director, or on Astria's own site): a video is a tile with a
+/// play mark, opens in a player, and is downloaded into a folder — named for what the file is by its own first
+/// bytes (`AIExtend.videoEnding`), never by its address. On the way in it can be **made like another file**
+/// (`MimicOptions`, `MediaMimic.swift`): Mimic All Metadata, and Make HDR.
 ///
 /// Thumbnails are the full result images downsampled once and cached on disk
 /// (`AstriaImageCache`), so a second visit is instant and scrolling never re-downloads.
@@ -24,6 +31,8 @@ struct AstriaBrowserView: View {
     @State private var selecting = false
     @State private var selected: Set<String> = []          // AstriaImageRef ids
     @State private var preview: AstriaImageRef?
+    /// A video being looked at — the player, where it goes, and the two options for it.
+    @State private var video: AstriaImageRef?
     @State private var pendingSave: [AstriaImageRef] = []   // waiting on the folder picker
     @State private var showFolderPicker = false
     @State private var saving: String?                      // progress line while saving
@@ -110,6 +119,14 @@ struct AstriaBrowserView: View {
                 }
                 .environment(library)
             }
+            .sheet(item: $video) { ref in
+                AstriaVideoSheet(ref: ref, modelName: modelName(for: ref.prompt),
+                                 saved: library.astriaSavedImages[ref.url.absoluteString] != nil,
+                                 folder: library.astriaSaveFolder ?? currentFolder) { folder, choice in
+                    download(ref, to: folder, choice: choice)
+                }
+                .environment(library)
+            }
             .sheet(isPresented: $showFolderPicker) {
                 if let root = library.rootURL {
                     FolderPicker(root: root, confirmTitle: "Save Here",
@@ -188,6 +205,12 @@ struct AstriaBrowserView: View {
 
     @ViewBuilder
     private func contextMenu(for ref: AstriaImageRef) -> some View {
+        if ref.isVideo {
+            // (Where it goes, and the two options, are on the video's own sheet.)
+            Button { DispatchQueue.main.async { video = ref } } label: {
+                Label("Download Video…", systemImage: "square.and.arrow.down")
+            }
+        }
         if let last = library.astriaSaveFolder {
             Button { save([ref], to: last) } label: {
                 Label("Save to “\(last.lastPathComponent)”", systemImage: "square.and.arrow.down")
@@ -254,6 +277,8 @@ struct AstriaBrowserView: View {
     private func tap(_ ref: AstriaImageRef) {
         if selecting {
             if selected.contains(ref.id) { selected.remove(ref.id) } else { selected.insert(ref.id) }
+        } else if ref.isVideo {
+            video = ref
         } else {
             preview = ref
         }
@@ -293,8 +318,18 @@ struct AstriaBrowserView: View {
                 saving = "Saving \(n + 1) of \(refs.count) to “\(folder.lastPathComponent)”…"
                 let url = ref.url, text = ref.prompt.text, date = ref.prompt.createdAt
                 let model = modelName(for: ref.prompt)
+                let isVideo = ref.isVideo
                 let dest: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
-                    guard let data = await AstriaImageCache.fullImage(for: url) else { return nil }
+                    if isVideo {
+                        // (As Astria made it. One at a time, from its own sheet, it can be made like another file.)
+                        guard let temp = await AIExtend.downloadVideo(url) else { return nil }
+                        return AIExtend.placeVideo(temp, in: folder, prompt: text)
+                    }
+                    guard let data = await AstriaImageCache.fullImage(for: url) else {
+                        // (Not a picture after all: a video whose entry didn't say so is saved as the video it is.)
+                        guard await AstriaImageCache.looksLikeVideo(url) == true, let temp = await AIExtend.downloadVideo(url) else { return nil }
+                        return AIExtend.placeVideo(temp, in: folder, prompt: text)
+                    }
                     return await AIExtend.saveGeneratedToFolder(data, in: folder, model: model, prompt: text,
                                                           date: date, intoAISubfolder: false)
                 }.value
@@ -311,8 +346,57 @@ struct AstriaBrowserView: View {
             if savedCount > 0 { lib.contentDidChange(under: folder) }
             selected = []; selecting = false
             savedNote = failed == 0
-                ? "\(savedCount) image\(savedCount == 1 ? "" : "s") saved to “\(folder.lastPathComponent)”."
+                ? "\(savedCount) item\(savedCount == 1 ? "" : "s") saved to “\(folder.lastPathComponent)”."
                 : "\(savedCount) saved to “\(folder.lastPathComponent)”; \(failed) couldn’t be downloaded — try again in a moment."
+        }
+    }
+
+    /// Downloads one video into `folder` and, when asked, makes it like another file (`choice`). The video is
+    /// in its folder first — as Astria made it — and the rest is done to it there, as an activity that says how
+    /// it went; whatever can't be done leaves it as it arrived.
+    private func download(_ ref: AstriaImageRef, to folder: URL, choice: MimicChoice) {
+        guard saving == nil else {
+            library.showToast("Another save is under way — download the video when it has finished.")
+            return
+        }
+        library.setAstriaSaveFolder(folder)
+        let lib = library
+        let url = ref.url, text = ref.prompt.text, date = ref.prompt.createdAt, promptID = ref.prompt.id
+        let model = modelName(for: ref.prompt)
+        Task {
+            saving = "Downloading the video to “\(folder.lastPathComponent)”…"
+            let hold = BackgroundTaskHolder()
+            hold.begin(name: "Astria video")
+            let placed: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
+                guard let temp = await AIExtend.downloadVideo(url) else { return nil }
+                return AIExtend.placeVideo(temp, in: folder, prompt: text)
+            }.value
+            hold.end()
+            saving = nil
+            guard let placed else {
+                lib.postNotice("Astria.ai Browser", "The video couldn’t be downloaded. What Astria lists there may not be a video an iPhone opens, or the connection dropped — try again in a moment.")
+                return
+            }
+            lib.markAIGenerated(placed, model: model, prompt: text)
+            lib.markAstriaImageSaved(url, as: placed)
+            lib.copyTagsFromAstriaPrompt(promptID, to: placed)
+            lib.contentDidChange(under: folder)
+            // What is written inside it: the other file's details when mimicking; otherwise when it was made
+            // and that it is AI-made, as a saved picture is marked (the video's own data is not touched).
+            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stamp = MediaMimic.Stamp(date: date, comment: words.isEmpty ? "AI-generated" : "AI-generated · Prompt: \(words)",
+                                         software: model.isEmpty ? "PhotoBrowser AI" : "PhotoBrowser AI — \(model)")
+            let outcome = await lib.applyMimic(choice, stamp: stamp, to: placed)
+            if outcome.file.path != placed.path { lib.markAstriaImageSaved(url, as: outcome.file) }
+            if choice.isActive, let problem = outcome.problem {
+                lib.postNotice("Saved, but Not Changed", "“\(placed.lastPathComponent)” is saved. " + problem)
+            } else {
+                var done = "Saved “\(outcome.file.lastPathComponent)” to “\(folder.lastPathComponent)”"
+                if choice.isActive, choice.mimic { done += " — its details copied" }
+                if outcome.madeHDR { done += choice.mimic ? ", made HDR" : " — made HDR" }
+                lib.showToast(done)
+                if let note = outcome.note { lib.postNotice("Saved", note) }
+            }
         }
     }
 }
@@ -323,6 +407,11 @@ struct AstriaImageRef: Identifiable, Hashable {
     let index: Int
     var url: URL { prompt.images[index] }
     var id: String { "\(prompt.id):\(index)" }
+    /// What Astria says the entry is, or its address does ("video" / "image"; "" when neither tells).
+    var kind: String { index < prompt.kinds.count ? prompt.kinds[index] : "" }
+    /// Astria lists a prompt's video among its `images`: told by what it says of the entry, else its address —
+    /// or, for an entry that says nothing, found out when its tile was drawn (`AstriaImageCache.noteVideo`).
+    var isVideo: Bool { kind == "video" || (kind.isEmpty && AstriaImageCache.isKnownVideo(url)) }
 }
 
 /// Where the preview's Save should go.
@@ -339,6 +428,9 @@ private struct AstriaThumbCell: View {
     let selected: Bool
     let saved: Bool
     @State private var image: UIImage?
+    /// Looked for and not had (a video whose first frame couldn't be read): a mark instead of a spinner.
+    @State private var failed = false
+    @State private var isVideo = false
 
     var body: some View {
         Color.clear
@@ -346,11 +438,23 @@ private struct AstriaThumbCell: View {
             .overlay {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
+                } else if failed {
+                    Rectangle().fill(.quaternary).overlay { Image(systemName: isVideo ? "film" : "photo").foregroundStyle(.secondary) }
                 } else {
                     Rectangle().fill(.quaternary).overlay { ProgressView().controlSize(.small) }
                 }
             }
             .clipped()
+            .overlay(alignment: .bottomTrailing) {
+                if isVideo {
+                    Image(systemName: "play.fill")
+                        .font(.caption2).foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.55), in: Circle())
+                        .padding(4)
+                        .accessibilityLabel("Video")
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if selecting {
                     Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -373,8 +477,112 @@ private struct AstriaThumbCell: View {
             .overlay { if selecting && selected { Color.accentColor.opacity(0.25) } }
             .contentShape(Rectangle())
             .task(id: ref.id) {
-                if image == nil { image = await AstriaImageCache.thumbnail(for: ref.url) }
+                isVideo = ref.isVideo
+                guard image == nil else { return }
+                // An entry that doesn't say what it is: its first bytes do (asked before anything is fetched —
+                // a video taken for a picture would be downloaded whole, several times, to find that out).
+                if !isVideo, ref.kind.isEmpty, await AstriaImageCache.looksLikeVideo(ref.url) == true { isVideo = true }
+                if isVideo {
+                    image = await AstriaImageCache.poster(for: ref.url)
+                } else {
+                    image = await AstriaImageCache.thumbnail(for: ref.url)
+                    // Called a picture by its address, and isn't one: a video, if its first bytes say so.
+                    if image == nil, !Task.isCancelled, await AstriaImageCache.looksLikeVideo(ref.url) == true {
+                        isVideo = true
+                        image = await AstriaImageCache.poster(for: ref.url)
+                    }
+                }
+                if image == nil, !Task.isCancelled { failed = true }
             }
+    }
+}
+
+/// One generated **video**: played from Astria, and downloaded into a folder — as it is, or made like another
+/// file on the way in (Mimic All Metadata, Make HDR). The download itself is the browser's (`onDownload`).
+private struct AstriaVideoSheet: View {
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    let ref: AstriaImageRef
+    let modelName: String
+    let saved: Bool
+    let onDownload: (URL, MimicChoice) -> Void
+    @State private var folder: URL
+    @State private var choosing = false
+    @State private var player = AVPlayer()
+    @State private var mimic = MimicModel()
+
+    init(ref: AstriaImageRef, modelName: String, saved: Bool, folder: URL, onDownload: @escaping (URL, MimicChoice) -> Void) {
+        self.ref = ref
+        self.modelName = modelName
+        self.saved = saved
+        self.onDownload = onDownload
+        _folder = State(initialValue: folder)
+    }
+
+    private func name(_ url: URL) -> String {
+        guard let root = library.rootURL, url.standardizedFileURL.path != root.standardizedFileURL.path else {
+            return library.rootName.isEmpty ? url.lastPathComponent : library.rootName
+        }
+        return url.lastPathComponent
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    VideoPlayer(player: player)
+                        .frame(height: 300)
+                        .listRowInsets(EdgeInsets())
+                    HStack {
+                        Text(modelName).font(.caption.weight(.semibold))
+                        if let made = ref.prompt.createdAt {
+                            Text(made.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if saved { Label("On the drive", systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.green) }
+                    }
+                    if !ref.prompt.text.isEmpty {
+                        Text(ref.prompt.text).font(.footnote).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
+                    }
+                }
+                Section("Download into") {
+                    LabeledContent("Folder", value: name(folder))
+                    Button { choosing = true } label: { Label("Choose Another Folder…", systemImage: "folder") }
+                        .sheet(isPresented: $choosing) {
+                            if let root = library.rootURL {
+                                FolderPicker(root: root, confirmTitle: "Download Here", startAt: folder) { picked in
+                                    folder = picked
+                                    choosing = false
+                                }
+                                .environment(library)
+                            }
+                        }
+                }
+                MimicOptions(model: mimic, startAt: folder)
+            }
+            .navigationTitle("Astria Video")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Download") {
+                        let choice = mimic.choice, into = folder
+                        player.pause()
+                        dismiss()
+                        // (After this sheet has gone: the browser's own progress is shown over the grid.)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { onDownload(into, choice) }
+                    }
+                    .disabled(mimic.waitingFor != nil)
+                }
+            }
+            .onAppear {
+                // (Streamed for looking at; saying who is asking, as every fetch of a result does.)
+                let asset = AVURLAsset(url: ref.url, options: [AVURLAssetHTTPUserAgentKey: "PhotoBrowser/1.0 (iOS; Astria client)"])
+                player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+            }
+            .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
+        }
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -497,6 +705,57 @@ nonisolated enum AstriaImageCache {
         guard let data = await fullImage(for: url) else { return nil }
         let made: UIImage? = await Task.detached(priority: .utility) {
             guard let ui = decode(data, maxPixel: thumbSide) else { return nil }
+            try? DriveWriter.createDirectory(at: directory)
+            if let jpeg = ui.jpegData(compressionQuality: 0.82) { try? jpeg.write(to: file, options: .atomic) }
+            return ui
+        }.value
+        if let made { memoryThumbs.setObject(made, forKey: k as NSString) }
+        return made
+    }
+
+    /// Entries that didn't say what they are and turned out to be videos. Remembered across launches by the
+    /// poster kept for them (a video's poster has its own file — never the file a picture's thumbnail uses, or
+    /// a video found once would pass for a picture ever after).
+    private static let knownVideos: NSCache<NSString, NSNumber> = {
+        let c = NSCache<NSString, NSNumber>(); c.countLimit = 4000; return c
+    }()
+    private static func posterFile(_ url: URL) -> URL { directory.appendingPathComponent(key(url) + ".video.jpg") }
+    static func noteVideo(_ url: URL) { knownVideos.setObject(1, forKey: url.absoluteString as NSString) }
+    static func isKnownVideo(_ url: URL) -> Bool {
+        let k = url.absoluteString as NSString
+        if let known = knownVideos.object(forKey: k) { return known.boolValue }
+        let found = FileManager.default.fileExists(atPath: posterFile(url).path)
+        knownVideos.setObject(found ? 1 : 0, forKey: k)
+        return found
+    }
+
+    /// Whether an entry is a video, found out **from its first bytes** (a few dozen of them — not the file).
+    /// nil when it couldn't be asked.
+    static func looksLikeVideo(_ url: URL) async -> Bool? {
+        guard let head = await AIExtend.leadingBytes(of: url) else { return nil }
+        let video = AIExtend.videoEnding(ofLeading: head) != nil
+        if video { noteVideo(url) }
+        return video
+    }
+
+    /// A **video's** first frame as a thumbnail: memory → disk → read from the video where it is (only as much
+    /// of it as a frame needs) and written back to disk. nil when no frame could be read.
+    static func poster(for url: URL) async -> UIImage? {
+        let k = key(url) + ".video"
+        if let hit = memoryThumbs.object(forKey: k as NSString) { return hit }
+        let file = posterFile(url)
+        let fromDisk: UIImage? = await Task.detached(priority: .utility) {
+            guard let d = try? Data(contentsOf: file), let ui = decode(d, maxPixel: thumbSide) else { return nil }
+            return ui
+        }.value
+        if let fromDisk { memoryThumbs.setObject(fromDisk, forKey: k as NSString); return fromDisk }
+        let made: UIImage? = await Task.detached(priority: .utility) { () -> UIImage? in
+            let asset = AVURLAsset(url: url, options: [AVURLAssetHTTPUserAgentKey: "PhotoBrowser/1.0 (iOS; Astria client)"])
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: thumbSide, height: thumbSide)
+            guard let frame = try? await generator.image(at: .zero).image else { return nil }
+            let ui = UIImage(cgImage: frame)
             try? DriveWriter.createDirectory(at: directory)
             if let jpeg = ui.jpegData(compressionQuality: 0.82) { try? jpeg.write(to: file, options: .atomic) }
             return ui

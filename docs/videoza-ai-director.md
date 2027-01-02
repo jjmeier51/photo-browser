@@ -393,3 +393,25 @@ screen of it — the menu entries, the project made from references, AI Director
 Save to Photo Browser. Whether Astria's models take *pictures and videos together* as references in one request
 is what the catalog says of each family (`supportsImageReferences`, `maxReferenceVideos`) — not tried.
 
+---
+
+## 13. Edit It First — a generated video into the editor before it goes anywhere (Jan 2, 2027)
+
+The owner wanted to change a generated video — trim it, upscale it, give it another frame rate — *before* it is
+sent to Photo Browser. The editor and its Export already do all of that (Export's Resolution goes to 4K and says
+when it is an enlargement; its Frame rate is there too); what was missing was a plain way from a result to them.
+
+- Review ▸ **Keep it** ▸ **Edit It First…** (`VZAIReviewView.editFirst`).
+  - The open project has nothing on its timeline (it was made by Create AI Video for this video): the result is
+    put on it (`aiApply(.insertAtPlayhead)`) and the sheet closes.
+  - Otherwise — a project with other clips, or no project open (Settings ▸ Generations) — it opens **in a project
+    of its own**: `VZWorkspace.pendingAIEdit` is set to the job, `VZAIReviewHooks.leave` closes the sheet and the
+    editor under it (`VEEditorView.close`), and Home, once nothing is open, launches `VZLaunch.ai(job)`
+    (`VZEditorHost.editResult`: a bare project, the result as its one clip through the same `aiApply`).
+- Either way the project's copy is noted with what the result was made from (`carryTags` + "AI"), so **Export ▸
+  Save to Photo Browser** carries those tags — and the result itself stays in the queue as it was.
+- In Photo Browser the arriving video can then be **made like another file** — Mimic All Metadata, Make HDR
+  (`docs/feature-notes.md` §15.11).
+
+Not run.
+

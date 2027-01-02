@@ -53,7 +53,9 @@ struct VZHome: View {
         .task(id: workspace.revision) { await reload() }
         .onChange(of: workspace.pendingHandoff) { _, id in openPending(id) }
         .onAppear { openPending(workspace.pendingHandoff) }
-        .fullScreenCover(item: $launch, onDismiss: { Task { await reload() } }) { l in
+        .onChange(of: workspace.pendingAIEdit) { _, id in openPendingAI(id) }
+        // (An editor that closed itself so that a result can be opened on its own: that comes next.)
+        .fullScreenCover(item: $launch, onDismiss: { Task { await reload() }; openPendingAI(workspace.pendingAIEdit) }) { l in
             VZEditorHost(launch: l)
         }
         .sheet(isPresented: $showSettings) { VZSettingsView() }
@@ -289,6 +291,20 @@ struct VZHome: View {
         workspace.pendingHandoff = nil
         // A project already open is closed by its own screen; the hand-off waits in the list until then.
         if launch == nil { launch = .handoff(id) } else { Task { await reload() } }
+    }
+
+    /// A video AI Director made is to be edited in a project of its own. Waits for whatever is open to go
+    /// (Settings is closed here; an editor closes itself, and this is asked again when it has).
+    private func openPendingAI(_ id: String?) {
+        guard let id, launch == nil else { return }
+        showSettings = false
+        // (Still asked for, and still nothing open, once Settings has gone: taken up then — not before, or a
+        // project opened in between would swallow it. Asked twice, it is taken up once.)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            guard workspace.pendingAIEdit == id, launch == nil else { return }
+            workspace.pendingAIEdit = nil
+            launch = .ai(id)
+        }
     }
 
     private func reload() async {

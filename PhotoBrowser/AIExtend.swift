@@ -878,6 +878,108 @@ enum AIExtend {
         let createdAt: Date?
         let images: [URL]
         let numImages: Int?
+        /// What each of `images` is, side by side with it: "video", "image", or "" when neither what Astria says
+        /// of it nor its address tells. (**Astria lists everything a prompt made in `images`** — a video prompt's
+        /// video is there, and can have a picture beside it.)
+        var kinds: [String] = []
+    }
+
+    /// "video" / "image" / "": an entry's kind by its stated type when it has one, else by its address's ending.
+    nonisolated static func mediaKind(of url: URL, stated: String?) -> String {
+        if let t = stated?.lowercased() {
+            if t.hasPrefix("video/") { return "video" }
+            if t.hasPrefix("image/") { return "image" }
+        }
+        let ext = url.pathExtension.lowercased()
+        if ["mp4", "mov", "m4v", "webm", "mkv"].contains(ext) { return "video" }
+        if ["jpg", "jpeg", "png", "webp", "gif", "heic", "avif"].contains(ext) { return "image" }
+        return ""
+    }
+
+    /// What a file is by its first bytes: "mp4" / "mov" for a video an iPhone opens, "webm", or nil for
+    /// anything else (a picture, a page). A download is named for what it is, not for what it was called.
+    nonisolated static func videoEnding(ofFileAt url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        return videoEnding(ofLeading: [UInt8]((try? handle.read(upToCount: 16)) ?? Data()))
+    }
+
+    /// The same, from a file's first bytes (twelve at least). An `ftyp` file is a video unless its brand says
+    /// it is a picture or a sound (HEIC, AVIF, M4A share the container).
+    nonisolated static func videoEnding(ofLeading b: [UInt8]) -> String? {
+        guard b.count >= 12 else { return nil }
+        if b[4] == 0x66, b[5] == 0x74, b[6] == 0x79, b[7] == 0x70 {                    // "ftyp"
+            let brand = (String(bytes: b[8..<12], encoding: .ascii) ?? "").lowercased()
+            if ["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "avif", "avis", "m4a ", "m4b ", "m4p "].contains(brand) { return nil }
+            return brand.hasPrefix("qt") ? "mov" : "mp4"
+        }
+        if b[0] == 0x1A, b[1] == 0x45, b[2] == 0xDF, b[3] == 0xA3 { return "webm" }
+        let box = String(bytes: b[4..<8], encoding: .ascii) ?? ""
+        return ["moov", "mdat", "wide", "free", "skip"].contains(box) ? "mov" : nil
+    }
+
+    /// The first bytes of what is at `url` — asked for as a range, read off the stream, and the transfer
+    /// stopped there, so a video is never fetched just to learn that it is one. nil: it couldn't be asked.
+    nonisolated static func leadingBytes(of url: URL, count: Int = 16) async -> [UInt8]? {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        req.setValue("PhotoBrowser/1.0 (iOS; Astria client)", forHTTPHeaderField: "User-Agent")
+        req.setValue("bytes=0-\(max(12, count) - 1)", forHTTPHeaderField: "Range")
+        guard let (stream, response) = try? await downloadSession.bytes(for: req) else { return nil }
+        defer { stream.task.cancel() }
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) { return nil }
+        var head: [UInt8] = []
+        do {
+            for try await byte in stream {
+                head.append(byte)
+                if head.count >= max(12, count) { break }
+            }
+        } catch { return nil }
+        return head
+    }
+
+    /// A result **video**, downloaded whole to a temporary file named for what it is (nil: it couldn't be
+    /// fetched, or what came isn't a video). Streamed to disk — a video is not held in memory. Read-only over
+    /// the network, like every fetch of a result.
+    nonisolated static func downloadVideo(_ url: URL, attempts: Int = 3) async -> URL? {
+        let fm = FileManager.default
+        for attempt in 0..<max(1, attempts) {
+            if attempt > 0 {
+                let seconds = 1.5 * pow(2.0, Double(attempt - 1))
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            }
+            var req = URLRequest(url: url)
+            req.setValue("PhotoBrowser/1.0 (iOS; Astria client)", forHTTPHeaderField: "User-Agent")
+            guard let (file, response) = try? await downloadSession.download(for: req) else { continue }
+            if let http = response as? HTTPURLResponse {
+                if isTransientStatus(http.statusCode) { try? fm.removeItem(at: file); continue }
+                if !(200...299).contains(http.statusCode) { try? fm.removeItem(at: file); return nil }
+            }
+            guard let ending = videoEnding(ofFileAt: file) else { try? fm.removeItem(at: file); return nil }
+            let dir = fm.temporaryDirectory.appendingPathComponent("astria-videos", isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let kept = dir.appendingPathComponent(UUID().uuidString + "." + ending)
+            guard (try? fm.moveItem(at: file, to: kept)) != nil else { try? fm.removeItem(at: file); return nil }
+            return kept
+        }
+        return nil
+    }
+
+    /// Puts a downloaded video into `folder` under a name made from its prompt, through the drive writer
+    /// (never over a file that is there). Returns where it is, or nil.
+    nonisolated static func placeVideo(_ temp: URL, in folder: URL, prompt: String?) -> URL? {
+        let trimmed = (prompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = sanitizeName(trimmed.isEmpty ? "AI Video" : String(trimmed.prefix(40)))
+        do {
+            try DriveWriter.createDirectory(at: folder)
+            let dest = FileActions.uniqueDestination(for: base + "." + temp.pathExtension, in: folder)
+            try DriveWriter.moveItem(at: temp, to: dest)
+            DriveWriter.fullSyncFileAndParent(dest)
+            return dest
+        } catch {
+            try? FileManager.default.removeItem(at: temp)
+            return nil
+        }
     }
 
     /// Every prompt on the account, newest first, for the Astria.ai Browser. Astria's cross-tune
@@ -934,17 +1036,24 @@ enum AIExtend {
     private nonisolated static func astriaPrompt(from p: [String: Any]) -> AstriaPrompt? {
         guard let id = intValue(p["id"]) else { return nil }
         var urls: [URL] = []
-        if let images = p["images"] as? [String] {
-            urls = images.compactMap { URL(string: $0) }
-        } else if let images = p["images"] as? [[String: Any]] {
-            urls = images.compactMap { ($0["url"] as? String).flatMap { URL(string: $0) } }
+        var kinds: [String] = []
+        // (Strings, or objects with a `url` — and sometimes a type; either, entry by entry.)
+        for entry in (p["images"] as? [Any]) ?? [] {
+            if let s = entry as? String, let url = URL(string: s) {
+                urls.append(url); kinds.append(mediaKind(of: url, stated: nil))
+            } else if let o = entry as? [String: Any], let s = o["url"] as? String, let url = URL(string: s) {
+                urls.append(url); kinds.append(mediaKind(of: url, stated: (o["content_type"] as? String) ?? (o["mime_type"] as? String)))
+            }
         }
+        // (A video prompt's words are in `video_prompt`; its `text` can be empty.)
+        let words = (p["text"] as? String) ?? ""
         return AstriaPrompt(id: id,
-                            text: (p["text"] as? String) ?? "",
+                            text: words.isEmpty ? ((p["video_prompt"] as? String) ?? "") : words,
                             tuneID: intValue(p["tune_id"]),
                             createdAt: (p["created_at"] as? String).flatMap(parseISODate),
                             images: urls,
-                            numImages: intValue(p["num_images"]))
+                            numImages: intValue(p["num_images"]),
+                            kinds: kinds)
     }
 
     /// A readable name for the tune a past prompt ran on: a built-in model, one of the account's

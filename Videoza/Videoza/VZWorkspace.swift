@@ -24,6 +24,9 @@ import SwiftUI
     private(set) var revision = 0
     /// A hand-off from Photo Browser waiting to be opened (set by `videoza://handoff?id=…`).
     var pendingHandoff: String?
+    /// A video AI Director made, asked to be opened for editing in a project of its own (the job's id). Home
+    /// opens it as soon as nothing else is open — an editor that is up closes itself first.
+    var pendingAIEdit: String?
 
     @ObservationIgnored private var scoped: URL?
     private static let bookmarkKey = "videoza.driveBookmark"

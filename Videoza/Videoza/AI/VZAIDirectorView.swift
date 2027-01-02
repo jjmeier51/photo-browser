@@ -571,12 +571,14 @@ final class VZAIFormModel {
 struct VZAIDirectorSheet: View {
     let session: VEEditorSession
     let start: VZAIStart
+    /// Closes the editor under this sheet (a result is to be opened in a project of its own).
+    var leave: (() -> Void)? = nil
     @State private var model: VZAIFormModel?
 
     var body: some View {
         Group {
             if let model {
-                VZAIDirectorBody(session: session, model: model, onQueue: start == .queue)
+                VZAIDirectorBody(session: session, model: model, onQueue: start == .queue, leave: leave)
             } else {
                 VZTheme.background.ignoresSafeArea()
             }
@@ -601,9 +603,12 @@ struct VZAIDirectorBody: View {
 
     enum Pick: String, Identifiable { case first, last, pictures, videos; var id: String { rawValue } }
 
-    init(session: VEEditorSession, model: VZAIFormModel, onQueue: Bool) {
+    private let leave: (() -> Void)?
+
+    init(session: VEEditorSession, model: VZAIFormModel, onQueue: Bool, leave: (() -> Void)? = nil) {
         self.session = session
         self.model = model
+        self.leave = leave
         _tab = State(initialValue: onQueue ? 1 : 0)
     }
 
@@ -683,6 +688,9 @@ struct VZAIDirectorBody: View {
                 path = NavigationPath()
                 tab = 0
             }
+        }, leave: {
+            dismiss()
+            leave?()
         })
     }
 

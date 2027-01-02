@@ -135,6 +135,24 @@ Guidance for AI assistants working in this repository.
 > is only ever pre-chosen **with its reason shown** (`takeReferences`, `familyNote`) — never after the person chose
 > one. The result goes back as the file it is (`VZSaver.handOver`, Review ▸ Save to Photo Browser; references' tags
 > + "AI"). None of these screens has been run.
+> **Mimic All Metadata / Make HDR (Jan 2, 2027; `docs/feature-notes.md` §15.11)** — Photo Browser,
+> `MediaMimic.swift` over `MimicMath.swift` (Foundation only, tested: `sh docs/mimic-tests/run.sh`): a video new to
+> the drive (from Videoza — `VideozaReceiveSheet`; from the Astria.ai Browser, which now lists, plays and downloads
+> **videos** — `AstriaVideoSheet`, `AIExtend.downloadVideo` / `placeVideo`, named by its own first bytes) is made
+> like a file the person picks (`MimicOptions`, `MimicFilePicker`). **The video is filed first, as it arrived, and
+> changed there** (`Library.applyMimic`: temp beside it → `replaceInPlace`, or renamed in when its container must
+> change — an MP4 mimicking a `.mov` becomes one; HDR is always `.mov`) — never make-then-file, and a failure
+> leaves it as it arrived. Mimic is a **pass-through** (never a re-encode) and never copies a Live Photo's pairing
+> (`MimicMath.drops`) or Favorite / To AI; the reference is only read. Make HDR needs an HDR **video** as the
+> reference, re-encodes through Core Image in half-float linear light (no 0…1 clamp anywhere in `HDRMaker`), takes
+> the reference's white (**measured**, `HDRMaker.white`) and peak (`tone`), and **is called HDR only if the written
+> file's own track says so**. Change the curve only in `MimicMath.Tone` (its `polynomial` is what Core Image is
+> handed; the test checks they are one curve). A video that is HDR already is never "made HDR" again, and
+> `MediaMimic.place` replaces in one step or not at all (the video may be the only copy by then). An Astria entry
+> that doesn't say what it is is asked for its **first bytes only** (`AIExtend.leadingBytes`) and a video's poster
+> has its own cache file (`.video.jpg`). In Videoza, Review ▸ **Edit It First…** puts a result in the editor
+> (`VZLaunch.ai`, `pendingAIEdit`, `VZAIReviewHooks.leave`) so Export's size and frame rate apply before Save to
+> Photo Browser (`docs/videoza-ai-director.md` §13). None of it has been run.
 > **Two faults seen on the iPhone (`docs/videoza.md` §6f):** **(x)** the preview's retouch works at the size the
 > preview draws (`VZFX.side(… shown:)`) — never a fixed small size again — and a proxy is only for a drive that can't
 > deliver the video (`needsProxy`), at 1080p; **(y)** in a tool panel the ✕ / title / ✓ row is **under** the controls
