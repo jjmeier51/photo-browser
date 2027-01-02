@@ -13,6 +13,8 @@ struct VZHome: View {
     @State private var search = ""
     @State private var pickDrive = false
     @State private var showSettings = false
+    /// AI Director's queue, opened from this screen (no project behind it).
+    @State private var showAIQueue = false
     @State private var renameTarget: VEProjectSummary?
     @State private var renameDraft = ""
     @State private var deleteTarget: VEProjectSummary?
@@ -32,6 +34,7 @@ struct VZHome: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     hero
+                    aiDirector
                     if workspace.driveMissing { missingDrive }
                     if !waiting.isEmpty { inbox }
                     exports
@@ -59,6 +62,19 @@ struct VZHome: View {
             VZEditorHost(launch: l)
         }
         .sheet(isPresented: $showSettings) { VZSettingsView() }
+        .sheet(isPresented: $showAIQueue) {
+            NavigationStack {
+                // (`leave`: a result is to be edited in a project of its own — this sheet goes, and it opens.)
+                VZAIQueueView(session: nil, hooks: VZAIReviewHooks(close: { showAIQueue = false }, leave: { showAIQueue = false }))
+                    .navigationTitle("AI Director")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Close") { showAIQueue = false } }
+                    }
+            }
+            .preferredColorScheme(.dark)
+            .tint(VZTheme.accent)
+        }
         .fullScreenCover(item: $shownExport) { item in
             VEExportProgressView(job: item.job, project: item.project, package: item.package, store: item.store, tags: item.tags,
                                  onHide: { shownExport = nil }) { _ in
@@ -110,6 +126,55 @@ struct VZHome: View {
             .background(VZTheme.gradient, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    /// **AI Director, from the first screen**: a new video from words, pictures or clips — it opens a project
+    /// for it with AI Director up (a project left with nothing in it and nothing being made is taken away again,
+    /// like any other) — and, once anything has been generated, the queue: what is under way, what is ready to
+    /// look at, what came before. A green dot says a result is waiting.
+    private var aiDirector: some View {
+        let director = VZAIDirector.shared
+        let ready = director.waitingForReview.count, working = director.working.count
+        return HStack(spacing: 10) {
+            Button { launch = .aiNew } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles").font(.system(size: 20, weight: .bold))
+                        .frame(width: 44, height: 44).background(VZTheme.gradient, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("AI Director").font(.headline)
+                        Text("Make a video from words, pictures or clips")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.white)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens a new project with AI Director")
+            if !director.jobs.isEmpty {
+                Button { showAIQueue = true } label: {
+                    VStack(spacing: 2) {
+                        Text("Queue").font(.subheadline.bold())
+                        Text(ready > 0 ? "\(ready) ready" : (working > 0 ? "\(working) working" : "\(director.jobs.count) made"))
+                            .font(.caption2).foregroundStyle(ready > 0 ? Color.green : Color.secondary)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(VZTheme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(alignment: .topTrailing) {
+                        if ready > 0 {
+                            Circle().fill(Color.green).frame(width: 10, height: 10).overlay(Circle().stroke(Color.black, lineWidth: 1.5)).offset(x: 3, y: -3)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("AI Director's queue")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(VZTheme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var missingDrive: some View {
@@ -298,6 +363,7 @@ struct VZHome: View {
     private func openPendingAI(_ id: String?) {
         guard let id, launch == nil else { return }
         showSettings = false
+        showAIQueue = false
         // (Still asked for, and still nothing open, once Settings has gone: taken up then — not before, or a
         // project opened in between would swallow it. Asked twice, it is taken up once.)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {

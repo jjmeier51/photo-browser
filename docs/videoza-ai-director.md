@@ -415,3 +415,22 @@ when it is an enlargement; its Frame rate is there too); what was missing was a 
 
 Not run.
 
+---
+
+## 14. AI Director on the first screen (Jan 2, 2027)
+
+Asked for: *an AI Director button on the main page of the app.* Until now AI Director could only be reached
+from inside a project (or, for its queue, through Settings).
+
+- `VZHome.aiDirector`, a card under New Project. Tapping it launches `VZLaunch.aiNew`: a bare project ("AI Video
+  <date>") with the editor opening on AI Director's Create screen (`VZEditorHost.startAI`, `opensAI = .new`) —
+  AI Director works on a project, so one is made for the video rather than the form being rebuilt without one.
+- Beside it, once there is any generation, **Queue** — how many are ready (a green dot) or working — opens
+  `VZAIQueueView(session: nil)` in a sheet. **Edit It First** there closes the sheet and opens the result in a
+  project of its own (`hooks.leave`, `pendingAIEdit`; `openPendingAI` closes this sheet as it closes Settings).
+- A project made from the card and closed with nothing in it is removed like any empty new project — **unless a
+  generation belongs to it** (`closed`: `hasGenerations`). Opened again with nothing on its timeline, it opens
+  on the queue while its video is being made or is waiting to be looked at.
+
+Not run.
+

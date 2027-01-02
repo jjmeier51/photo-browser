@@ -6,6 +6,7 @@ enum VZLaunch: Identifiable {
     case new(items: [URL])          // a new project, with these files (none: the picker opens)
     case handoff(String)            // videos sent over by Photo Browser (`VideozaLink.Handoff`)
     case ai(String)                 // a video AI Director made (the job's id), in a project of its own, to be edited
+    case aiNew                      // AI Director from the first screen: a new project, with AI Director up
 
     var id: String {
         switch self {
@@ -13,6 +14,7 @@ enum VZLaunch: Identifiable {
         case .new(let items): return "new:" + items.map(\.path).joined(separator: "|")
         case .handoff(let id): return "handoff:" + id
         case .ai(let id): return "ai:" + id
+        case .aiNew: return "ai-new"
         }
     }
 }
@@ -96,6 +98,7 @@ struct VZEditorHost: View {
         case .new(let items): await create(named: VENames.defaultProjectName(), items: items, store: store)
         case .handoff(let id): await receive(id, store: store)
         case .ai(let id): await editResult(id, store: store)
+        case .aiNew: await startAI(store: store)
         }
     }
 
@@ -104,7 +107,11 @@ struct VZEditorHost: View {
     private func closed(_ s: VEEditorSession) {
         let p = s.project
         let empty = p.media.isEmpty && p.tracks.main.isEmpty && p.tracks.vzOverlays.isEmpty && p.tracks.audio.allSatisfy(\.isEmpty)
-        guard madeHere, empty else { dismiss(); return }
+        // (Nothing in it yet, but AI Director is making something for it, or has: it is kept — the result comes
+        // back to this project.)
+        let projectID = p.id.uuidString
+        let hasGenerations = VZAIDirector.shared.jobs.contains { $0.projectID == projectID }
+        guard madeHere, empty, !hasGenerations else { dismiss(); return }
         let pkg = s.document.packageURL
         let store = s.store
         Task {
@@ -212,6 +219,16 @@ struct VZEditorHost: View {
         session = s
     }
 
+    /// **AI Director from the first screen**: a project for the new video, opened with AI Director on its Create
+    /// screen. Nothing is sent by opening it; a project left empty with nothing generated is taken away on closing.
+    private func startAI(store: VEDriveStore) async {
+        let name = VENames.defaultProjectName().replacingOccurrences(of: "Project", with: "AI Video")
+        guard let s = await create(named: name, items: [], store: store, present: false, bare: true) else { return }
+        report(0.97, "Opening AI Director…")
+        opensAI = .new
+        session = s
+    }
+
     /// **Edit It First**: a video AI Director made becomes the one clip of a new project — so that it can be
     /// trimmed, retouched, made larger or given another frame rate (Export has the size and the frame rate)
     /// before it goes anywhere. The result itself stays in the queue as it is; the project has its own copy,
@@ -299,11 +316,13 @@ struct VZEditorHost: View {
             // Director — its queue, when the result is waiting there.)
             // Its own result waiting → the queue. Nothing made from it yet → the Create screen. Anything else
             // (the video was made and handed on, or thrown away) → just the editor.
-            if doc.project.tracks.main.isEmpty, !VZNotes.aiReferences(of: doc.project).isEmpty {
+            // (A project started from AI Director on the first screen has no references: it too goes back to
+            // the queue while its video is being made or is waiting.)
+            if doc.project.tracks.main.isEmpty {
                 let projectID = doc.project.id.uuidString
                 let mine = VZAIDirector.shared.jobs.filter { $0.projectID == projectID }
-                if mine.contains(where: { $0.state == .ready && $0.handed != true }) { opensAI = .queue }
-                else if mine.isEmpty { opensAI = .new }
+                if mine.contains(where: { ($0.state == .ready && $0.handed != true) || $0.isWorking }) { opensAI = .queue }
+                else if mine.isEmpty, !VZNotes.aiReferences(of: doc.project).isEmpty { opensAI = .new }
             }
             session = s
         } catch let e as VEError {

@@ -13,8 +13,8 @@ import UIKit
 ///
 /// **Videos too** (those made in Videoza's AI Director, or on Astria's own site): a video is a tile with a
 /// play mark, opens in a player, and is downloaded into a folder — named for what the file is by its own first
-/// bytes (`AIExtend.videoEnding`), never by its address. On the way in it can be **made like another file**
-/// (`MimicOptions`, `MediaMimic.swift`): Mimic All Metadata, and Make HDR.
+/// bytes (`AIExtend.videoEnding`), never by its address. On the way in it can be **made like another video**
+/// (`MimicOptions`, `MediaMimic.swift`): Mimic All Metadata.
 ///
 /// Thumbnails are the full result images downsampled once and cached on disk
 /// (`AstriaImageCache`), so a second visit is instant and scrolling never re-downloads.
@@ -31,7 +31,7 @@ struct AstriaBrowserView: View {
     @State private var selecting = false
     @State private var selected: Set<String> = []          // AstriaImageRef ids
     @State private var preview: AstriaImageRef?
-    /// A video being looked at — the player, where it goes, and the two options for it.
+    /// A video being looked at — the player, where it goes, and Mimic All Metadata for it.
     @State private var video: AstriaImageRef?
     @State private var pendingSave: [AstriaImageRef] = []   // waiting on the folder picker
     @State private var showFolderPicker = false
@@ -206,7 +206,7 @@ struct AstriaBrowserView: View {
     @ViewBuilder
     private func contextMenu(for ref: AstriaImageRef) -> some View {
         if ref.isVideo {
-            // (Where it goes, and the two options, are on the video's own sheet.)
+            // (Where it goes, and Mimic All Metadata, are on the video's own sheet.)
             Button { DispatchQueue.main.async { video = ref } } label: {
                 Label("Download Video…", systemImage: "square.and.arrow.down")
             }
@@ -321,7 +321,7 @@ struct AstriaBrowserView: View {
                 let isVideo = ref.isVideo
                 let dest: URL? = await Task.detached(priority: .userInitiated) { () -> URL? in
                     if isVideo {
-                        // (As Astria made it. One at a time, from its own sheet, it can be made like another file.)
+                        // (As Astria made it. One at a time, from its own sheet, it can be made like another video.)
                         guard let temp = await AIExtend.downloadVideo(url) else { return nil }
                         return AIExtend.placeVideo(temp, in: folder, prompt: text)
                     }
@@ -351,7 +351,7 @@ struct AstriaBrowserView: View {
         }
     }
 
-    /// Downloads one video into `folder` and, when asked, makes it like another file (`choice`). The video is
+    /// Downloads one video into `folder` and, when asked, makes it like another video (`choice`). The video is
     /// in its folder first — as Astria made it — and the rest is done to it there, as an activity that says how
     /// it went; whatever can't be done leaves it as it arrived.
     private func download(_ ref: AstriaImageRef, to folder: URL, choice: MimicChoice) {
@@ -393,7 +393,6 @@ struct AstriaBrowserView: View {
             } else {
                 var done = "Saved “\(outcome.file.lastPathComponent)” to “\(folder.lastPathComponent)”"
                 if choice.isActive, choice.mimic { done += " — its details copied" }
-                if outcome.madeHDR { done += choice.mimic ? ", made HDR" : " — made HDR" }
                 lib.showToast(done)
                 if let note = outcome.note { lib.postNotice("Saved", note) }
             }
@@ -498,7 +497,7 @@ private struct AstriaThumbCell: View {
 }
 
 /// One generated **video**: played from Astria, and downloaded into a folder — as it is, or made like another
-/// file on the way in (Mimic All Metadata, Make HDR). The download itself is the browser's (`onDownload`).
+/// video on the way in (Mimic All Metadata). The download itself is the browser's (`onDownload`).
 private struct AstriaVideoSheet: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss

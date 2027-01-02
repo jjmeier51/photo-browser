@@ -27,9 +27,8 @@ import UIKit
 /// offered first. It is then placed through `DriveWriter` (a move when both apps are on this drive, a copy
 /// from the shared folder otherwise), given the tags Videoza listed (every source's, joined, plus any added
 /// there), its dates put back, and its cover set as its thumbnail. On that sheet the video can also be **made
-/// like another file** before it is filed (`MimicOptions`, `MediaMimic.swift`): **Mimic All Metadata** — a file
-/// picked from the drive gives it its dates, place, tags and every other detail but its name — and **Make HDR**
-/// — the same file, when it is an HDR video, gives it its HDR colours and brightness.
+/// like another video** (`MimicOptions`, `MediaMimic.swift`): **Mimic All Metadata** — a video picked from the
+/// drive gives it its dates, place, tags and every other detail but its name.
 @MainActor enum VideozaBridge {
     /// Results whose sheet is up, so one arriving twice (the address, then the foreground check) shows once.
     static var showing: Set<String> = []
@@ -274,7 +273,7 @@ extension Library {
     }
 
     /// Files a finished video into `folder`: placed through the drive writer, tagged, dated, its cover set —
-    /// and then, when asked (`mimic`), made like another file (`applyMimic`: that file's details, its HDR).
+    /// and then, when asked (`mimic`), made like another video (`applyMimic`: that video's details).
     /// Returns what went wrong, or nil. A video that was saved but couldn't be made like the other file **is
     /// saved** — as it arrived — and a notice says which part wasn't done.
     func fileVideozaResult(_ result: VideozaLink.Result, into folder: URL, mimic: MimicChoice = MimicChoice()) async -> String? {
@@ -304,18 +303,15 @@ extension Library {
                 showToast("Saved “\(dest.lastPathComponent)” from Videoza")
                 return nil
             }
-            // It is saved, and the sheet can go. Now it is made like the file that was chosen — an encode, for
-            // HDR — as an activity of its own, which says how it went.
+            // It is saved, and the sheet can go. Now it is made like the video that was chosen, as an activity
+            // of its own, which says how it went.
             showToast("Saved “\(dest.lastPathComponent)” from Videoza")
             Task {
                 let outcome = await applyMimic(mimic, to: dest)
                 if let problem = outcome.problem {
                     postNotice("Saved, but Not Changed", "“\(dest.lastPathComponent)” is saved. " + problem)
                 } else {
-                    var done: [String] = []
-                    if mimic.mimic { done.append("its details copied") }
-                    if outcome.madeHDR { done.append("made HDR") }
-                    showToast("“\(outcome.file.lastPathComponent)”: " + done.joined(separator: ", "))
+                    showToast("“\(outcome.file.lastPathComponent)”: its details copied")
                     if let note = outcome.note { postNotice("Saved", note) }
                 }
             }
@@ -723,11 +719,11 @@ struct VideozaReceiveSheet: View {
     @State private var problem: String?
     @State private var cover: UIImage?
     @State private var confirmDiscard = false
-    /// Mimic All Metadata / Make HDR, and the file they copy from.
+    /// Mimic All Metadata, and the video it copies from.
     @State private var mimic = MimicModel()
 
     private var root: URL? { library.rootURL }
-    /// (The two options are for a video: a picture from Videoza is filed as it is.)
+    /// (Mimicking is for a video: a picture from Videoza is filed as it is.)
     private var isVideo: Bool { ["mp4", "mov", "m4v"].contains((result.name as NSString).pathExtension.lowercased()) }
 
     /// Offered first: the folder its clips came from, else the folder on screen, else the top.

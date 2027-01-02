@@ -10053,6 +10053,9 @@ Detail and what was checked: `docs/videoza-ai-director.md` §12. **None of its s
 
 ### 15.11 Mimic All Metadata, Make HDR, and videos in the Astria.ai Browser (Jan 2, 2027)
 
+> **Make HDR was removed the same day (§15.12)** — everything below about it is history. The picker now offers
+> videos only.
+
 Asked for: *(1) in Videoza, a generated video can be edited — upscaled, its frame rate changed — before it is sent
 to Photo Browser; once received there, two options: **Mimic all metadata** (pick an existing file; the new file
 inherits its dates, locations, tags, all metadata but the file name) and **Make HDR** (the same file's HDR
@@ -10139,4 +10142,32 @@ on the iPhone: whether `AVAssetExportPresetHEVCHighestQuality` writes HLG for a 
 colour properties (if not, Make HDR reports "wrote the video in standard range" and changes nothing), and how
 the stretched highlights look on a real clip (the curve's knee and the 6× ceiling are `MimicMath.knee` /
 `mostGain`).
+
+### 15.12 Make HDR taken out; the Mimic picker shows videos only, by date, with lengths; AI Director on Videoza's first screen (Jan 2, 2027)
+
+The owner ran §15.11 on the iPhone and asked for three changes.
+
+- **Make HDR is removed** from Photo Browser — "it doesn't work well". The switch, `HDRMaker` (the measured
+  white, the frame sampling, the Core Image curve), the HDR path of `MediaMimic.make`, and the tone curve in
+  `MimicMath` with its tests are all gone; what §15.11 says of Make HDR describes code that no longer exists.
+  **Mimic All Metadata is unchanged** and is now the only option (`MimicOptions`: one switch and the video it
+  copies from). It was never more than a pass-through, and now nothing in `MediaMimic.swift` re-encodes a
+  picture. Don't bring Make HDR back unasked.
+- **The Mimic picker** (`MimicFilePicker`) **shows only videos** — a photo is no longer offered (the engine can
+  still read one; nothing reaches it) — **newest first**, by the date each was taken where the app already knows
+  it (`MetadataLoader.cachedCaptureDates`: no file is opened to find out), else its file's date, settled once
+  when the folder is listed so the order doesn't move under the finger. Each tile (`MimicVideoTile`) has **the
+  video's length** on it (`MetadataLoader.mediaSpec`, the store the grid's own tiles use) and the date it is
+  ordered by under it — two takes of one scene are told apart by those.
+- **Videoza's first screen has an AI Director card** under New Project (`VZHome.aiDirector`): the card opens a
+  new project with AI Director on its Create screen (`VZLaunch.aiNew` → `VZEditorHost.startAI`); once anything
+  has been generated a **Queue** button beside it ("2 ready", with a green dot; "1 working") opens the queue with
+  no project behind it — the same screen Settings ▸ Generations shows, from which a result is reviewed, saved, or
+  opened with Edit It First. A project made that way and left empty is removed on closing **unless AI Director
+  is making, or has made, something for it** (`closed`: `hasGenerations` — before, a project would have been
+  deleted under a generation that was still running); opened again with an empty timeline it goes back to the
+  queue while its video is being made or is waiting.
+
+`sh docs/mimic-tests/run.sh`: 16 checks (the fifteen tone-curve checks went with the curve). Not run on the
+iPhone: the picker's new tiles and order, and the card.
 

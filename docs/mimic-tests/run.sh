@@ -1,5 +1,5 @@
 #!/bin/sh
-# The arithmetic of Mimic All Metadata / Make HDR (PhotoBrowser/MimicMath.swift), compiled and run on Linux.
+# The arithmetic of Mimic All Metadata (PhotoBrowser/MimicMath.swift), compiled and run on Linux.
 #   SWIFTC=/path/to/swiftc sh docs/mimic-tests/run.sh
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

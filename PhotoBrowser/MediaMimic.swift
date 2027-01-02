@@ -1,54 +1,42 @@
 import SwiftUI
 import AVFoundation
-import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
 
-/// **Mimic All Metadata** and **Make HDR** — two things a video new to the drive can be given from a file that
-/// is already there (a video that came from Videoza; a video downloaded in the Astria.ai Browser).
+/// **Mimic All Metadata** — what a video new to the drive can be given from a video that is already there (a
+/// video that came from Videoza; a video downloaded in the Astria.ai Browser).
 ///
-/// - **Mimic All Metadata**: the person picks a file in one of the folders and the new video takes its details —
-///   everything written inside it (its capture date in the clock it was taken by, its place, the camera, and
-///   every other item its container holds), its file dates, its tags and its caption. Everything but its name.
-///   The reference is **only read**. What is deliberately *not* copied: what ties a video to one particular other
-///   file (a Live Photo's pairing — `MimicMath.drops`), and Favorite / To AI, which are the person's marks on
-///   *that* file rather than facts about it.
-/// - **Make HDR**: the same file, when it is an HDR video, gives the new one its HDR — its colours (BT.2020 with
-///   the reference's own curve, HLG or PQ) and its **tone**: how bright its white sits and how bright it ever
-///   gets, measured from its frames (`HDRMaker.tone`), so the new video's highlights are stretched to the
-///   reference's and nothing else is brightened (`MimicMath.Tone`). This one re-encodes the picture (10-bit
-///   HEVC); mimicking alone never does — the video's own data is carried across untouched.
+/// The person picks a video in one of the folders and the new one takes its details — everything written inside
+/// it (its capture date in the clock it was taken by, its place, the camera, and every other item its container
+/// holds), its file dates, its tags and its caption. Everything but its name. The reference is **only read**.
+/// What is deliberately *not* copied: what ties a video to one particular other file (a Live Photo's pairing —
+/// `MimicMath.drops`), and Favorite / To AI, which are the person's marks on *that* file rather than facts
+/// about it. **It never re-encodes**: the video's own picture and sound are carried across untouched.
 ///
-/// What cannot be copied, and isn't pretended: Dolby Vision's frame-by-frame data belongs to the reference's
-/// own frames; the result is HLG (or PQ) HDR, which is what every HDR screen shows.
+/// (There was a second option, **Make HDR** — the reference's HDR colours and brightness put on the new video.
+/// The owner tried it on the iPhone on Jan 2, 2027, found it didn't work well, and had it taken out. Don't put
+/// it back without being asked.)
 ///
 /// **How it is written.** The video is already in its folder. A new version is made beside it as a hidden
-/// temporary file (`DriveWriter.tempURL`) and swapped in (`MediaEditing.replaceInPlace`, the tags it carries
-/// kept) — or, when its container has to change (an MP4 mimicking a QuickTime movie becomes one, so that every
-/// item has somewhere to go; an HDR result is always a `.mov`), renamed in under the new ending and the first
-/// copy removed. If anything fails the video stays exactly as it arrived, and the reason is said.
+/// temporary file (`DriveWriter.tempURL`) and swapped in, the tags it carries kept — or, when its container has
+/// to change (an MP4 mimicking a QuickTime movie becomes one, so that every item has somewhere to go), renamed
+/// in under the new ending and the first copy removed. If anything fails the video stays exactly as it arrived,
+/// and the reason is said.
 ///
 /// Everything here that reads or writes a file is `nonisolated` and `@concurrent`; the arithmetic is
-/// `MimicMath` (tested on Linux). **None of this file has been compiled or run.**
+/// `MimicMath` (tested on Linux).
 nonisolated struct MimicChoice: Sendable, Equatable {
     var reference: URL?
     var mimic = false
-    var makeHDR = false
-    var isActive: Bool { reference != nil && (mimic || makeHDR) }
+    var isActive: Bool { reference != nil && mimic }
 }
 
 nonisolated enum MediaMimic {
-    nonisolated enum HDRKind: String, Sendable {
-        case hlg, pq
-        var words: String { self == .hlg ? "HLG" : "PQ (HDR10)" }
-    }
-
     /// What was read of the file to copy from.
     nonisolated struct Reference: Sendable, Equatable {
         var url: URL
         var isVideo: Bool
-        var hdr: HDRKind?
         var created: Date?
         var modified: Date?
     }
@@ -62,15 +50,11 @@ nonisolated enum MediaMimic {
     }
 
     nonisolated enum Problem: Error, Sendable, Equatable {
-        case unreadable, referenceUnreadable, notHDR, alreadyHDR, unmeasured, standardRange, cancelled, failed(String)
+        case unreadable, referenceUnreadable, cancelled, failed(String)
         var message: String {
             switch self {
             case .unreadable: return "The video couldn't be read, so it was left as it arrived."
             case .referenceUnreadable: return "The file to copy from couldn't be read, so the video was left as it arrived."
-            case .notHDR: return "The file to copy from isn't an HDR video, so the video was left in standard range."
-            case .alreadyHDR: return "The video is HDR already, so it was left as it is."
-            case .unmeasured: return "The brightness of the file to copy from couldn't be measured, so the video was left in standard range."
-            case .standardRange: return "This iPhone wrote the video in standard range instead of HDR, so it was left as it arrived."
             case .cancelled: return "Stopped. The video was left as it arrived."
             case .failed(let why): return "The video was left as it arrived" + (why.isEmpty ? "." : ": \(why)")
             }
@@ -81,13 +65,8 @@ nonisolated enum MediaMimic {
     nonisolated struct Made: Sendable {
         var temp: URL
         var ending: String
-        var hdr: Bool
         /// Only its date and place could be written (the container refused something else of the reference's).
         var reduced = false
-        /// Make HDR was asked of a video that is HDR already: that part was left alone.
-        var wasHDR = false
-        /// The reference never goes brighter than its own white: nothing was made brighter.
-        var flat = false
     }
 
     // MARK: Reading the reference
@@ -99,28 +78,15 @@ nonisolated enum MediaMimic {
     @concurrent static func inspect(_ url: URL) async -> Reference? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
-        var reference = Reference(url: url, isVideo: false, hdr: nil, created: values?.creationDate,
+        var reference = Reference(url: url, isVideo: false, created: values?.creationDate,
                                   modified: values?.contentModificationDate)
         if isPicture(url) {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else { return nil }
             return reference
         }
-        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first else { return nil }
+        guard (try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first) != nil else { return nil }
         reference.isVideo = true
-        reference.hdr = await hdrKind(of: track)
         return reference
-    }
-
-    /// The HDR curve a video track says it is in (nil: standard range). A track that says it holds fewer than
-    /// ten bits a colour is not HDR whatever curve it names.
-    static func hdrKind(of track: AVAssetTrack) async -> HDRKind? {
-        guard let description = (try? await track.load(.formatDescriptions))?.first,
-              let ext = CMFormatDescriptionGetExtensions(description) as? [CFString: Any] else { return nil }
-        if let bits = ext[kCMFormatDescriptionExtension_BitsPerComponent] as? Int, bits < 10 { return nil }
-        let curve = ext[kCMFormatDescriptionExtension_TransferFunction] as? String
-        if curve == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String) { return .hlg }
-        if curve == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) { return .pq }
-        return nil
     }
 
     // MARK: The details that go across
@@ -232,29 +198,19 @@ nonisolated enum MediaMimic {
     // MARK: Making the new version
 
     /// A new version of `video` beside it (a hidden temporary file): carrying the reference's details
-    /// (`choice.mimic`), in the reference's HDR (`choice.makeHDR`), or — neither asked — stamped with `stamp`.
-    /// `video` itself is only read here.
+    /// (`choice.mimic`) or — not asked — stamped with `stamp`. A pass-through: the video's own data is carried
+    /// across untouched. `video` itself is only read here.
     @concurrent static func make(_ video: URL, choice: MimicChoice, stamp: Stamp?,
                                  progress: @escaping @Sendable (Double) -> Void,
                                  cancelled: @escaping @Sendable () -> Bool) async -> Result<Made, Problem> {
         let asset = AVURLAsset(url: video)
-        guard let ownTrack = try? await asset.loadTracks(withMediaType: .video).first else { return .failure(.unreadable) }
+        guard (try? await asset.loadTracks(withMediaType: .video).first) != nil else { return .failure(.unreadable) }
         var reference: Reference?
         if choice.isActive, let url = choice.reference {
             reference = await inspect(url)
             if reference == nil { return .failure(.referenceUnreadable) }
         }
         let mimics = choice.mimic && reference != nil
-        var kind: HDRKind?
-        var wasHDR = false
-        if choice.makeHDR {
-            guard let found = reference?.hdr else { return .failure(.notHDR) }
-            // A video that is HDR already is not made HDR again (its light would be raised twice): that part is
-            // left alone, and anything else asked for is still done.
-            if await hdrKind(of: ownTrack) != nil { wasHDR = true } else { kind = found }
-        }
-        if wasHDR, !mimics { return .failure(.alreadyHDR) }
-
         var items: [AVMetadataItem]
         if mimics, let reference {
             if reference.isVideo { items = await carried(fromVideo: reference.url) } else { items = carried(fromPhoto: reference.url) }
@@ -267,36 +223,17 @@ nonisolated enum MediaMimic {
         if mimics { lists.append(items.filter { isDate($0) || isPlace($0) }) }
 
         let ending = MimicMath.ending(video: video.pathExtension, reference: reference?.url.pathExtension,
-                                      referenceIsVideo: reference?.isVideo ?? false, mimic: mimics, hdr: kind != nil)
+                                      referenceIsVideo: reference?.isVideo ?? false, mimic: mimics)
         let type: AVFileType = ending == "mp4" ? .mp4 : (ending == "m4v" ? .m4v : .mov)
         let temp = DriveWriter.tempURL(for: video.deletingPathExtension().appendingPathExtension(ending))
-        var tone: MimicMath.Tone?
-        if let kind, let reference {
-            // (A reference whose picture can't be measured isn't guessed at.)
-            guard let measured = await HDRMaker.tone(like: reference.url, kind: kind) else { return .failure(.unmeasured) }
-            tone = measured
-        }
-
         var reduced = false
         var why = ""
         var written = false
         for (n, list) in lists.enumerated() {
-            let session: AVAssetExportSession?
-            if let kind, let tone {
-                // The picture is drawn again, brighter where it was brightest, into the reference's HDR.
-                let picture = AVMutableVideoComposition(asset: asset, applyingCIFiltersWithHandler: { request in
-                    request.finish(with: HDRMaker.expanded(request.sourceImage, tone), context: HDRMaker.context)
-                })
-                picture.colorPrimaries = AVVideoColorPrimaries_ITU_R_2020
-                picture.colorTransferFunction = kind == .pq ? AVVideoTransferFunction_SMPTE_ST_2084_PQ : AVVideoTransferFunction_ITU_R_2100_HLG
-                picture.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_2020
-                session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHEVCHighestQuality)
-                session?.videoComposition = picture
-            } else {
-                // The video's own data, untouched: only what is written about it changes.
-                session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough)
+            // The video's own data, untouched: only what is written about it changes.
+            guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetPassthrough) else {
+                return .failure(.failed("this iPhone can't write that kind of video."))
             }
-            guard let session else { return .failure(.failed("this iPhone can't write that kind of video.")) }
             guard session.supportedFileTypes.contains(type) else { return .failure(.failed("it can't be written as a .\(ending) file.")) }
             try? FileManager.default.removeItem(at: temp)
             session.outputURL = temp
@@ -324,18 +261,8 @@ nonisolated enum MediaMimic {
             if session.status == .cancelled || cancelled() { return .failure(.cancelled) }
         }
         guard written else { return .failure(.failed(why)) }
-        if kind != nil {
-            // Said to be HDR only if the file that was written says so itself.
-            let track = try? await AVURLAsset(url: temp).loadTracks(withMediaType: .video).first
-            var isHDR = false
-            if let track { isHDR = await hdrKind(of: track) != nil }
-            guard isHDR else {
-                try? FileManager.default.removeItem(at: temp)
-                return .failure(.standardRange)
-            }
-        }
         progress(1)
-        return .success(Made(temp: temp, ending: ending, hdr: kind != nil, reduced: reduced, wasHDR: wasHDR, flat: tone?.isFlat ?? false))
+        return .success(Made(temp: temp, ending: ending, reduced: reduced))
     }
 
     /// Puts the new version where the video is. Under the same name it is swapped in; under a new ending it is
@@ -388,123 +315,6 @@ nonisolated enum MediaMimic {
     }
 }
 
-// MARK: - Make HDR
-
-/// The picture side of **Make HDR**: what a reference's HDR comes to in numbers, and a standard-range frame
-/// drawn to match.
-///
-/// Core Image works in linear light where 1 is standard-range white and an HDR video goes above it. Where an
-/// HDR curve's own "paper white" lands in that light is **measured on the device** (`white`), not assumed —
-/// the same measurement Videoza makes for its stickers. How bright the reference ever gets is measured from a
-/// dozen of its frames (`tone`).
-nonisolated enum HDRMaker {
-    private static let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) ?? CGColorSpaceCreateDeviceRGB()
-    /// Half-float and unclamped, so that light above white survives from the first step to the last.
-    static let context = CIContext(options: [.workingFormat: CIFormat.RGBAh, .workingColorSpace: linear, .cacheIntermediates: false])
-
-    /// Where an HDR curve's reference white lands in Core Image's linear light (1…6; 1 when it can't be read).
-    static func white(_ kind: MediaMimic.HDRKind) -> Double { kind == .pq ? whitePQ : whiteHLG }
-    /// HLG's reference white is at 75 % signal; PQ's (203 nits) at 58 %.
-    private static let whiteHLG = measured(CGColorSpace.itur_2100_HLG, signal: 0.75)
-    private static let whitePQ = measured(CGColorSpace.itur_2100_PQ, signal: 0.58)
-
-    private static func measured(_ name: CFString, signal: CGFloat) -> Double {
-        guard let space = CGColorSpace(name: name),
-              let patch = CIColor(red: signal, green: signal, blue: signal, colorSpace: space) else { return 1 }
-        var pixel = [Float](repeating: 0, count: 4)
-        let image = CIImage(color: patch).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1))
-        pixel.withUnsafeMutableBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            context.render(image, toBitmap: base, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
-                           format: .RGBAf, colorSpace: linear)
-        }
-        let level = Double(0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2])
-        guard level.isFinite, level >= 0.5, level <= 12 else { return 1 }
-        return min(6, max(1, level))
-    }
-
-    /// How bright each of a sample of the video's picture is, in that linear light: `frames` frames spread over
-    /// its length, each looked at small. (Read with the system's decoder; the file is only read.)
-    @concurrent static func luminances(of url: URL, frames: Int = 12) async -> [Float] {
-        let asset = AVURLAsset(url: url)
-        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
-              let length = try? await asset.load(.duration), length.seconds.isFinite, length.seconds > 0 else { return [] }
-        var out: [Float] = []
-        for n in 0..<max(1, frames) {
-            guard let reader = try? AVAssetReader(asset: asset) else { break }
-            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange])
-            output.alwaysCopiesSampleData = false
-            guard reader.canAdd(output) else { break }
-            reader.add(output)
-            let at = length.seconds * (Double(n) + 0.5) / Double(max(1, frames))
-            reader.timeRange = CMTimeRange(start: CMTime(seconds: at, preferredTimescale: 600), duration: CMTime(seconds: 2, preferredTimescale: 600))
-            guard reader.startReading() else { continue }
-            defer { reader.cancelReading() }
-            guard let sample = output.copyNextSampleBuffer(), let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
-            // (Its colours are read from the frame itself — an HDR frame comes out above 1.)
-            let full = CIImage(cvPixelBuffer: buffer)
-            let side = max(full.extent.width, full.extent.height)
-            guard side > 0 else { continue }
-            let small = full.transformed(by: CGAffineTransform(scaleX: 72 / side, y: 72 / side))
-            let w = max(1, Int(small.extent.width.rounded(.down))), h = max(1, Int(small.extent.height.rounded(.down)))
-            var pixels = [Float](repeating: 0, count: w * h * 4)
-            pixels.withUnsafeMutableBytes { raw in
-                guard let base = raw.baseAddress else { return }
-                context.render(small, toBitmap: base, rowBytes: w * 16,
-                               bounds: CGRect(x: small.extent.minX.rounded(.down), y: small.extent.minY.rounded(.down), width: CGFloat(w), height: CGFloat(h)),
-                               format: .RGBAf, colorSpace: linear)
-            }
-            for p in stride(from: 0, to: pixels.count, by: 4) {
-                let y = 0.2126 * pixels[p] + 0.7152 * pixels[p + 1] + 0.0722 * pixels[p + 2]
-                if y.isFinite { out.append(max(0, y)) }
-            }
-        }
-        return out
-    }
-
-    /// The reference's tone: its white, and the brightest it gets (all but the brightest thousandth of what was
-    /// sampled — a single glint isn't the picture). nil when its picture couldn't be sampled.
-    @concurrent static func tone(like reference: URL, kind: MediaMimic.HDRKind) async -> MimicMath.Tone? {
-        let white = white(kind)
-        let levels = await luminances(of: reference).sorted()
-        guard levels.count >= 200 else { return nil }
-        return MimicMath.tone(peak: MimicMath.percentile(levels, 0.999), white: white)
-    }
-
-    /// A standard-range frame with the tone put on it: every colour multiplied by the curve's factor for the
-    /// light there (so hue and saturation are as they were). Built from Core Image's own filters, in linear light.
-    static func expanded(_ image: CIImage, _ tone: MimicMath.Tone) -> CIImage {
-        func matrix(_ input: CIImage, scale: CGFloat, bias: CGFloat) -> CIImage {
-            input.applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: scale, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: scale, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0, y: 0, z: scale, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-                "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0),
-            ])
-        }
-        guard !tone.isFlat else { return matrix(image, scale: CGFloat(tone.lift), bias: 0) }
-        // The light at each point, in all three channels.
-        let light = CIVector(x: 0.2126, y: 0.7152, z: 0.0722, w: 0)
-        let luminance = image.applyingFilter("CIColorMatrix", parameters: [
-            "inputRVector": light, "inputGVector": light, "inputBVector": light,
-            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-        ])
-        // How far it is from the knee to white, held to 0…1.
-        let reach = CGFloat(1 / max(0.0001, 1 - tone.knee))
-        let along = matrix(luminance, scale: reach, bias: -CGFloat(tone.knee) * reach).applyingFilter("CIColorClamp", parameters: [
-            "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 1), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
-        ])
-        // The factor there (`MimicMath.Tone.polynomial` — the same curve the tests check).
-        let p = tone.polynomial
-        let curve = CIVector(x: CGFloat(p.a0), y: CGFloat(p.a1), z: CGFloat(p.a2), w: CGFloat(p.a3))
-        let factor = along.applyingFilter("CIColorPolynomial", parameters: [
-            "inputRedCoefficients": curve, "inputGreenCoefficients": curve, "inputBlueCoefficients": curve,
-            "inputAlphaCoefficients": CIVector(x: 1, y: 0, z: 0, w: 0),
-        ])
-        return image.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: factor]).cropped(to: image.extent)
-    }
-}
-
 // MARK: - The app's side
 
 /// What came of it: where the video now is, what to say if it had to be left as it arrived (`problem`), and
@@ -513,8 +323,6 @@ nonisolated struct MimicOutcome: Sendable {
     var file: URL
     var problem: String?
     var note: String?
-    /// The picture really was made HDR (not: asked for, and left alone because it was HDR already).
-    var madeHDR = false
 }
 
 /// A flag the export's watcher reads from its own thread, set from the main actor when Stop is pressed.
@@ -526,8 +334,8 @@ nonisolated final class MimicStop: @unchecked Sendable {
 }
 
 extension Library {
-    /// `video` has just been placed on the drive. It is given what was asked for — the reference's details, its
-    /// HDR, or (neither) a download's stamp — and the reference's file dates, tags and caption. When something
+    /// `video` has just been placed on the drive. It is given what was asked for — the reference's details, or
+    /// (not asked) a download's stamp — and the reference's file dates, tags and caption. When something
     /// couldn't be done the video is as it arrived, and `problem` says why.
     func applyMimic(_ choice: MimicChoice, stamp: MediaMimic.Stamp? = nil, to video: URL) async -> MimicOutcome {
         guard choice.isActive || stamp != nil else { return MimicOutcome(file: video) }
@@ -535,8 +343,7 @@ extension Library {
         hold.begin(name: "Video details")
         defer { hold.end() }
         let name = video.lastPathComponent
-        let makesHDR = choice.isActive && choice.makeHDR
-        let activity = beginActivity(makesHDR ? "Making “\(name)” HDR" : "Writing “\(name)”’s details", cancellable: makesHDR)
+        let activity = beginActivity("Writing “\(name)”’s details")
         // (Its own dates, as it was filed: a new version is a new file, and they are put back on it — unless it is
         // to have another file's.)
         let ownDates = await Task.detached(priority: .utility) { MediaMimic.fileDates(of: video) }.value
@@ -574,40 +381,34 @@ extension Library {
             }
             endActivity(activity)
             contentDidChange(under: placed.deletingLastPathComponent())
-            var notes: [String] = []
-            if made.reduced { notes.append("Only its date and place could be written inside the video; this kind of file wouldn't take the other details.") }
-            if made.wasHDR { notes.append("It is HDR already, so Make HDR left its picture alone.") }
-            if made.flat { notes.append("The file you chose never goes brighter than its own white, so nothing was made brighter: the video is in HDR's colours at the brightness it had.") }
-            return MimicOutcome(file: placed, note: notes.isEmpty ? nil : notes.joined(separator: " "), madeHDR: made.hdr)
+            return MimicOutcome(file: placed, note: made.reduced
+                                ? "Only its date and place could be written inside the video; this kind of file wouldn't take the other details."
+                                : nil)
         }
     }
 }
 
-// MARK: - The two options, on a screen
+// MARK: - The option, on a screen
 
-/// What the two switches and the chosen file come to.
+/// What the switch and the chosen video come to.
 @MainActor @Observable final class MimicModel {
     var mimic = false
-    var makeHDR = false
     private(set) var reference: URL?
     private(set) var facts: MediaMimic.Reference?
     private(set) var reading = false
 
-    var wants: Bool { mimic || makeHDR }
+    var wants: Bool { mimic }
 
     /// Why it can't go ahead yet (nil: it can).
     var waitingFor: String? {
         guard wants else { return nil }
-        if reference == nil { return "Choose the file to copy from." }
-        if reading { return "Reading that file…" }
-        if facts == nil { return "That file couldn't be read. Choose another." }
-        if makeHDR, facts?.hdr == nil {
-            return "Make HDR needs an HDR video to copy from. Choose one, or turn Make HDR off."
-        }
+        if reference == nil { return "Choose the video to copy from." }
+        if reading { return "Reading that video…" }
+        if facts == nil { return "That video couldn't be read. Choose another." }
         return nil
     }
 
-    var choice: MimicChoice { MimicChoice(reference: wants ? reference : nil, mimic: mimic, makeHDR: makeHDR) }
+    var choice: MimicChoice { MimicChoice(reference: wants ? reference : nil, mimic: mimic) }
 
     func choose(_ url: URL) {
         reference = url
@@ -622,7 +423,7 @@ extension Library {
     }
 }
 
-/// The section a Form shows for the two options: two switches and the file they copy from.
+/// The section a Form shows for it: the switch, and the video it copies from.
 struct MimicOptions: View {
     @Bindable var model: MimicModel
     /// Where the picker opens (the folder the video is going into).
@@ -633,10 +434,6 @@ struct MimicOptions: View {
     var body: some View {
         Section {
             Toggle(isOn: $model.mimic) { Label("Mimic All Metadata", systemImage: "doc.on.doc") }
-            // (Re-drawing the picture is a pixel editor's work: not offered in Pure File Transfer.)
-            if !library.pureTransferMode {
-                Toggle(isOn: $model.makeHDR) { Label("Make HDR", systemImage: "sun.max") }
-            }
             if model.wants {
                 Button { choosing = true } label: { chosen }
                     .sheet(isPresented: $choosing) {
@@ -652,16 +449,16 @@ struct MimicOptions: View {
                 }
             }
         } header: {
-            Text("Make it like another file")
+            Text("Make it like another video")
         } footer: {
-            Text("Mimic All Metadata gives the video everything another file says of itself — its dates, its place, the camera, its tags and caption; all but its name. Make HDR gives it that file's HDR colours and brightness, when that file is an HDR video (the picture is encoded again for this; otherwise it never is). The file you choose is only read.")
+            Text("Gives the video everything another video says of itself — its dates, its place, the camera, its tags and caption; all but its name. Its picture and sound are not touched, and the video you choose is only read.")
         }
     }
 
     @ViewBuilder private var chosen: some View {
         if let reference = model.reference {
             HStack(spacing: 10) {
-                Image(systemName: model.facts?.isVideo == false ? "photo" : "film").foregroundStyle(.secondary)
+                Image(systemName: "film").foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reference.lastPathComponent).lineLimit(1).truncationMode(.middle).foregroundStyle(.primary)
                     Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -670,21 +467,23 @@ struct MimicOptions: View {
                 Text("Change").font(.footnote)
             }
         } else {
-            Label("Choose the File to Copy From…", systemImage: "folder")
+            Label("Choose the Video to Copy From…", systemImage: "folder")
         }
     }
 
     private var line: String {
         if model.reading { return "Reading…" }
         guard let facts = model.facts else { return "Couldn't be read" }
-        let folder = facts.url.deletingLastPathComponent().lastPathComponent
-        if !facts.isVideo { return "Photo · " + folder }
-        return (facts.hdr.map { "HDR video (\($0.words))" } ?? "Standard-range video") + " · " + folder
+        var parts = [facts.url.deletingLastPathComponent().lastPathComponent]
+        if let made = facts.created ?? facts.modified { parts.append(made.formatted(date: .abbreviated, time: .shortened)) }
+        return parts.joined(separator: " · ")
     }
 }
 
-/// Picks one photo or video from the drive — the file to copy from. Browses folders like the reference-photo
-/// picker; a tap chooses and closes.
+/// Picks one **video** from the drive — the one to copy from. Folders are browsed as in the reference-photo
+/// picker; a folder's videos are shown **newest first** (by the date each was taken, where that is already
+/// known, else its file's date), each with **its length** on the tile and its date under it — two takes of the
+/// same scene are told apart by those. A tap chooses and closes. Only videos: a photo has no place here.
 struct MimicFilePicker: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -692,10 +491,12 @@ struct MimicFilePicker: View {
     let onPick: (URL) -> Void
     @State private var here: URL
     @State private var folders: [Entry] = []
-    @State private var files: [Entry] = []
+    @State private var videos: [Entry] = []
+    /// The date each video is ordered and labelled by.
+    @State private var dates: [URL: Date] = [:]
     @State private var loading = true
 
-    private let columns = [GridItem(.adaptive(minimum: 104, maximum: 104), spacing: 6)]
+    private let columns = [GridItem(.adaptive(minimum: 104, maximum: 104), spacing: 6, alignment: .top)]
 
     init(root: URL, startAt: URL?, onPick: @escaping (URL) -> Void) {
         self.root = root
@@ -731,23 +532,15 @@ struct MimicFilePicker: View {
                             }
                         }
                     }
-                    if files.isEmpty {
-                        ContentUnavailableView("No Photos or Videos Here", systemImage: "photo.on.rectangle",
+                    if videos.isEmpty {
+                        ContentUnavailableView("No Videos Here", systemImage: "film",
                                                description: Text(folders.isEmpty ? "Go Up to choose from another folder." : "Open a folder, or go Up."))
                     } else {
-                        LazyVGrid(columns: columns, spacing: 6) {
-                            ForEach(files) { entry in
-                                DuplicateThumb(entry: entry, side: 104)
-                                    .overlay(alignment: .bottomLeading) {
-                                        if entry.kind == .video {
-                                            Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white)
-                                                .padding(4).background(.black.opacity(0.55), in: Capsule()).padding(4)
-                                        }
-                                    }
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            ForEach(videos) { entry in
+                                MimicVideoTile(entry: entry, date: dates[entry.url])
                                     .contentShape(Rectangle())
                                     .onTapGesture { onPick(entry.url); dismiss() }
-                                    .accessibilityLabel(entry.name)
-                                    .accessibilityAddTraits(.isButton)
                             }
                         }
                         .padding(8)
@@ -766,6 +559,7 @@ struct MimicFilePicker: View {
                     Label(atTop ? (library.rootName.isEmpty ? "Drive" : library.rootName) : here.lastPathComponent, systemImage: "folder")
                         .lineLimit(1).truncationMode(.middle).font(.subheadline.weight(.medium))
                     Spacer()
+                    if !videos.isEmpty { Text("Newest first").font(.caption).foregroundStyle(.secondary) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(.bar)
@@ -775,9 +569,58 @@ struct MimicFilePicker: View {
                 let all = await library.listing(of: here, sort: .nameAsc)
                 if Task.isCancelled { return }
                 folders = all.filter { $0.isFolder && !library.isUnderHiddenFolder($0.url.path) }
-                files = all.filter { ($0.kind == .image || ($0.kind == .video && !isWebVideo($0.url))) && !library.isHiddenFile($0.url) }
+                let found = all.filter { $0.kind == .video && !isWebVideo($0.url) && !library.isHiddenFile($0.url) }
+                // The date each was taken, where the app already knows it (no file is opened for this); else
+                // the file's own. Settled once, here — the order doesn't move under the finger afterwards.
+                let known = MetadataLoader.cachedCaptureDates(for: found).known
+                var when: [URL: Date] = [:]
+                for entry in found { when[entry.url] = known[entry.url] ?? entry.modified }
+                dates = when
+                videos = found.sorted { a, b in
+                    let da = when[a.url] ?? .distantPast, db = when[b.url] ?? .distantPast
+                    return da == db ? a.name.localizedStandardCompare(b.name) == .orderedAscending : da > db
+                }
                 loading = false
             }
+        }
+    }
+}
+
+/// One video in the picker: its picture, **its length** on it, and the date it is ordered by under it.
+private struct MimicVideoTile: View {
+    let entry: Entry
+    let date: Date?
+    @State private var length: String?
+
+    var body: some View {
+        VStack(spacing: 3) {
+            DuplicateThumb(entry: entry, side: 104)
+                .overlay(alignment: .bottomTrailing) {
+                    if let length {
+                        Text(length)
+                            .font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(.black.opacity(0.65), in: Capsule())
+                            .padding(4)
+                    }
+                }
+            if let date {
+                Text(date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .frame(width: 104)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([entry.name, length.map { "length \($0)" }, date?.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isButton)
+        .task(id: entry.id) {
+            // (From the app's own store of such things where it is there; else read once, off the main actor,
+            // and kept — as a grid tile does.)
+            let seconds = await MetadataLoader.mediaSpec(for: entry).duration
+            guard seconds.isFinite, seconds > 0 else { return }
+            let whole = Int(seconds.rounded())
+            length = whole >= 3600 ? String(format: "%d:%02d:%02d", whole / 3600, whole % 3600 / 60, whole % 60)
+                                   : String(format: "%d:%02d", whole / 60, whole % 60)
         }
     }
 }
